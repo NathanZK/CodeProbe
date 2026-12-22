@@ -215,10 +215,12 @@ def unchecked(ex):
 def failure(case):
     """One line saying what went wrong, for validation reports."""
     error = case.get("error") or {}
+    if case.get("hidden"):  # reports reach the browser, so no values from hidden cases
+        error = error and {**error, "message": ""}
     text = case["status"]
     if error:
         text += f" ({(error['types'] or ['exception'])[0]} {error['message']} at line {error['line']})"
-    for row in case.get("rows", []):
+    for row in [] if case.get("hidden") else case.get("rows", []):
         if not row["ok"]:
             text += f" at {json.dumps(row['step'])[:300]}, got {json.dumps(row.get('got'))[:200]}"
     return text

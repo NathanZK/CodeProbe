@@ -55,11 +55,13 @@ or assigning a solved one. Both are now refused by code.
 
 ## Security model
 
-Protected: your files, processes and network from submissions; expected values and later cases from submissions; hidden cases and solutions from
-the browser; the local server from other websites (loopback only, `Host` and `Origin` checks, JSON only, CSP, sanitised Markdown).
+Protected: your files, processes and network from submissions; expected values and later cases from submissions; reference solutions, and hidden cases not yet
+reached, from the browser; the local server from other websites (loopback only, `Host` and `Origin` checks, JSON only, CSP, sanitised Markdown).
 
 Accepted limits:
 
+- A submission shows hidden cases in full up to its first failure, so repeated submitting reveals them one by one and hardcoding becomes
+  possible. It still counts as unaided. Your own test cases show what the reference solution returns for any input.
 - A submission shares its interpreter with the shim, so it can forge replies. It still has to produce the right values, which it does not know.
 - A submission necessarily sees the inputs it is called with, and could signal them through what is visible, such as pass or fail. That only
   spoils your own exercise.

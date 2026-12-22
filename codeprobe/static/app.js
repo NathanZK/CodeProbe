@@ -44,7 +44,7 @@ const STATUS = {
   accepted: ['Accepted', 'good'], pass: ['Passed', 'good'], wrong_answer: ['Wrong answer', 'bad'], error: ['Runtime error', 'bad'],
   load_error: ['Code does not load', 'bad'], timeout: ['Time limit exceeded', 'bad'], memory_limit: ['Memory limit exceeded', 'bad'],
   output_limit: ['Output limit exceeded', 'bad'], deadlock: ['Deadlock', 'bad'], crashed: ['Process ended early', 'bad'],
-  interrupted: ['Interrupted', 'muted'], running: ['Running', 'muted'],
+  interrupted: ['Interrupted', 'muted'], running: ['Running', 'muted'], invalid_case: ['Invalid test case', 'warn'],
 };
 const SOLVED = { new: ['', 'muted', 'Not tried'], attempted: ['◐', 'warn', 'Attempted'], solved_with_help: ['✓', 'warn', 'Solved with help'], solved: ['✓', 'good', 'Solved'] };
 const EVIDENCE = { struggling: 'bad', due_for_review: 'warn', assisted: 'warn', never_practised: 'muted', independent: 'good' };
@@ -72,6 +72,7 @@ function py(v) {
 const raises = (v) => v && typeof v === 'object' && Object.keys(v).join() === 'raises';
 const outcome = (v) => (raises(v) ? `raises ${v.raises}` : py(v));
 const callText = (s) => `${s.on ? s.on + '.' : ''}${s.call}(${(s.args || []).map(py).join(', ')})`;
+const short = (text) => (text.length > 2000 ? `${text.slice(0, 2000)}…` : text);
 const raceOutcome = (o) => Object.entries(o).map(([k, v]) => `${k} ${raises(v) ? outcome(v) : '→ ' + py(v)}`).join(', ');
 
 function expected(step) {
@@ -83,17 +84,20 @@ function expected(step) {
 
 function stepLines(step, row) {
   const lines = [];
-  if ('advance' in step) return [h('div', { cls: 'muted' }, `# ${step.advance} seconds pass`)];
+  if ('advance' in step) return [h('div', { cls: 'muted' }, `advance ${step.advance}`)];
   if (step.race) {
     lines.push(h('div', { cls: 'muted' }, '# at the same time, in every interleaving'));
     for (const [name, call] of Object.entries(step.race)) lines.push(h('div', {}, `${name}: ${callText(call)}`));
-  } else lines.push(h('div', {}, callText(step)));
+  } else lines.push(h('div', {}, short(callText(step))));
   const want = expected(step);
-  if (want !== null) lines.push(h('div', { cls: 'muted' }, `  => ${want}`));
-  if (row && !row.ok) {
-    const got = 'got' in row ? (step.race ? raceOutcome(row.got) : outcome(row.got)) : 'no answer';
-    lines.push(h('div', { cls: 'bad' }, `  your code: ${got}`));
+  if (!row) {
+    if (want !== null) lines.push(h('div', { cls: 'muted' }, `  => ${want}`));
+    return lines;
   }
+  const got = 'got' in row ? (step.race ? raceOutcome(row.got) : outcome(row.got)) : 'no answer';
+  lines.push(h('div', { cls: row.ok ? '' : 'bad' }, `  output:   ${short(got)}`));
+  if (want !== null) lines.push(h('div', { cls: 'muted' }, `  expected: ${short(want)}`));
+  else if ('reference' in row) lines.push(h('div', { cls: 'muted' }, `  expected: ${short(outcome(row.reference))} (not checked)`));
   return lines;
 }
 
@@ -101,17 +105,22 @@ function caseSteps(ex, c) {
   return c.steps || [{ call: ex.entry.name, ...Object.fromEntries(['args', 'expect', 'raises', 'expect_any'].filter((k) => k in c).map((k) => [k, c[k]])) }];
 }
 
+const constructor = (ex, init) => (ex.entry.kind === 'class' ? `${ex.entry.name}(${(init || []).map(py).join(', ')})` : null);
+
 function caseBody(ex, c, rows) {
-  const head = c.init && c.init.length ? [h('div', {}, `${ex.entry.name}(${c.init.map(py).join(', ')})`)] : [];
-  const steps = rows ? rows.map((r) => stepLines(r.step, r)) : caseSteps(ex, c).map((s) => stepLines(s));
-  return h('div', { cls: 'steps' }, head, steps);
+  const init = rows && c.init === undefined ? null : constructor(ex, c.init); // old submissions did not record it
+  const steps = rows && rows.length ? rows.map((r) => stepLines(r.step, r)) : caseSteps(ex, c).map((s) => stepLines(s));
+  return h('div', { cls: 'steps' }, init ? h('div', {}, short(init)) : null, steps);
 }
 
-function resultCase(ex, r, open) {
-  const source = ex.examples.find((c) => c.name === r.name);
+function resultCase(ex, r, open, onUse) {
   const detail = [];
+  if (onUse && r.status !== 'pass' && !r.custom && (r.steps || ex.examples.some((c) => c.name === r.name))) {
+    detail.push(h('button', { onclick: () => onUse(r) }, 'Add to test cases'));
+  }
   if (r.feedback) detail.push(h('p', {}, r.feedback));
-  if (r.rows && r.rows.length && source) detail.push(caseBody(ex, source, r.rows));
+  if (r.rows && (r.rows.length || r.steps)) detail.push(caseBody(ex, r, r.rows));
+  if (r.custom && r.status !== 'pass' && r.status !== 'invalid_case') detail.push(h('p', { cls: 'muted' }, 'This is your own case: check that its inputs respect the constraints.'));
   if (r.error) {
     const where = r.error.line ? ` (solution.py, line ${r.error.line})` : '';
     detail.push(h('p', { cls: 'error-text mono' }, `${r.error.types[0] || 'Exception'}${r.error.message ? ': ' + r.error.message : ''}${where}`));
@@ -123,19 +132,49 @@ function resultCase(ex, r, open) {
       : `Failed in interleaving ${explored}.`));
   }
   if (r.trace && r.trace.length) detail.push(h('div', {}, 'Order of events: ', h('span', { cls: 'mono' }, r.trace.join('  →  '))));
-  if (r.stdout) detail.push(h('div', {}, 'Output'), h('pre', {}, r.stdout));
+  if (r.stdout) detail.push(h('div', {}, 'Printed'), h('pre', {}, r.stdout));
   const why = {
     timeout: 'Your code ran out of time. Look for a loop that never ends, or for work that grows too fast with the input.',
     memory_limit: 'Your code used more memory than the limit.',
     output_limit: 'Your code returned more data than can be checked.',
     deadlock: 'Every task is waiting, and nothing is left that could wake one up.',
     crashed: 'The Python process ended before it answered.',
+    invalid_case: 'The reference solution cannot run this case, so these inputs are outside the rules of the exercise.',
   }[r.status];
   if (why) detail.push(h('p', {}, why));
-  if (!detail.length) detail.push(h('p', { cls: 'muted' }, r.hidden ? 'Hidden case: inputs are not shown.' : 'No details.'));
+  if (!detail.length) detail.push(h('p', { cls: 'muted' }, 'Not recorded for this submission.'));
   return h('details', { cls: 'case', open },
     h('summary', {}, h('span', { cls: 'grow' }, r.name, r.hidden ? h('span', { cls: 'muted' }, '  hidden') : null), verdict(r.status), h('span', { cls: 'muted' }, `${r.ms} ms`)),
     h('div', {}, detail));
+}
+
+/** "Case 1", "Case 2" ... as tabs, with any extra buttons after them. With `remove`, each tab has an × on hover. */
+function caseBar(items, selected, choose, extra = [], remove) {
+  return h('div', { cls: 'casebar' }, items.map((item, i) => h('span', { cls: 'casetab' },
+    h('button', { 'aria-pressed': String(i === selected), onclick: () => choose(i) }, item.mark ? h('span', { cls: item.mark }, '● ') : null, item.label),
+    remove && items.length > 1 ? h('button', { cls: 'x', 'aria-label': `Delete ${item.label}`, onclick: () => remove(i) }, '×') : null)), extra);
+}
+
+/** A case as LeetCode-style input fields: one per parameter for a single function call, else operations and arguments. */
+function caseFields(ex, c) {
+  const steps = caseSteps(ex, c);
+  const list = (values) => `[${values.map(py).join(', ')}]`;
+  if (ex.entry.kind === 'function' && steps.length === 1 && steps[0].call === ex.entry.name && !steps[0].on) {
+    return { params: (steps[0].args || []).map(py) };
+  }
+  const calls = steps.map((s) => ('advance' in s ? ['advance', [s.advance]] : [`${s.on ? s.on + '.' : ''}${s.call}`, s.args || []]));
+  if (ex.entry.kind === 'class') calls.unshift([ex.entry.name, c.init || []]);
+  return { ops: JSON.stringify(calls.map((x) => x[0])), args: `[${calls.map((x) => list(x[1])).join(', ')}]` };
+}
+
+/** The result of a run, one case at a time, opening at the first that failed. */
+function runCases(ex, cases) {
+  const box = h('div');
+  const show = (n) => box.replaceChildren(
+    caseBar(cases.map((c) => ({ label: c.name, mark: c.status === 'pass' ? 'good' : 'bad' })), n, show),
+    resultCase(ex, cases[n], true));
+  show(Math.max(cases.findIndex((c) => c.status !== 'pass'), 0));
+  return box;
 }
 
 // --- library ---------------------------------------------------------------------------------
@@ -245,15 +284,15 @@ async function progress() {
     h('table', {}, h('thead', {}, h('tr', {}, ['Concept', 'Evidence', 'Why it ranks here', 'Submissions', 'Hints', 'Time'].map((t) => h('th', {}, t)))),
       h('tbody', {}, concepts.length ? concepts.map((c) => h('tr', {},
         h('td', {}, h('strong', {}, c.name), h('div', { cls: 'muted' }, c.repo)), h('td', { cls: `nowrap ${EVIDENCE[c.status]}` }, words(c.status)),
-        h('td', {}, c.why, c.facts.cases_failed_repeatedly.length ? h('div', { cls: 'muted' }, `Failed more than once: ${c.facts.cases_failed_repeatedly.join('; ')}`) : null),
+        h('td', {}, c.why),
         h('td', { cls: 'nowrap' }, c.facts.submissions ? `${c.facts.submissions - c.facts.failed_submissions} of ${c.facts.submissions} accepted` : 'none'),
         h('td', {}, String(c.facts.hints_used)), h('td', { cls: 'nowrap' }, `${c.facts.minutes_spent} min`)))
         : h('tr', {}, h('td', { colspan: 6, cls: 'muted' }, 'Concepts appear once an agent has analysed a repository.')))),
     h('h2', {}, 'History'),
-    h('table', {}, h('thead', {}, h('tr', {}, ['When', 'Exercise', 'Action', 'Result', 'Passed', 'Time'].map((t) => h('th', {}, t)))),
-      h('tbody', {}, history.length ? history.map((a) => h('tr', {}, h('td', { cls: 'nowrap muted' }, a.at), h('td', {}, h('a', { href: `#/e/${a.exercise}` }, a.exercise)), h('td', {}, a.kind),
+    h('table', {}, h('thead', {}, h('tr', {}, ['When', 'Exercise', 'Result', 'Passed', 'Time'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, history.length ? history.map((a) => h('tr', {}, h('td', { cls: 'nowrap muted' }, a.at), h('td', {}, h('a', { href: `#/e/${a.exercise}` }, a.exercise)),
         h('td', { cls: 'nowrap' }, verdict(a.status)), h('td', { cls: 'nowrap' }, a.total ? `${a.passed} / ${a.total}` : ''), h('td', { cls: 'nowrap' }, `${a.minutes} min`)))
-        : h('tr', {}, h('td', { colspan: 6, cls: 'muted' }, 'Nothing yet.')))))); 
+        : h('tr', {}, h('td', { colspan: 5, cls: 'muted' }, 'Nothing yet.')))))); 
 }
 
 // --- solving ---------------------------------------------------------------------------------
@@ -329,8 +368,8 @@ async function solve(id) {
     Attempts: async () => {
       const past = await api(`/exercises/${id}/attempts`);
       return past.length ? past.map((a) => h('details', { cls: 'case' },
-        h('summary', {}, h('span', { cls: 'grow' }, verdict(a.status), ` ${a.kind}`), a.result && a.result.total ? h('span', {}, `${a.result.passed} / ${a.result.total}`) : null, h('span', { cls: 'muted' }, when(a.created))),
-        h('div', {}, h('pre', {}, a.code), h('button', { onclick: () => { models['solution.py'].setValue(a.code); editor.focus(); } }, 'Load into editor')))) : h('p', { cls: 'muted' }, 'No attempts yet.');
+        h('summary', {}, h('span', { cls: 'grow' }, verdict(a.status)), a.result && a.result.total ? h('span', {}, `${a.result.passed} / ${a.result.total}`) : null, h('span', { cls: 'muted' }, when(a.created))),
+        h('div', {}, ((a.result && a.result.cases) || []).map((c) => resultCase(ex, c, c.status !== 'pass', useCase)), h('pre', {}, a.code), h('button', { onclick: () => { models['solution.py'].setValue(a.code); editor.focus(); } }, 'Load into editor')))) : h('p', { cls: 'muted' }, 'No attempts yet.');
     },
     Solution: async () => {
       if (!ex.solution_open) {
@@ -361,10 +400,68 @@ async function solve(id) {
   const time = h('span', { cls: 'end muted', title: 'Time on this exercise' });
   editorTabs.append(...Object.keys(models).map((name) => h('button', { role: 'tab', onclick: () => openFile(name) }, name)),
     h('button', { onclick: () => { if (confirm('Replace your code with the starter code?')) models['solution.py'].setValue(ex.starter_code); } }, 'Reset'), time);
-  const results = h('div', { cls: 'body', 'aria-live': 'polite' }, h('p', { cls: 'muted' }, 'Run checks the examples. Submit also checks ', String(ex.hidden_count), ' hidden cases.'));
+  const results = h('div', { cls: 'body', 'aria-live': 'polite' }, h('p', { cls: 'muted' }, 'Run checks your test cases. Submit checks the examples and ', String(ex.hidden_count), ' hidden cases.'));
+  // --- the test cases Run uses, kept in this browser. They start as the examples: {example: i} until edited, then {text}.
+  const store = `testcases:${id}`;
+  const defaults = () => ex.examples.map((_, i) => ({ example: i }));
+  let cases;
+  try { cases = JSON.parse(localStorage.getItem(store)); } catch { /* start from the examples */ }
+  if (!Array.isArray(cases) || !cases.length) cases = defaults();
+  let selected = 0;
+  const save = () => localStorage.setItem(store, JSON.stringify(cases));
+  const shown = (c) => ('revealed' in c ? c : ex.examples[c.example]);
+  cases = cases.filter((c) => c && ('ops' in c || 'params' in c || 'revealed' in c || ex.examples[c.example]));
+  if (!cases.length) cases = defaults();
+  const typed = (c) => 'ops' in c || 'params' in c;
+  const typable = (c) => typed(c) || ('example' in c && !caseSteps(ex, shown(c)).some((s) => s.race));
+  /** Labelled inputs for one case. The first edit turns an example into a case of your own. */
+  const inputs = (c) => {
+    const fields = typed(c) ? c : caseFields(ex, shown(c));
+    const box = (label, value, change) => h('label', { cls: 'field' }, h('span', { cls: 'muted mono' }, `${label} =`),
+      h('textarea', { cls: 'mono', rows: Math.min(5, Math.ceil(value.length / 60) || 1), spellcheck: 'false', oninput: (e) => { change(e.target.value); save(); } }, value));
+    const keep = (changes) => { Object.assign(fields, changes); cases[selected] = fields; };
+    if (fields.params) return fields.params.map((v, i) => box(ex.params[i] || `argument ${i + 1}`, v, (now) => keep({ params: fields.params.map((old, j) => (j === i ? now : old)) })));
+    return [box('operations', fields.ops, (now) => keep({ ops: now })), box('arguments', fields.args, (now) => keep({ args: now }))];
+  };
+  const custom = h('div', { cls: 'body' });
+  const drawCases = () => {
+    selected = Math.min(selected, cases.length - 1);
+    const c = cases[selected];
+    const redraw = () => { save(); drawCases(); };
+    custom.replaceChildren(
+      caseBar(cases.map((_, i) => ({ label: `Case ${i + 1}` })), selected, (i) => { selected = i; drawCases(); }, [
+        cases.length < 10 ? h('button', { title: 'Add a copy of this case', 'aria-label': 'Add test case', onclick: () => { cases.push(structuredClone(cases[selected])); selected = cases.length - 1; redraw(); } }, '+') : null,
+        h('button', { title: 'Back to the examples', onclick: () => { if (confirm('Replace your test cases with the examples?')) { cases = defaults(); selected = 0; redraw(); } } }, 'Reset cases'),
+      ], (i) => { cases.splice(i, 1); if (i < selected) selected -= 1; redraw(); }),
+      ...[typable(c) ? inputs(c) : [caseBody(ex, shown(c)), h('p', { cls: 'muted' }, 'Calls that overlap cannot be edited. You can copy or delete this case.')]].flat(),
+      h('p', { cls: 'muted' }, 'Values are written as in Python. The reference solution supplies the expected values.'));
+  };
+  drawCases();
+  /** A failed case becomes one of your test cases: as editable text, or as it is when its calls overlap. */
+  const useCase = (r) => {
+    const example = ex.examples.findIndex((c) => c.name === r.name);
+    // The whole case, never r.rows: those stop at the first wrong step.
+    const item = example >= 0 ? { example }
+      : r.steps.some((s) => s.race) ? { revealed: r.name, init: r.init, steps: r.steps } : caseFields(ex, r);
+    const same = cases.findIndex((c) => JSON.stringify(c) === JSON.stringify(item));
+    if (same < 0 && cases.length >= 10) { alert('There are already 10 test cases. Remove one first.'); return; }
+    if (same < 0) cases.push(item);
+    selected = same < 0 ? cases.length - 1 : same;
+    save();
+    drawCases();
+    panel('Testcase');
+  };
+  const panels = { Testcase: custom, Result: results };
+  const panelBar = h('div', { cls: 'tabs', role: 'tablist' });
+  const panel = (name) => {
+    for (const [key, el] of Object.entries(panels)) el.hidden = key !== name;
+    for (const b of panelBar.children) b.setAttribute('aria-selected', b.textContent === name);
+  };
+  panelBar.append(...Object.keys(panels).map((name) => h('button', { role: 'tab', onclick: () => panel(name) }, name)));
+  panel('Testcase');
   const right = h('div', { cls: 'right' });
   right.append(h('section', { cls: 'pane', 'aria-label': 'Editor' }, editorTabs, host), gutter('rowwise', right, '--bottom'),
-    h('section', { cls: 'pane', 'aria-label': 'Results' }, h('div', { cls: 'tabs' }, h('button', { 'aria-selected': true }, 'Results')), results));
+    h('section', { cls: 'pane', 'aria-label': 'Results' }, panelBar, custom, results));
   const page = h('div', { cls: 'solve' });
   page.append(h('section', { cls: 'pane', 'aria-label': 'Problem' }, left.bar, left.body), gutter('col', page, '--left'), right);
   view.replaceChildren(page);
@@ -383,15 +480,17 @@ async function solve(id) {
     if (busy) return;
     busy = true;
     buttons.forEach((b) => { b.disabled = true; });
-    results.replaceChildren(h('p', { cls: 'muted' }, kind === 'run' ? 'Running the examples…' : 'Checking all cases…'));
+    panel('Result');
+    results.replaceChildren(h('p', { cls: 'muted' }, kind === 'run' ? 'Running your test cases…' : 'Checking all cases…'));
     monaco.editor.setModelMarkers(models['solution.py'], 'run', []);
     try {
-      const r = await api(`/exercises/${id}/${kind}`, { code: models['solution.py'].getValue(), elapsed_s: seconds });
+      const r = await api(`/exercises/${id}/${kind}`, { code: models['solution.py'].getValue(), elapsed_s: seconds, ...(kind === 'run' ? { cases: cases.map((c) => ('revealed' in c ? { revealed: c.revealed } : c)) } : {}) });
       const firstBad = r.cases.findIndex((c) => c.status !== 'pass');
       results.replaceChildren(
-        h('p', {}, kind === 'run' && r.status === 'accepted' ? h('span', { cls: 'verdict good' }, 'Examples passed') : verdict(r.status, 'verdict'), h('span', { cls: 'muted' }, `   ${r.passed} of ${r.total} cases passed`)),
+        h('p', {}, kind === 'run' && r.status === 'accepted' ? h('span', { cls: 'verdict good' }, 'Cases passed') : verdict(r.status, 'verdict'), h('span', { cls: 'muted' }, `   ${r.passed} of ${r.total} cases passed${kind === 'submit' && r.first_failed ? `; first failure at case ${r.first_failed}` : ''}`)),
         ...(kind === 'submit' && r.status === 'accepted' ? [h('p', { cls: 'muted' }, 'All cases passed. The solution and how your repository does it are in the Solution tab.')] : []),
-        ...[...r.cases].sort((a, b) => (a.status === 'pass') - (b.status === 'pass')).map((c) => resultCase(ex, c, c === r.cases[firstBad])));
+        ...(r.first_failed && r.cases.length < r.total ? [h('p', { cls: 'muted' }, 'Hidden cases after the first failure are not shown.')] : []),
+        ...(kind === 'run' && r.status !== 'load_error' ? [runCases(ex, r.cases)] : r.cases.map((c, i) => resultCase(ex, c, i === Math.max(firstBad, 0), kind === 'submit' ? useCase : null))));
       const error = (r.cases[firstBad] || {}).error;
       if (error && error.line) monaco.editor.setModelMarkers(models['solution.py'], 'run', [{ severity: 8, message: `${error.types[0] || 'Exception'}: ${error.message}`, startLineNumber: error.line, endLineNumber: error.line, startColumn: 1, endColumn: 200 }]);
       if (kind === 'submit') {

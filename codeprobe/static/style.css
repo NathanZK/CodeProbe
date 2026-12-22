@@ -86,3 +86,13 @@ td a { font-weight: 550; color: var(--text); }
 .verdict { font-size: 18px; font-weight: 650; }
 .error-text { color: var(--bad); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .solve { display: block; height: auto; } .pane { margin-bottom: 8px; } .right { display: block; } .right .pane { height: 420px; } .gutter { display: none; } }
+.casebar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.casebar button[aria-pressed="false"] { opacity: 0.65; }
+.casetab { position: relative; }
+.casetab .x { position: absolute; top: -7px; right: -7px; width: 16px; height: 16px; min-width: 0; padding: 0; border-radius: 50%; font-size: 11px; line-height: 14px; opacity: 0; }
+.casetab:hover .x, .casetab:focus-within .x { opacity: 1; }
+@media (hover: none) { .casetab .x { opacity: 1; } }
+.field { display: block; margin-bottom: 8px; }
+.casebar button[aria-pressed="true"] { border-color: currentColor; }
+.field textarea { width: 100%; box-sizing: border-box; font: inherit; font-family: ui-monospace, Menlo, monospace; background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; padding: 6px; }
+.body[hidden] { display: none; }
