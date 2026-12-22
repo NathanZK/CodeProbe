@@ -1,0 +1,4 @@
+{
+  "name": "Claude Code",
+  "command": ["claude", "-p", "{prompt}", "--allowedTools", "Read,Grep,Glob,Write,Edit,Bash({python} -m codeprobe:*)", "--add-dir", "{repos}"]
+}

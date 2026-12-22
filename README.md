@@ -1,0 +1,79 @@
+# CodeProbe
+
+LeetCode-style practice with exercises derived from your own repositories. Any coding agent chooses and writes the exercises.
+CodeProbe validates them, runs your Python in a sandbox, grades it, and keeps your history. It never calls a model and needs no API key.
+
+## Start
+
+Needs macOS, [uv](https://docs.astral.sh/uv/), Node (only to download the editor) and git.
+
+```bash
+make setup
+```
+
+```bash
+make run
+```
+
+Open http://localhost:8321, connect a local git repository, and press **Start a practice session**.
+
+## Connect a coding agent
+
+There are four ways. All use the same exercise format, history, validation and publishing.
+
+**Copy a prompt.** Without any configuration, a session shows a prompt. Paste it into any agent that can run shell commands.
+
+**Let the app start the agent.** Choose an adapter once. An adapter is only a command line, so another agent needs no code.
+
+```bash
+uv run codeprobe agent integrations/codex/agent.json
+```
+
+```bash
+uv run codeprobe agent integrations/claude-code/agent.json
+```
+
+If the program is not on your `PATH`, put its full path in the file first. The Codex inside the ChatGPT app is
+`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`. Placeholders: `{prompt}`, `{python}`, `{repos}`.
+
+**MCP**, for agents that prefer tools or whose own sandbox blocks ours. Command: `uv run --project /path/to/CodeProbe codeprobe mcp`.
+
+**Files**, for agents with neither. They write `~/.codeprobe/inbox/<id>.json`; the app shows a *Validate and import* button.
+
+To start from inside Claude Code instead, copy `integrations/claude-code/SKILL.md` to `~/.claude/skills/practice/` and run
+`uv tool install --editable .` so that `codeprobe` is on the `PATH`.
+
+The contract for agents is [codeprobe/guide.md](codeprobe/guide.md), also printed by `codeprobe guide`.
+
+## Commands
+
+`uv run codeprobe --help` lists them. Output is JSON.
+
+| | |
+|---|---|
+| `brief` | evidence, ranked recommendations, repositories, exercises |
+| `history [id]` | attempts and results |
+| `repo [path]` | connect a repository, or list them |
+| `commits REPO [--path FILE] [--show HASH]` | read a connected repository's history |
+| `concepts FILE` | save a repository's concept map |
+| `validate FILE`, `publish FILE` | check an exercise; check and add it |
+| `assign ID --reason TEXT` | answer the session with an existing exercise |
+| `export ID [-o FILE]` | write an exercise to share; import it elsewhere with `publish --unverified` |
+
+## Your data
+
+Everything is in `~/.codeprobe` (or `$CODEPROBE_HOME`): `exercises/*.json` and `history.db`. Back up that folder to keep your history.
+To drop an exercise you dislike, delete its file; its attempts then no longer count as evidence.
+
+## How evidence works
+
+Only graded submissions count. Code that does not load does not. A solve within 24 hours of a hint or the solution counts as *assisted*.
+Unaided solves come back for review after 3, 6, 12, up to 60 days. There are no skill scores: the Progress page shows the facts and the rule
+that ranks each concept. Passing hidden cases is evidence of practice, not proof of production correctness.
+
+## More
+
+- [docs/design.md](docs/design.md): decisions, alternatives, security model, limits
+- [docs/verification.md](docs/verification.md): what was run, and what was not
+- [docs/acceptance-chessprobe.md](docs/acceptance-chessprobe.md): a full run on a large real repository
+- `make test`: the test suite, about 2 minutes, no mocks of the sandbox, database or server

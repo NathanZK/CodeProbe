@@ -1,0 +1,77 @@
+# Design
+
+## Shape
+
+```
+coding agent ──CLI / MCP / inbox file──▶ validate + publish ──▶ ~/.codeprobe/exercises/*.json
+     ▲                                        │                          │
+     └── brief: evidence, ranking ◀── history.db ◀── grade ◀── web app ◀─┘
+                                                  │
+                                   host: cases, expected values, verdict
+                                                  │ one step at a time, inputs only
+                                   Seatbelt process: support code + submission
+```
+
+One Python package, one runtime dependency (`jsonschema`), SQLite, JSON files. The browser assets are served as they are: no build step.
+
+| File | Job |
+|---|---|
+| `sandbox.py` | starts the sandbox, explores interleavings, compares, limits |
+| `shim.py` | runs inside the sandbox |
+| `exercises.py` | schema, provenance, validation, publishing, inbox |
+| `learning.py` | evidence, ranking, brief |
+| `store.py` | repositories, exercises, attempts, sessions |
+| `server.py`, `static/` | web app |
+| `cli.py`, `mcp.py` | the two faces of the agent contract |
+| `agent.py` | starts a configured command; knows no agent |
+
+## Decisions
+
+**Build the judge instead of reusing one.** Judge0 depends on an older `isolate` that needs cgroup v1 and a privileged container
+([write-up](https://hashnode.com/posts/running-judge0-in-cgroup-v1/684d6e434657549874bbd46a)). Piston needs Docker and, in its all-in-one form, `--privileged`
+([repository](https://github.com/coryvirok/piston)). Both run a program and compare output; neither controls interleavings, and neither has
+a solving interface. [offline-leetcode](https://github.com/alexespinoza28/offline-leetcode) is a VS Code extension,
+[acodeaday](https://github.com/engineeringwithtemi/acodeaday) has a fixed problem set and needs Judge0, and
+[learn-mcp](https://glama.ai/mcp/servers/abp2204/learn-mcp) targets generic algorithm practice. This was judged from listings and
+documentation; none of them was installed. Monaco, marked and DOMPurify are reused.
+
+**Seatbelt instead of Docker.** It is part of macOS, starts in about 40 ms, and needs no daemon. `sandbox-exec` is marked deprecated but is
+still what coding agents on macOS use. Without it CodeProbe refuses to run code.
+
+**Tests are data, not code.** The host feeds inputs and compares answers, so expected values never enter the process that runs the submission.
+It also means that an imported exercise contains no code that runs outside the sandbox. The price: answers must be JSON, and exercises with many
+right answers must define one or list them.
+
+**Concurrency through a scheduler we control.** Submissions are `async`; support code marks where another task may run. The host replays a case
+under every order of those points, or 200 depth-first plus 200 sampled with a fixed seed. Time is virtual.
+
+**Standard library server instead of FastAPI and React.** About fifteen local routes and three screens did not justify either.
+
+**MCP is optional but earns its place.** An agent that runs commands in its own Seatbelt sandbox cannot start ours inside it. Its MCP server
+runs outside, so Codex works with `--sandbox read-only`. It is about 100 lines over the same functions as the CLI.
+
+**The app enforces what matters; the guide explains the rest.** A guide alone did not stop a weaker agent from publishing a one-line exercise
+or assigning a solved one. Both are now refused by code.
+
+## Security model
+
+Protected: your files, processes and network from submissions; expected values and later cases from submissions; hidden cases and solutions from
+the browser; the local server from other websites (loopback only, `Host` and `Origin` checks, JSON only, CSP, sanitised Markdown).
+
+Accepted limits:
+
+- A submission shares its interpreter with the shim, so it can forge replies. It still has to produce the right values, which it does not know.
+- A submission necessarily sees the inputs it is called with, and could signal them through what is visible, such as pass or fail. That only
+  spoils your own exercise.
+- macOS has no hard memory limit for a process. The host polls every 10 ms and kills. A submission that deliberately parks pages in Mach memory
+  entries evades the count until it is killed (a few seconds); ordinary allocation does not.
+- The configured agent runs with the permissions its own command line gives it. CodeProbe does not sandbox it.
+- Anyone who can read `~/.codeprobe` can read hidden cases, including you and your agent.
+
+## Limits of grading
+
+- Only checkpoints in support code and `asyncio` waits are explored. Shared state in your own code without an `await` is atomic here, unlike with
+  real threads. Threads are refused.
+- A race that is larger than its budget is sampled, and the result says so.
+- Steps after a race cannot depend on which outcome occurred.
+- macOS only.

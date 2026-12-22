@@ -1,0 +1,211 @@
+"""Local web app: static files plus a small JSON API. Binds to loopback only."""
+import json
+import mimetypes
+import re
+import signal
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import agent, exercises, learning, sandbox, store
+
+ROOT = Path(__file__).resolve().parent
+NODE = ROOT.parent / "node_modules"
+STATIC = {
+    "/static/": ROOT / "static",
+    "/vendor/monaco/": NODE / "monaco-editor" / "min",
+    "/vendor/marked/": NODE / "marked",
+    "/vendor/dompurify/": NODE / "dompurify" / "dist",
+}
+MAX_BODY = 1_000_000
+CSP = ("default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+
+
+def public_exercise(ex):
+    """What the browser may see: never hidden cases, the solution, wrong solutions or unrevealed hints."""
+    used = store.help_used(ex["id"])
+    shown = max((h["n"] for h in used if h["kind"] == "hint"), default=0)
+    keep = ("id", "title", "difficulty", "concepts", "learning_objectives", "statement", "constraints", "entry", "starter_code",
+            "variant_of", "generated_by", "time_limit_s", "memory_mb")
+    subs = [s for s in learning.submissions() if s["exercise_id"] == ex["id"]]
+    # The author's notes explain the mechanism, so they open with the solution.
+    origin = {**ex["provenance"], "abstraction": None, "sources": [{"file": s["file"], "symbol": s["symbol"]} for s in ex["provenance"]["sources"]]}
+    return {**{k: ex[k] for k in keep if k in ex}, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
+            "examples": ex["tests"]["public"], "hidden_count": len(ex["tests"]["hidden"]),
+            "hints": ex["hints"][:shown], "hint_count": len(ex["hints"]), "status": learning.exercise_status(subs),
+            "solution_open": any(h["kind"] == "solution" for h in used) or any(s["accepted"] for s in subs)}
+
+
+def session_view():
+    cfg = agent.config()
+    session = store.session()
+    if session and session["exercise_id"] and not store.exercise_path(session["exercise_id"]).exists():
+        session = None  # the user deleted that exercise
+    return {"session": session, "agent": cfg["name"] if cfg else None, "prompt": agent.prompt(), "inbox": exercises.inbox_files(),
+            "inbox_path": str(store.home() / "inbox")}
+
+
+def new_session(body):
+    if not store.repos():
+        raise store.UserError("Connect a repository first.")
+    current = store.open_session()
+    if current["status"] == "waiting":
+        agent.start(current["id"])
+    return session_view()
+
+
+def cancel_session(body):
+    current = store.session()
+    if current:
+        store.update_session(current["id"], "cancelled")
+        agent.stop(current["id"])
+    return session_view()
+
+
+def attempt(exercise_id, body, kind):
+    ex, code, elapsed = store.exercise(exercise_id), body.get("code"), body.get("elapsed_s", 0)
+    if not isinstance(code, str) or len(code) > 200_000:
+        raise store.UserError("code must be a string of at most 200,000 characters")
+    if isinstance(elapsed, bool) or not isinstance(elapsed, int) or not 0 <= elapsed < 10**7:
+        raise store.UserError("elapsed_s must be a whole number of seconds")
+    attempt_id = store.start_attempt(exercise_id, kind, code, elapsed)
+    try:
+        result = sandbox.grade(ex, code, hidden=kind == "submit")
+    except BaseException:
+        store.finish_attempt(attempt_id, {"status": "interrupted", "cases": []})
+        raise
+    store.finish_attempt(attempt_id, result)
+    return {"attempt": attempt_id, **result}
+
+
+def hint(exercise_id, body):
+    ex = store.exercise(exercise_id)
+    shown = len(public_exercise(ex)["hints"])
+    if shown < len(ex["hints"]):
+        store.add_help(exercise_id, "hint", shown + 1)
+    return {"hints": ex["hints"][:shown + 1]}
+
+
+def solution(exercise_id, body):
+    ex = store.exercise(exercise_id)
+    if not public_exercise(ex)["solution_open"]:
+        store.add_help(exercise_id, "solution")
+    return {"code": ex["reference_solution"], "explanation": ex["explanation"], "provenance": ex["provenance"]}
+
+
+def past_attempts(exercise_id, body):
+    return [{k: a[k] for k in ("id", "kind", "status", "code", "elapsed_s", "created", "result")} for a in store.attempts(exercise_id, limit=50)]
+
+
+ID = r"/api/exercises/([a-z0-9-]+)"
+ROUTES = [
+    ("GET", r"/api/exercises", lambda b: learning.library()),
+    ("GET", ID, lambda i, b: public_exercise(store.exercise(i))),
+    ("GET", ID + "/attempts", past_attempts),
+    ("POST", ID + "/run", lambda i, b: attempt(i, b, "run")),
+    ("POST", ID + "/submit", lambda i, b: attempt(i, b, "submit")),
+    ("POST", ID + "/hint", hint),
+    ("POST", ID + "/solution", solution),
+    ("GET", r"/api/progress", lambda b: {"concepts": learning.recommend(learning.evidence()), "history": learning.history()}),
+    ("GET", r"/api/session", lambda b: session_view()),
+    ("POST", r"/api/session", new_session),
+    ("POST", r"/api/session/cancel", cancel_session),
+    ("POST", r"/api/inbox", lambda b: exercises.import_inbox()),
+    ("GET", r"/api/repos", lambda b: [{k: r.get(k) for k in ("name", "path", "head", "problem", "commits_since_analysis")}
+                                      | {"concepts": len((r["concept_map"] or {}).get("concepts", []))} for r in store.repos()]),
+    ("POST", r"/api/repos", lambda b: {"connected": store.add_repo(str(b.get("path", "")))}),
+]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, body, content_type="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def trusted(self):
+        """Other websites must not drive this server: refuse foreign Host (DNS rebinding) and Origin (CSRF)."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        return self.headers.get("Host") in hosts and (origin is None or origin in {f"http://{h}" for h in hosts})
+
+    def do_GET(self):
+        self.dispatch("GET", {})
+
+    def do_POST(self):
+        self.close_connection = True  # a refused body is never read, so do not reuse the connection
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self.reply(415, {"error": "Send application/json"})
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 <= size <= MAX_BODY:
+                return self.reply(413, {"error": "Request too large"})
+            body = json.loads(self.rfile.read(size) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            return self.reply(400, {"error": "Invalid JSON"})
+        self.dispatch("POST", body)
+
+    def dispatch(self, method, body):
+        if not self.trusted():
+            return self.reply(403, {"error": "Forbidden"})
+        path = self.path.split("?")[0]
+        try:
+            for verb, pattern, fn in ROUTES:
+                match = re.fullmatch(pattern, path)
+                if verb == method and match:
+                    return self.reply(200, fn(*match.groups(), body))
+            if method == "GET":
+                return self.static(path)
+            self.reply(404, {"error": "Not found"})
+        except store.UserError as e:
+            self.reply(400, {"error": str(e)})
+        except sandbox.SandboxError as e:
+            self.reply(503, {"error": str(e)})
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser went away; the attempt is already stored
+        except Exception as e:
+            print(f"{method} {path}: {type(e).__name__}: {e}", file=sys.stderr)
+            self.reply(500, {"error": f"Internal error: {type(e).__name__}"})
+
+    def static(self, path):
+        if path == "/":
+            path = "/static/index.html"
+        for prefix, root in STATIC.items():
+            if path.startswith(prefix):
+                target = (root / path[len(prefix):]).resolve()
+                if target.is_file() and target.is_relative_to(root.resolve()):
+                    return self.reply(200, target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+        self.reply(404, {"error": "Not found"})
+
+
+def serve(port):
+    if not (NODE / "monaco-editor").exists():
+        raise store.UserError("Browser assets are missing. Run: make setup")
+    store.recover()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.daemon_threads = True
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+    print(f"CodeProbe is running at http://localhost:{server.server_address[1]}  (data: {store.home()})", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        agent.stop_all()
+        server.server_close()

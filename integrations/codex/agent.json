@@ -1,0 +1,13 @@
+{
+  "name": "Codex",
+  "command": [
+    "codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only",
+    "-c", "model_reasoning_effort=\"high\"",
+    "-c", "mcp_servers.codeprobe.command=\"{python}\"",
+    "-c", "mcp_servers.codeprobe.args=[\"-m\", \"codeprobe\", \"mcp\"]",
+    "-c", "mcp_servers.codeprobe.default_tools_approval_mode=\"approve\"",
+    "-c", "mcp_servers.codeprobe.env_vars=[\"CODEPROBE_HOME\"]",
+    "-c", "mcp_servers.codeprobe.tool_timeout_sec=300",
+    "{prompt}"
+  ]
+}

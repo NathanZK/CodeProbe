@@ -1,0 +1,10 @@
+{
+  "name": "codeprobe-assets",
+  "private": true,
+  "description": "Browser assets served locally by the Python app. There is no build step.",
+  "dependencies": {
+    "dompurify": "^3.2.0",
+    "marked": "^15.0.0",
+    "monaco-editor": "0.52.2"
+  }
+}

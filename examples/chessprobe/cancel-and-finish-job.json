@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "id": "cancel-and-finish-job",
+  "title": "Cancel or Finish a Background Job",
+  "difficulty": "easy",
+  "concepts": [
+    "cancelled-job-lifecycle"
+  ],
+  "learning_objectives": [
+    "Keep terminal job results stable when cancellation races with completion",
+    "Release an account’s active slot when a job becomes terminal"
+  ],
+  "statement": "A service runs at most one background job for an account. Implement `JobRegistry` with `start(account, job_id)`, `cancel(job_id)`, and `finish(job_id, result)`. Start returns true and records a running job when the account has no running job; otherwise it returns false and changes nothing. Cancel changes a running job to CANCELLED, and finish changes it to COMPLETED or FAILED. Both return the job’s current state. Once terminal, later calls leave the state unchanged. A terminal job no longer occupies its account’s slot. Calls for an unknown job return None. Job IDs are unique for the registry’s lifetime.",
+  "constraints": [
+    "IDs are non-empty strings.",
+    "finish result is COMPLETED or FAILED.",
+    "At most 1000 calls per case."
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "JobRegistry"
+  },
+  "starter_code": "class JobRegistry:\n    def __init__(self):\n        ...\n\n    def start(self, account, job_id):\n        ...\n\n    def cancel(self, job_id):\n        ...\n\n    def finish(self, job_id, result):\n        ...",
+  "hints": [
+    "What information must remain available after a job stops running?",
+    "How can you check whether a job is still the one occupying an account’s slot?",
+    "Make terminal transitions conditional on the current state, then free the slot."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "a running job can be cancelled",
+        "init": [],
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "one"
+            ],
+            "expect": true
+          },
+          {
+            "call": "cancel",
+            "args": [
+              "one"
+            ],
+            "expect": "CANCELLED"
+          }
+        ]
+      },
+      {
+        "name": "a completed job releases its account",
+        "init": [],
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "one"
+            ],
+            "expect": true
+          },
+          {
+            "call": "finish",
+            "args": [
+              "one",
+              "COMPLETED"
+            ],
+            "expect": "COMPLETED"
+          },
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "two"
+            ],
+            "expect": true
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "an account allows only one running job",
+        "init": [],
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "one"
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "two"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "cancellation after completion preserves the result",
+        "feedback": "A terminal result was overwritten.",
+        "init": [],
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "one"
+            ],
+            "expect": true
+          },
+          {
+            "call": "finish",
+            "args": [
+              "one",
+              "FAILED"
+            ],
+            "expect": "FAILED"
+          },
+          {
+            "call": "cancel",
+            "args": [
+              "one"
+            ],
+            "expect": "FAILED"
+          }
+        ]
+      },
+      {
+        "name": "a late worker result cannot overwrite cancellation",
+        "feedback": "A worker changed a cancelled job’s result.",
+        "init": [],
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "one"
+            ],
+            "expect": true
+          },
+          {
+            "call": "cancel",
+            "args": [
+              "one"
+            ],
+            "expect": "CANCELLED"
+          },
+          {
+            "call": "finish",
+            "args": [
+              "one",
+              "COMPLETED"
+            ],
+            "expect": "CANCELLED"
+          }
+        ]
+      },
+      {
+        "name": "unknown jobs have no state",
+        "edge": true,
+        "init": [],
+        "steps": [
+          {
+            "call": "cancel",
+            "args": [
+              "missing"
+            ],
+            "expect": null
+          },
+          {
+            "call": "finish",
+            "args": [
+              "missing",
+              "COMPLETED"
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "failed jobs release the account",
+        "init": [],
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "one"
+            ],
+            "expect": true
+          },
+          {
+            "call": "finish",
+            "args": [
+              "one",
+              "FAILED"
+            ],
+            "expect": "FAILED"
+          },
+          {
+            "call": "start",
+            "args": [
+              "a",
+              "two"
+            ],
+            "expect": true
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "class JobRegistry:\n    def __init__(self):\n        self.jobs = {}\n        self.active = {}\n\n    def start(self, account, job_id):\n        if account in self.active or job_id in self.jobs:\n            return False\n        self.jobs[job_id] = [account, 'RUNNING']\n        self.active[account] = job_id\n        return True\n\n    def cancel(self, job_id):\n        return self._end(job_id, 'CANCELLED')\n\n    def finish(self, job_id, result):\n        return self._end(job_id, result)\n\n    def _end(self, job_id, result):\n        job = self.jobs.get(job_id)\n        if job is None:\n            return None\n        if job[1] == 'RUNNING':\n            job[1] = result\n            if self.active.get(job[0]) == job_id:\n                del self.active[job[0]]\n        return job[1]",
+  "explanation": "Only a running job may transition to a terminal state, so whichever terminal event happens first remains visible. Removing the active account entry lets another job start, while retaining the job record makes later calls return its stable result. The repository’s recurring discovery service uses the same lifecycle: cancellation is synchronized, terminal states are preserved, and the account’s active job is released.",
+  "wrong_solutions": [
+    {
+      "why": "Lets a late worker result replace cancellation.",
+      "code": "class JobRegistry:\n    def __init__(self): self.jobs={}; self.active={}\n    def start(self,a,j):\n        if a in self.active: return False\n        self.jobs[j]=[a,'RUNNING']; self.active[a]=j; return True\n    def cancel(self,j): return self.end(j,'CANCELLED')\n    def finish(self,j,r): return self.end(j,r)\n    def end(self,j,r):\n        x=self.jobs.get(j)\n        if x is None: return None\n        x[1]=r; self.active.pop(x[0],None); return r"
+    },
+    {
+      "why": "Leaves completed jobs occupying their account slot.",
+      "code": "class JobRegistry:\n    def __init__(self): self.jobs={}; self.active={}\n    def start(self,a,j):\n        if a in self.active or j in self.jobs: return False\n        self.jobs[j]=[a,'RUNNING']; self.active[a]=j; return True\n    def cancel(self,j): return self.end(j,'CANCELLED')\n    def finish(self,j,r): return self.end(j,r)\n    def end(self,j,r):\n        x=self.jobs.get(j)\n        if x is None: return None\n        if x[1]=='RUNNING': x[1]=r\n        return x[1]"
+    }
+  ],
+  "generated_by": "Codex",
+  "provenance": {
+    "repo": "ChessProbe",
+    "commit": "5530c20",
+    "sources": [
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
+        "symbol": "markCancelled",
+        "note": "Terminal cancellation updates state and releases the active account job."
+      }
+    ],
+    "abstraction": "Keeps the lifecycle rule that cancellation and worker completion compete for one terminal result, and terminal jobs release the account slot. Removes HTTP authorization, executors, timestamps, persistence and the discovery pipeline."
+  }
+}

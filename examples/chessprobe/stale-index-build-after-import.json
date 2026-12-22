@@ -1,0 +1,409 @@
+{
+  "schema_version": 1,
+  "id": "stale-index-build-after-import",
+  "title": "Keep the Late Index Out",
+  "difficulty": "easy",
+  "variant_of": "player-index-cache",
+  "concepts": [
+    "generation-guarded-cache"
+  ],
+  "learning_objectives": [
+    "Decide whether a completed build is still safe to remember",
+    "Return work to its caller without exposing stale results to later callers"
+  ],
+  "statement": "A library builds a sorted index of a member's book titles. Building is slow, and a member may add a title while a build is in progress. Implement `IndexCache(store)` with `get(member)` and `add_title(member, title)`. `store.build(member)` returns the sorted titles currently saved; `store.save(member,title)` saves one title. Both are async. `get` returns a built index, remembering it for later calls when safe. `add_title` saves first and returns a built index containing its title. Calls may overlap. If a build began before any overlapping `add_title` saved its title, that build may still be returned to its original caller, but it must not be remembered for later calls. Calls for different members are independent. A title is never added twice. Do not construct or edit indexes yourself.",
+  "constraints": [
+    "Calls run on one asyncio thread and overlap at awaits.",
+    "Only this cache and the store are involved; save never fails.",
+    "At most one import overlaps a build in each case."
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "IndexCache"
+  },
+  "starter_code": "class IndexCache:\n    def __init__(self, store):\n        ...\n\n    async def get(self, member):\n        \"\"\"Return the member's index.\"\"\"\n        ...\n\n    async def add_title(self, member, title):\n        \"\"\"Save a title and return an index containing it.\"\"\"\n        ...\n",
+  "support_code": "import asyncio\nfrom codeprobe import checkpoint\n\nclass Store:\n    def __init__(self, initial, delay=0):\n        self.rows = {k:list(v) for k,v in initial.items()}\n        self.delay = delay\n        self.builds = 0\n    async def build(self, member):\n        self.builds += 1\n        await checkpoint('read')\n        result = list(self.rows.get(member, []))\n        if self.delay: await asyncio.sleep(self.delay)\n        await checkpoint('finish')\n        return sorted(result)\n    async def save(self, member, title):\n        await checkpoint('save')\n        self.rows.setdefault(member, []).append(title)\n    def build_count(self): return self.builds",
+  "hints": [
+    "Consider a build that starts, pauses, and then an import saves a title before the build finishes.",
+    "What changes when a save completes, and what should a build remember about that when it starts?",
+    "The original caller can receive its result even when that result is no longer suitable for future callers."
+  ],
+  "concurrent": true,
+  "tests": {
+    "public": [
+      {
+        "name": "a built index is reused",
+        "init": [
+          {
+            "$new": "Store",
+            "args": [
+              {
+                "m": [
+                  "A"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "m"
+            ],
+            "expect": [
+              "A"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "m"
+            ],
+            "expect": [
+              "A"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "saved title appears on the returned index",
+        "init": [
+          {
+            "$new": "Store",
+            "args": [
+              {
+                "m": [
+                  "A"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "add_title",
+            "args": [
+              "m",
+              "B"
+            ],
+            "expect": [
+              "A",
+              "B"
+            ]
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "a late old build is not reused",
+        "edge": true,
+        "feedback": "A later read received an index that omitted the saved title.",
+        "init": [
+          {
+            "$new": "Store",
+            "args": [
+              {
+                "m": [
+                  "A"
+                ]
+              },
+              5
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "r": {
+                "call": "get",
+                "args": [
+                  "m"
+                ]
+              },
+              "i": {
+                "call": "add_title",
+                "args": [
+                  "m",
+                  "B"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "r": [
+                  "A"
+                ],
+                "i": [
+                  "A",
+                  "B"
+                ]
+              },
+              {
+                "r": [
+                  "A",
+                  "B"
+                ],
+                "i": [
+                  "A",
+                  "B"
+                ]
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "m"
+            ],
+            "expect": [
+              "A",
+              "B"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "the import saves before waiting for its index",
+        "feedback": "The title was not saved while the earlier build was paused.",
+        "init": [
+          {
+            "$new": "Store",
+            "args": [
+              {
+                "m": [
+                  "A"
+                ]
+              },
+              5
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "r": {
+                "call": "get",
+                "args": [
+                  "m"
+                ]
+              },
+              "i": {
+                "call": "add_title",
+                "args": [
+                  "m",
+                  "B"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "r": [
+                  "A"
+                ],
+                "i": [
+                  "A",
+                  "B"
+                ]
+              },
+              {
+                "r": [
+                  "A",
+                  "B"
+                ],
+                "i": [
+                  "A",
+                  "B"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a later build is remembered",
+        "init": [
+          {
+            "$new": "Store",
+            "args": [
+              {
+                "m": [
+                  "A"
+                ]
+              },
+              0
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "m"
+            ],
+            "expect": [
+              "A"
+            ]
+          },
+          {
+            "call": "add_title",
+            "args": [
+              "m",
+              "B"
+            ],
+            "expect": [
+              "A",
+              "B"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "m"
+            ],
+            "expect": [
+              "A",
+              "B"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "members have separate remembered indexes",
+        "feedback": "An update to one member caused another member's index to be rebuilt or changed.",
+        "init": [
+          {
+            "$new": "Store",
+            "args": [
+              {
+                "m": [
+                  "A"
+                ],
+                "n": [
+                  "C"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "n"
+            ],
+            "expect": [
+              "C"
+            ]
+          },
+          {
+            "call": "add_title",
+            "args": [
+              "m",
+              "B"
+            ],
+            "expect": [
+              "A",
+              "B"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "n"
+            ],
+            "expect": [
+              "C"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "an empty index can be reused",
+        "edge": true,
+        "init": [
+          {
+            "$new": "Store",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "m"
+            ],
+            "expect": []
+          },
+          {
+            "call": "get",
+            "args": [
+              "m"
+            ],
+            "expect": []
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "expect": 1
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "class IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached = {}\n        self.generation = {}\n\n    async def get(self, member):\n        if member in self.cached:\n            return self.cached[member]\n        start = self.generation.get(member, 0)\n        result = await self.store.build(member)\n        if self.generation.get(member, 0) == start:\n            self.cached[member] = result\n        return result\n\n    async def add_title(self, member, title):\n        await self.store.save(member, title)\n        self.generation[member] = self.generation.get(member, 0) + 1\n        self.cached.pop(member, None)\n        return await self.get(member)\n",
+  "explanation": "A build can finish after its source data changes. It remains a valid answer for a read that began earlier, but storing it as the current index would make subsequent reads stale. Record a per-member generation before building and keep the result only if no save advanced that generation. The repository's similarity caches use this same generation check around index construction, with account scoped invalidation.",
+  "wrong_solutions": [
+    {
+      "why": "Always remembers any completed build, including one made stale by an overlapping save.",
+      "code": "class IndexCache:\n    def __init__(self, store): self.store, self.cached = store, {}\n    async def get(self, member):\n        if member not in self.cached: self.cached[member] = await self.store.build(member)\n        return self.cached[member]\n    async def add_title(self, member, title):\n        await self.store.save(member, title)\n        self.cached.pop(member, None)\n        return await self.get(member)\n"
+    },
+    {
+      "why": "Advances the generation before saving, allowing a build between those operations to be remembered.",
+      "code": "class IndexCache:\n    def __init__(self, store): self.store, self.cached, self.generation = store, {}, {}\n    async def get(self, member):\n        start = self.generation.get(member, 0)\n        result = await self.store.build(member)\n        if self.generation.get(member, 0) == start: self.cached[member] = result\n        return result\n    async def add_title(self, member, title):\n        self.generation[member] = self.generation.get(member, 0) + 1\n        self.cached.pop(member, None)\n        await self.store.save(member, title)\n        return await self.get(member)\n"
+    }
+  ],
+  "generated_by": "Codex",
+  "provenance": {
+    "repo": "ChessProbe",
+    "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+    "sources": [
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicSimilarityCache.kt",
+        "symbol": "getOrBuild",
+        "note": "Keeps a built index only if its account generation remains current."
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicSimilarityCache.kt",
+        "symbol": "invalidate",
+        "note": "Advances generation on cache invalidation."
+      }
+    ],
+    "abstraction": "Keeps per-member generation checks around a slow index build and invalidates remembered results after saves. The repository's database transactions, capacity limits, metrics and thread coordination are omitted."
+  }
+}

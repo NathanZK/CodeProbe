@@ -1,0 +1,557 @@
+{
+  "schema_version": 1,
+  "id": "bounded-queue-slot-accounting",
+  "title": "Keep the Queue's Count Honest",
+  "difficulty": "medium",
+  "concepts": [
+    "bounded-capacity",
+    "counter-consistency",
+    "transactional-rollback"
+  ],
+  "learning_objectives": [
+    "Keep a capacity limit under concurrent callers that share only a store",
+    "Keep a counter equal to the data it counts across duplicates and failures"
+  ],
+  "statement": "A message queue keeps its messages in a shared store, together with a separate **message count** that is used to decide whether the queue is full. Implement `Broker`, which adds and acknowledges messages.\n\n`Broker(store, capacity)` uses a `support.QueueStore`. Read its code: every method is `async`, and each call is atomic on its own, but other work may run between any two calls. There are no transactions.\n\n- `await send(message_id)`: if the queue is full (the count has reached `capacity`), store nothing and return `False`. Otherwise store the message and return `True`.\n- `await ack(message_id)`: remove the message. Return `True` if **this call** removed it, and `False` if it was not there (never sent, or already removed by someone else).\n\n`store.insert` can raise `support.StoreError`. The message is then not stored; `send` must let the exception propagate, and the failed message must not use up any capacity.\n\nMany brokers run in separate processes against the same store. Your `Broker` is only one of them, so nothing held in its own memory is seen by the others. Other brokers follow the same rules, and in some tests their individual store calls are run directly, alongside yours.\n\nAt all times the store must hold no more than `capacity` messages, even for a moment. Whenever no call is in progress, the count must equal the number of stored messages.",
+  "constraints": [
+    "1 <= capacity <= 1000",
+    "message_id is a non-empty string; the same id is never sent twice",
+    "A send that runs at the same time as an ack of a full queue may return either True or False",
+    "Do not catch and hide StoreError"
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "Broker"
+  },
+  "support_code": "from codeprobe import checkpoint\n\n\nclass StoreError(Exception):\n    pass\n\n\nclass QueueStore:\n    \"\"\"Shared storage. Each async method is atomic; other tasks may run between calls.\"\"\"\n\n    def __init__(self, failing_ids=()):\n        self._failing = set(failing_ids)\n        self._messages = set()\n        self._count = 0\n        self._peak = 0\n\n    async def get_count(self):\n        await checkpoint('get_count')\n        return self._count\n\n    async def set_count(self, value):\n        await checkpoint('set_count')\n        self._count = value\n\n    async def add_to_count(self, delta):\n        \"\"\"Add delta to the count and return the new count.\"\"\"\n        await checkpoint('add_to_count')\n        self._count += delta\n        return self._count\n\n    async def increment_if_below(self, limit):\n        \"\"\"If count < limit, add 1 and return True. Otherwise return False.\"\"\"\n        await checkpoint('increment_if_below')\n        if self._count >= limit:\n            return False\n        self._count += 1\n        return True\n\n    async def insert(self, message_id):\n        await checkpoint('insert')\n        if message_id in self._failing:\n            raise StoreError(message_id)\n        self._messages.add(message_id)\n        self._peak = max(self._peak, len(self._messages))\n\n    async def exists(self, message_id):\n        await checkpoint('exists')\n        return message_id in self._messages\n\n    async def delete(self, message_id):\n        \"\"\"Remove the message. Return True if it was there.\"\"\"\n        await checkpoint('delete')\n        if message_id not in self._messages:\n            return False\n        self._messages.remove(message_id)\n        return True\n\n    # Used by the tests to inspect the store.\n    def drift(self):\n        \"\"\"count minus number of stored messages; 0 when consistent.\"\"\"\n        return self._count - len(self._messages)\n\n    def stored(self):\n        return len(self._messages)\n\n    def peak(self):\n        \"\"\"The most messages ever stored at once.\"\"\"\n        return self._peak\n",
+  "starter_code": "from support import QueueStore, StoreError\n\n\nclass Broker:\n    def __init__(self, store: QueueStore, capacity: int):\n        ...\n\n    async def send(self, message_id: str) -> bool:\n        \"\"\"Store the message unless the queue is full.\"\"\"\n        ...\n\n    async def ack(self, message_id: str) -> bool:\n        \"\"\"Remove the message. True only if this call removed it.\"\"\"\n        ...\n",
+  "hints": [
+    "Between any two of your store calls, what could someone else change? Which of your decisions would then be based on old information?",
+    "Look for store methods that decide and act in a single call, and at what they return.",
+    "For each method, list the steps, then ask what the store looks like if the second step fails, or if another caller did the first step just before you. Order matters too."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "accepts until full, then refuses",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": false
+          },
+          {
+            "on": "db",
+            "call": "stored",
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "peak",
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "drift",
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "acknowledging frees a slot",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "on": "db",
+            "call": "drift",
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "two sends compete for the last slot",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "send",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "call": "send",
+                "args": [
+                  "m2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false
+              },
+              {
+                "a": false,
+                "b": true
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "stored",
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "drift",
+            "expect": 0
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "acknowledging an unknown message",
+        "edge": true,
+        "feedback": "An ack that removed nothing changed something or claimed success.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "ack",
+            "args": [
+              "nope"
+            ],
+            "expect": false
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": false
+          },
+          {
+            "on": "db",
+            "call": "drift",
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "a failed insert uses no capacity",
+        "edge": true,
+        "feedback": "After a storage failure the queue's accounting is wrong.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "args": [
+              [
+                "bad"
+              ]
+            ],
+            "$as": "db"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "bad"
+            ],
+            "raises": "StoreError"
+          },
+          {
+            "on": "db",
+            "call": "drift",
+            "expect": 0
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "the same message acknowledged twice at once",
+        "edge": true,
+        "feedback": "Concurrent duplicate acks gave the wrong results or count.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          3
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "race": {
+              "a": {
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false
+              },
+              {
+                "a": false,
+                "b": true
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "drift",
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "another broker claims the last slot during a send",
+        "feedback": "Together with another broker, more than the capacity was granted.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "send",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "db",
+                "call": "increment_if_below",
+                "args": [
+                  1
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false
+              },
+              {
+                "a": false,
+                "b": true
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "get_count",
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "another broker removes the message during an ack",
+        "feedback": "Two brokers both believed they removed the same message.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "race": {
+              "a": {
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "db",
+                "call": "delete",
+                "args": [
+                  "m1"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false
+              },
+              {
+                "a": false,
+                "b": true
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "the count changes elsewhere during an ack",
+        "feedback": "A change made by another broker disappeared from the count.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          5
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "race": {
+              "a": {
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "db",
+                "call": "add_to_count",
+                "args": [
+                  1
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": 1
+              },
+              {
+                "a": true,
+                "b": 2
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "get_count",
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "a send overlapping an ack on a full queue",
+        "feedback": "The store briefly held too much, or the count ended up wrong.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "race": {
+              "a": {
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "call": "send",
+                "args": [
+                  "m2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": true
+              },
+              {
+                "a": true,
+                "b": false
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "peak",
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "drift",
+            "expect": 0
+          }
+        ]
+      }
+    ]
+  },
+  "concurrent": true,
+  "reference_solution": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store = store\n        self.capacity = capacity\n\n    async def send(self, message_id):\n        if not await self.store.increment_if_below(self.capacity):\n            return False\n        try:\n            await self.store.insert(message_id)\n        except StoreError:\n            await self.store.add_to_count(-1)\n            raise\n        return True\n\n    async def ack(self, message_id):\n        if not await self.store.delete(message_id):\n            return False\n        await self.store.add_to_count(-1)\n        return True\n",
+  "explanation": "**Send** reserves a slot with one conditional increment, then inserts, and gives the slot back if the insert fails. **Ack** lets the delete itself say who removed the message, and only then applies a relative decrement. Delete comes before decrement so a new message can never be stored while the old one is still there.\n\nIn `simple-mq`, `QueueService.enqueueMessage` does the reservation with `QueueRepository.incrementMessageCountIfNotFull`, and `@Transactional` provides the rollback you wrote by hand. `QueueService.deleteMessage` is worth a second look: it reads the queue, then saves `currentMessageCount - 1` as an absolute value. An enqueue committing in between can be overwritten. `requeueMessage` has the same pattern, plus a separate capacity check.",
+  "wrong_solutions": [
+    {
+      "why": "Checks the count, then increments in a second call",
+      "code": "from support import StoreError\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.s, self.c = store, capacity\n    async def send(self, m):\n        if await self.s.get_count() >= self.c:\n            return False\n        await self.s.add_to_count(1)\n        try:\n            await self.s.insert(m)\n        except StoreError:\n            await self.s.add_to_count(-1)\n            raise\n        return True\n    async def ack(self, m):\n        if not await self.s.delete(m):\n            return False\n        await self.s.add_to_count(-1)\n        return True\n"
+    },
+    {
+      "why": "Protects read-then-write with a lock that other brokers never see",
+      "code": "import asyncio\nfrom support import StoreError\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.s, self.c, self.l = store, capacity, asyncio.Lock()\n    async def send(self, m):\n        async with self.l:\n            n = await self.s.get_count()\n            if n >= self.c:\n                return False\n            await self.s.insert(m)\n            await self.s.add_to_count(1)\n            return True\n    async def ack(self, m):\n        async with self.l:\n            if not await self.s.exists(m):\n                return False\n            await self.s.delete(m)\n            n = await self.s.get_count()\n            await self.s.set_count(n - 1)\n            return True\n"
+    },
+    {
+      "why": "Checks existence and ignores what delete returned",
+      "code": "from support import StoreError\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.s, self.c = store, capacity\n    async def send(self, m):\n        if not await self.s.increment_if_below(self.c):\n            return False\n        try:\n            await self.s.insert(m)\n        except StoreError:\n            await self.s.add_to_count(-1)\n            raise\n        return True\n    async def ack(self, m):\n        if not await self.s.exists(m):\n            return False\n        await self.s.delete(m)\n        await self.s.add_to_count(-1)\n        return True\n"
+    },
+    {
+      "why": "Keeps the slot when the insert fails",
+      "code": "class Broker:\n    def __init__(self, store, capacity):\n        self.s, self.c = store, capacity\n    async def send(self, m):\n        if not await self.s.increment_if_below(self.c):\n            return False\n        await self.s.insert(m)\n        return True\n    async def ack(self, m):\n        if not await self.s.delete(m):\n            return False\n        await self.s.add_to_count(-1)\n        return True\n"
+    },
+    {
+      "why": "Writes back an absolute count when acknowledging",
+      "code": "from support import StoreError\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.s, self.c = store, capacity\n    async def send(self, m):\n        if not await self.s.increment_if_below(self.c):\n            return False\n        try:\n            await self.s.insert(m)\n        except StoreError:\n            await self.s.add_to_count(-1)\n            raise\n        return True\n    async def ack(self, m):\n        if not await self.s.delete(m):\n            return False\n        n = await self.s.get_count()\n        await self.s.set_count(n - 1)\n        return True\n"
+    }
+  ],
+  "generated_by": "Claude Code (claude-sonnet-5-5)",
+  "provenance": {
+    "repo": "simple-mq",
+    "commit": "d10a2c243ec218b15349e6813bccee5367b0dd1c",
+    "sources": [
+      {
+        "file": "src/main/kotlin/com/simplemq/simplemq/service/QueueService.kt",
+        "symbol": "enqueueMessage",
+        "note": "reserve a slot, then save, in one transaction"
+      },
+      {
+        "file": "src/main/kotlin/com/simplemq/simplemq/service/QueueService.kt",
+        "symbol": "deleteMessage",
+        "note": "ack updates the message count"
+      },
+      {
+        "file": "src/main/kotlin/com/simplemq/simplemq/repository/QueueRepository.kt",
+        "symbol": "incrementMessageCountIfNotFull"
+      }
+    ],
+    "abstraction": "Keeps the capacity counter beside the messages; SQL and transactions are replaced by a store with atomic single calls."
+  }
+}

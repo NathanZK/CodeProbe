@@ -1,0 +1,1618 @@
+{
+  "schema_version": 1,
+  "id": "fair-analysis-turns",
+  "title": "Whose Turn at the Engine?",
+  "difficulty": "medium",
+  "concepts": [
+    "serial-queue-per-key"
+  ],
+  "learning_objectives": [
+    "Keep work in order for each owner while different owners make progress side by side",
+    "Share limited capacity so that nobody's large workload delays everyone else"
+  ],
+  "statement": "A chess site analyses games in the background. A **job** belongs to an account, has a key and covers a number of positions; each position takes one engine search. One player may ask for a single game while another asks for their whole history, and both should see progress.\n\nImplement `AnalysisTurns(engines)`, which decides what is searched next. It runs nothing itself: workers ask it for a search and report back when that search ends.\n\n- **`submit(account, key, positions)`** adds a job and returns `True`. If the account already has an unfinished job with that key, it changes nothing and returns `False`. Different accounts may use the same key.\n- **`start()`** begins one search and returns `[account, key, position]`, or returns `None` if no search may begin now. Positions of a job are numbered from 0.\n- **`finish(account, ok)`** reports that the account's running search has ended, and returns `None`. If the account has no running search, it raises `ValueError` and changes nothing.\n- **`keys(account)`** returns the keys of the account's unfinished jobs, in the order they were submitted; an empty list if there are none.\n\nThese rules always hold:\n\n1. **Accounts are serial.** An account has at most one search running. Its jobs run one after another in the order submitted, and the positions of a job in ascending order.\n2. **Visitors get an engine.** The site has `engines` engines, and background searches always leave one of them free. If there is only one engine, background work may use it.\n3. **The longest wait goes first.** An account is *waiting* while it has unfinished jobs and no running search. When a search may begin, it goes to the account whose current wait began earliest. How many jobs or positions an account has makes no difference.\n4. **Failure stays small.** A job is finished when the search of its last position has ended, or as soon as one of its searches ends with `ok` false. The rest of a failed job is never searched. The account's other jobs are not affected.\n\nA key can be submitted again once its job is finished; that is a new job.",
+  "constraints": [
+    "1 <= engines <= 100",
+    "1 <= positions <= 10^6",
+    "Accounts and keys are non-empty strings; `ok` is a bool",
+    "Calls arrive one at a time, so no locking is needed; waits are ordered by the order of the calls that began them",
+    "At most 1000 calls per case"
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "AnalysisTurns"
+  },
+  "starter_code": "class AnalysisTurns:\n    def __init__(self, engines: int):\n        ...\n\n    def submit(self, account: str, key: str, positions: int) -> bool:\n        \"\"\"Add a job, or return False if the account has an unfinished one with this key.\"\"\"\n        ...\n\n    def start(self) -> list | None:\n        \"\"\"Begin the next search and return [account, key, position], or None.\"\"\"\n        ...\n\n    def finish(self, account: str, ok: bool) -> None:\n        \"\"\"Report that the account's running search has ended.\"\"\"\n        ...\n\n    def keys(self, account: str) -> list[str]:\n        \"\"\"Keys of the account's unfinished jobs, in submission order.\"\"\"\n        ...\n",
+  "hints": [
+    "Which calls can make an account begin to wait, and which call ends its wait?",
+    "The order of jobs within an account and the order of turns between accounts are two separate questions. Can one structure answer both?",
+    "Keep a line of accounts next to each account's own line of jobs. An account should be in that line at most once, and not at all while its search is running.",
+    "An account joins the back of the line in two situations: its first unfinished job arrives, or its search ends and work remains. Keep the current job at the front of its account's jobs until its last search has ended."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "one account's jobs run in order, one search at a time",
+        "init": [
+          4
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g2",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ],
+            "expect": null
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              1
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g2"
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g2",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": []
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a short job is not stuck behind a long one",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "all",
+              50
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "all",
+              0
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "all",
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a key that is still queued is shared",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              9
+            ],
+            "expect": false
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "keys",
+            "args": [
+              "bob"
+            ],
+            "expect": [
+              "g1"
+            ]
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "a new scheduler has nothing to do",
+        "edge": true,
+        "init": [
+          3
+        ],
+        "steps": [
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": []
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ],
+            "raises": "ValueError"
+          }
+        ]
+      },
+      {
+        "name": "one engine stays free for visitors",
+        "feedback": "The number of searches running at once is wrong.",
+        "init": [
+          3
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "cat",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "cat",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a single engine still makes progress",
+        "edge": true,
+        "feedback": "With one engine, background work never runs or runs too much.",
+        "init": [
+          1
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g",
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "name": "submitting more work during a search does not start a second one",
+        "feedback": "One account had two searches running at once.",
+        "init": [
+          5
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g2",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              1
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "more jobs do not buy more turns",
+        "feedback": "An account was passed over although it had waited longest.",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g2",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g3",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g1",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              1
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g1",
+              1
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g2",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g1",
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "name": "accounts wait again in the order their searches end",
+        "feedback": "An account was passed over although it had waited longest.",
+        "init": [
+          4
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "cat",
+              "g",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "cat",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "cat",
+              true
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "cat",
+              "g",
+              1
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              1
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g",
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a newcomer goes before an account that has just had a turn",
+        "feedback": "An account was passed over although it had waited longest.",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "cat",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "cat",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "cat",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "name": "an account that ran out of work returns as a newcomer",
+        "edge": true,
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "h",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "h",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g",
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "name": "submitting again while waiting keeps the place in line",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g2",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g2",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a failed search ends its job and only that job",
+        "feedback": "After a failure, the wrong work was dropped or continued.",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              5
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g2",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              1
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              false
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g2"
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g2",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g2",
+              1
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": []
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a failure on the last position",
+        "edge": true,
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g2",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              false
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g2"
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g2",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              false
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": []
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "the next job after a failure waits its turn",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g2",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              false
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g2",
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a job is unfinished until its last search ends",
+        "edge": true,
+        "feedback": "A job disappeared while its last search was still running.",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g"
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": []
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a finished or failed job can be submitted again from the beginning",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              1
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              false
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "name": "reporting a search that is not running changes nothing",
+        "edge": true,
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              false
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "keys",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g"
+            ]
+          },
+          {
+            "call": "keys",
+            "args": [
+              "bob"
+            ],
+            "expect": [
+              "g"
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "from collections import deque\n\n\nclass AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}  # account -> deque of [key, positions, finished]\n        self.waiting = deque()\n        self.searching = set()\n\n    def submit(self, account, key, positions):\n        if key in self.keys(account):\n            return False\n        queue = self.jobs.setdefault(account, deque())\n        if not queue:\n            self.waiting.append(account)\n        queue.append([key, positions, 0])\n        return True\n\n    def start(self):\n        if not self.waiting or len(self.searching) >= self.limit:\n            return None\n        account = self.waiting.popleft()\n        self.searching.add(account)\n        key, _, finished = self.jobs[account][0]\n        return [account, key, finished]\n\n    def finish(self, account, ok):\n        if account not in self.searching:\n            raise ValueError(\"no search is running for this account\")\n        self.searching.remove(account)\n        queue = self.jobs[account]\n        job = queue[0]\n        job[2] += 1\n        if not ok or job[2] == job[1]:\n            queue.popleft()\n        if queue:\n            self.waiting.append(account)\n\n    def keys(self, account):\n        return [job[0] for job in self.jobs.get(account, ())]\n",
+  "explanation": "There are two kinds of queue. Each account has a queue of its own jobs, which gives the order inside the account. One more queue holds the waiting accounts, each at most once, which gives the order between accounts.\n\nAn account enters the waiting queue only when a wait begins: on the first job of an idle account, or when a search ends and work remains. It leaves when its search starts. So an account with a running search cannot be chosen again, and an account with a thousand positions goes to the back after each one. The current job stays at the front of its account's queue while its last search runs, so `keys` and the duplicate check still see it.\n\nIn ChessProbe, `AccountAnalysisQueue` does this with threads. `submit` starts a `drain` loop only when the account's queue was empty, so each account has one loop and its jobs are serial. The analysis services call `withPermit` once per position. It takes a turn on `jobSlots`, a fair `Semaphore` with one permit fewer than the engine pool, and at least one. Without fairness, the job that just finished a position could take the permit straight back. `finish` removes a job only after its outcome is recorded.\n\nThe rule for failures is simplified. In the repository a job that throws leaves the queue and the next one runs, but a game analysis logs a single failed position and goes on. The exercise also leaves out giving up after a maximum wait, recording outcomes in the database, and repeating a read when the queue changed while it ran.",
+  "wrong_solutions": [
+    {
+      "why": "Keeps serving the same account until its work is done, so a long job blocks the others",
+      "code": "from collections import deque\n\n\nclass AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}\n        self.waiting = deque()\n        self.searching = set()\n\n    def submit(self, account, key, positions):\n        if key in self.keys(account):\n            return False\n        queue = self.jobs.setdefault(account, deque())\n        if not queue:\n            self.waiting.append(account)\n        queue.append([key, positions, 0])\n        return True\n\n    def start(self):\n        if not self.waiting or len(self.searching) >= self.limit:\n            return None\n        account = self.waiting.popleft()\n        self.searching.add(account)\n        key, _, finished = self.jobs[account][0]\n        return [account, key, finished]\n\n    def finish(self, account, ok):\n        if account not in self.searching:\n            raise ValueError\n        self.searching.remove(account)\n        queue = self.jobs[account]\n        job = queue[0]\n        job[2] += 1\n        if not ok or job[2] == job[1]:\n            queue.popleft()\n        if queue:\n            self.waiting.appendleft(account)\n\n    def keys(self, account):\n        return [job[0] for job in self.jobs.get(account, ())]\n"
+    },
+    {
+      "why": "Puts an account in line on submit unless it is already there, even while its search is running",
+      "code": "from collections import deque\n\n\nclass AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}\n        self.waiting = deque()\n        self.searching = set()\n\n    def submit(self, account, key, positions):\n        if key in self.keys(account):\n            return False\n        queue = self.jobs.setdefault(account, deque())\n        if account not in self.waiting:\n            self.waiting.append(account)\n        queue.append([key, positions, 0])\n        return True\n\n    def start(self):\n        if not self.waiting or len(self.searching) >= self.limit:\n            return None\n        account = self.waiting.popleft()\n        self.searching.add(account)\n        key, _, finished = self.jobs[account][0]\n        return [account, key, finished]\n\n    def finish(self, account, ok):\n        if account not in self.searching:\n            raise ValueError\n        self.searching.remove(account)\n        queue = self.jobs[account]\n        job = queue[0]\n        job[2] += 1\n        if not ok or job[2] == job[1]:\n            queue.popleft()\n        if queue:\n            self.waiting.append(account)\n\n    def keys(self, account):\n        return [job[0] for job in self.jobs.get(account, ())]\n"
+    },
+    {
+      "why": "Goes through the accounts in the order they first appeared instead of by waiting time, and uses every engine",
+      "code": "class AnalysisTurns:\n    def __init__(self, engines):\n        self.engines = engines\n        self.jobs = {}\n        self.searching = set()\n\n    def submit(self, account, key, positions):\n        if key in self.keys(account):\n            return False\n        self.jobs.setdefault(account, []).append([key, positions, 0])\n        return True\n\n    def start(self):\n        if len(self.searching) >= self.engines:\n            return None\n        for account, queue in self.jobs.items():\n            if queue and account not in self.searching:\n                self.searching.add(account)\n                return [account, queue[0][0], queue[0][2]]\n        return None\n\n    def finish(self, account, ok):\n        if account not in self.searching:\n            raise ValueError\n        self.searching.remove(account)\n        queue = self.jobs[account]\n        queue[0][2] += 1\n        if not ok or queue[0][2] == queue[0][1]:\n            queue.pop(0)\n\n    def keys(self, account):\n        return [job[0] for job in self.jobs.get(account, [])]\n"
+    },
+    {
+      "why": "Rotates through a fixed ring of accounts, so the order in which searches end is ignored",
+      "code": "class AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}\n        self.ring = []\n        self.next = 0\n        self.searching = set()\n\n    def submit(self, account, key, positions):\n        if key in self.keys(account):\n            return False\n        if account not in self.jobs:\n            self.jobs[account] = []\n            self.ring.append(account)\n        self.jobs[account].append([key, positions, 0])\n        return True\n\n    def start(self):\n        if len(self.searching) >= self.limit:\n            return None\n        for i in range(len(self.ring)):\n            at = (self.next + i) % len(self.ring)\n            account = self.ring[at]\n            if self.jobs[account] and account not in self.searching:\n                self.next = at + 1\n                self.searching.add(account)\n                return [account, self.jobs[account][0][0], self.jobs[account][0][2]]\n        return None\n\n    def finish(self, account, ok):\n        if account not in self.searching:\n            raise ValueError\n        self.searching.remove(account)\n        queue = self.jobs[account]\n        queue[0][2] += 1\n        if not ok or queue[0][2] == queue[0][1]:\n            queue.pop(0)\n\n    def keys(self, account):\n        return [job[0] for job in self.jobs.get(account, [])]\n"
+    },
+    {
+      "why": "Removes a job when its last search starts, so it is missing from keys and can be submitted twice",
+      "code": "from collections import deque\n\n\nclass AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}\n        self.waiting = deque()\n        self.searching = {}\n\n    def submit(self, account, key, positions):\n        if key in self.keys(account):\n            return False\n        queue = self.jobs.setdefault(account, deque())\n        if not queue and account not in self.searching:\n            self.waiting.append(account)\n        queue.append([key, positions, 0])\n        return True\n\n    def start(self):\n        if not self.waiting or len(self.searching) >= self.limit:\n            return None\n        account = self.waiting.popleft()\n        job = self.jobs[account][0]\n        self.searching[account] = job\n        job[2] += 1\n        if job[2] == job[1]:\n            self.jobs[account].popleft()\n        return [account, job[0], job[2] - 1]\n\n    def finish(self, account, ok):\n        if account not in self.searching:\n            raise ValueError\n        job = self.searching.pop(account)\n        queue = self.jobs[account]\n        if not ok and queue and queue[0] is job:\n            queue.popleft()\n        if queue:\n            self.waiting.append(account)\n\n    def keys(self, account):\n        return [job[0] for job in self.jobs.get(account, ())]\n"
+    }
+  ],
+  "generated_by": "Claude Code",
+  "provenance": {
+    "repo": "ChessProbe",
+    "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+    "sources": [
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+        "symbol": "submit",
+        "note": "Shares a queued key and starts one drain loop per account"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+        "symbol": "jobSlots",
+        "note": "Fair semaphore with one permit fewer than the pool; jobs of all accounts take turns on it"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisService.kt",
+        "symbol": "withPermit",
+        "note": "One position per permit, so a long job does not hold capacity between positions"
+      },
+      {
+        "file": "backend/src/test/kotlin/com/chessprobe/service/AccountAnalysisQueueTest.kt",
+        "symbol": "AccountAnalysisQueueTest",
+        "note": "Serial per account, independent accounts, and a failed job does not stop the next"
+      }
+    ],
+    "abstraction": "Keeps serial jobs per account, shared keys, fair turns per position and the engine reserved for interactive use. Threads, timeouts, the database and versioned reads are gone; explicit start and finish calls replace the workers."
+  }
+}

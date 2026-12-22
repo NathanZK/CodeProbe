@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CodeProbe exercise, interchange format version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "title", "difficulty", "concepts", "learning_objectives", "statement", "constraints", "entry", "starter_code", "hints", "tests", "reference_solution", "explanation", "wrong_solutions", "provenance"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 80, "description": "Stable slug; also the file name."},
+    "title": {"type": "string", "minLength": 3, "maxLength": 100},
+    "difficulty": {"enum": ["easy", "medium", "hard"]},
+    "variant_of": {"type": "string", "description": "Id of the exercise this is a harder, easier or sideways variation of."},
+    "concepts": {"type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true, "items": {"type": "string"}, "description": "Concept ids from the repository's concept map. First one is the main concept."},
+    "learning_objectives": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 10}},
+    "statement": {"type": "string", "minLength": 200, "description": "Markdown. Self-contained: no knowledge of the source repository needed."},
+    "constraints": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": {"enum": ["function", "class"]},
+        "name": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"}
+      }
+    },
+    "starter_code": {"type": "string", "minLength": 10, "description": "Signatures and docstrings, no solution. Must load, and must not pass."},
+    "support_code": {"type": "string", "description": "Optional read-only module `support`, visible to the user: fakes, stores, exceptions."},
+    "hints": {"type": "array", "minItems": 2, "maxItems": 5, "items": {"type": "string", "minLength": 10}, "description": "Ordered from a nudge to nearly the approach."},
+    "concurrent": {"type": "boolean", "default": false, "description": "True when correctness depends on interleaving. Requires race cases."},
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["public", "hidden"],
+      "properties": {
+        "public": {"type": "array", "minItems": 2, "maxItems": 6, "items": {"$ref": "#/$defs/case"}},
+        "hidden": {"type": "array", "minItems": 5, "maxItems": 40, "items": {"$ref": "#/$defs/case"}}
+      }
+    },
+    "reference_solution": {"type": "string", "minLength": 10},
+    "explanation": {"type": "string", "minLength": 100, "description": "Markdown shown with the reference solution: why it works, and how the source repository does it."},
+    "wrong_solutions": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "description": "Plausible mistakes. Each must pass some case and fail a hidden one.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["why", "code"],
+        "properties": {"why": {"type": "string", "minLength": 10}, "code": {"type": "string", "minLength": 10}}
+      }
+    },
+    "time_limit_s": {"type": "number", "minimum": 1, "maximum": 10, "default": 2, "description": "CPU seconds per case."},
+    "memory_mb": {"type": "integer", "minimum": 64, "maximum": 512, "default": 256},
+    "generated_by": {"type": "string", "maxLength": 80, "description": "Name of the agent that wrote it."},
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "commit", "sources", "abstraction"],
+      "properties": {
+        "repo": {"type": "string", "description": "Name of the connected repository."},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{7,40}$"},
+        "sources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source"}},
+        "abstraction": {"type": "string", "minLength": 40, "description": "Which mechanism was kept, and what infrastructure was simplified away."}
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "symbol"],
+      "properties": {
+        "file": {"type": "string", "description": "Path relative to the repository root, at the given commit."},
+        "symbol": {"type": "string", "minLength": 2, "description": "Function, class or identifier; must occur literally in the file."},
+        "note": {"type": "string"}
+      }
+    },
+    "call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["call"],
+      "properties": {"call": {"type": "string"}, "on": {"type": "string"}, "args": {"type": "array"}}
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "description": "Short form for functions: {name, args, expect|raises|expect_any}. Long form: {name, init?, steps}.",
+      "properties": {
+        "name": {"type": "string", "minLength": 3, "maxLength": 120, "description": "Says what behaviour is checked. Shown even for hidden cases, so do not put inputs in it."},
+        "explanation": {"type": "string", "description": "Shown with public cases."},
+        "feedback": {"type": "string", "description": "Shown when the case fails, also when hidden. Describe the symptom, not the fix."},
+        "edge": {"type": "boolean", "description": "Marks an edge case."},
+        "args": {"type": "array"},
+        "expect": {},
+        "raises": {"type": "string"},
+        "expect_any": {"type": "array", "minItems": 1},
+        "init": {"type": "array", "description": "Constructor arguments for class exercises."},
+        "max_schedules": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["call"],
+                "properties": {
+                  "call": {"type": "string"}, "on": {"type": "string"}, "args": {"type": "array"},
+                  "expect": {}, "raises": {"type": "string"}, "expect_any": {"type": "array", "minItems": 1}
+                }
+              },
+              {"type": "object", "additionalProperties": false, "required": ["advance"], "properties": {"advance": {"type": "number", "exclusiveMinimum": 0}}},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["race", "expect_any"],
+                "properties": {
+                  "race": {"type": "object", "minProperties": 2, "maxProperties": 5, "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"}, "additionalProperties": {"$ref": "#/$defs/call"}},
+                  "expect_any": {"type": "array", "minItems": 1, "items": {"type": "object"}}
+                }
+              }
+            ]
+          }
+        }
+      },
+      "oneOf": [{"required": ["steps"]}, {"required": ["args"]}]
+    }
+  }
+}

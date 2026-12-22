@@ -1,0 +1,217 @@
+"""The running app over real HTTP, the MCP server over real stdio, and agents as real processes."""
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from codeprobe import exercises, store
+
+RIGHT = "def is_free(u, now):\n    return u is None or u <= now\n"
+WRONG = "def is_free(u, now):\n    return u is None or u < now\n"
+
+
+class App:
+    def __init__(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.start()
+
+    def start(self):
+        env = {k: v for k, v in os.environ.items() if "KEY" not in k and "TOKEN" not in k}
+        self.proc = subprocess.Popen([sys.executable, "-m", "codeprobe", "serve", "--port", str(self.port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        assert b"running at" in self.proc.stdout.readline()
+
+    def stop(self, how=signal.SIGTERM):
+        self.proc.send_signal(how)
+        self.proc.wait(10)
+        self.proc.stdout.close()
+
+    def call(self, path, body=None, headers=(), raw=None):
+        data = raw if raw is not None else None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data, {"Content-Type": "application/json", **dict(headers)})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def wait_for_session(self, *statuses):
+        for _ in range(200):
+            session = self.call("/api/session")[1]["session"]
+            if session["status"] in statuses:
+                return session
+            time.sleep(0.05)
+        raise AssertionError(session)
+
+
+@pytest.fixture
+def app(lease):
+    exercises.publish(lease)
+    running = App()
+    yield running
+    if running.proc.poll() is None:
+        running.stop()
+
+
+def test_solve_and_survive_a_restart(app):
+    path = "/api/exercises/lease-is-free"
+    assert app.call(path + "/run", {"code": WRONG})[1]["status"] == "accepted", "the public cases do not show the bug"
+    status, bad = app.call(path + "/submit", {"code": WRONG, "elapsed_s": 30})
+    assert (status, bad["status"], bad["passed"]) == (200, "wrong_answer", 5)
+    assert app.call(path + "/submit", {"code": RIGHT, "elapsed_s": 90})[1]["status"] == "accepted"
+    before = app.call("/api/progress")[1]
+    app.stop()
+    app.start()
+    assert app.call("/api/progress")[1] == before
+    assert [a["status"] for a in app.call(path + "/attempts")[1]] == ["accepted", "wrong_answer", "accepted"]
+    assert app.call(path)[1]["status"] == "solved"
+
+
+def test_the_browser_never_receives_the_answers(app, lease):
+    seen = json.dumps([app.call(p)[1] for p in ("/api/exercises", "/api/exercises/lease-is-free", "/api/progress", "/api/session")])
+    seen += json.dumps(app.call("/api/exercises/lease-is-free/submit", {"code": WRONG})[1])
+    assert lease["reference_solution"] not in json.loads(json.dumps(seen)) and "wrong_solutions" not in seen and "reference_solution" not in seen
+    assert lease["hints"][0] not in seen
+    assert json.dumps(lease["tests"]["hidden"][1]["args"]) not in seen
+
+
+def test_hints_and_solution_are_recorded(app, lease):
+    path = "/api/exercises/lease-is-free"
+    assert app.call(path + "/hint", {})[1]["hints"] == lease["hints"][:1]
+    assert app.call(path + "/hint", {})[1]["hints"] == lease["hints"]
+    assert app.call(path + "/hint", {})[1]["hints"] == lease["hints"]
+    assert app.call(path + "/solution", {})[1]["code"] == lease["reference_solution"]
+    app.call(path + "/submit", {"code": RIGHT})
+    assert [h["kind"] for h in store.help_used()] == ["hint", "hint", "solution"]
+    assert app.call(path)[1]["status"] == "solved_with_help"
+
+
+def test_a_deleted_exercise_is_not_offered(app, lease):
+    store.open_session()
+    store.answer_session(lease["id"], "gap")
+    assert app.call("/api/session")[1]["session"]["exercise_id"] == lease["id"]
+    store.exercise_path(lease["id"]).unlink()
+    assert app.call("/api/session")[1]["session"] is None
+    assert app.call("/api/exercises")[1] == [] and app.call("/api/progress")[0] == 200
+
+
+def test_source_notes_open_with_the_solution(app, lease):
+    """Authors explain the mechanism there, which would be an unrecorded hint."""
+    path = "/api/exercises/lease-is-free"
+    assert app.call(path)[1]["provenance"] == {**lease["provenance"], "abstraction": None, "sources": [{"file": "Lease.kt", "symbol": "claimNext"}]}
+    app.call(path + "/submit", {"code": RIGHT})
+    assert app.call(path + "/solution", {})[1]["provenance"] == lease["provenance"]
+    assert store.help_used() == []
+
+
+def test_killed_while_grading(app):
+    """kill -9 during a submission: the attempt is kept as interrupted and the sandbox does not linger."""
+    import threading
+    slow = "import time\ndef is_free(u, now):\n    time.sleep(60)\n"
+    t = threading.Thread(target=lambda: pytest.raises(Exception, app.call, "/api/exercises/lease-is-free/submit", {"code": slow}))
+    t.start()
+    time.sleep(0.7)
+    app.stop(signal.SIGKILL)
+    t.join()
+    app.start()
+    assert app.call("/api/exercises/lease-is-free/attempts")[1][0]["status"] == "interrupted"
+    time.sleep(6)
+    assert "codeprobe" not in subprocess.run(["pgrep", "-fl", "RLIMIT_CPU"], capture_output=True, text=True).stdout
+
+
+@pytest.mark.parametrize("headers", [{"Origin": "https://evil.example"}, {"Host": "evil.example"}, {"Origin": "null"}])
+def test_other_websites_are_refused(app, headers):
+    assert app.call("/api/exercises/lease-is-free/run", {"code": RIGHT}, headers)[0] == 403
+    assert app.call("/api/exercises", headers=headers)[0] == 403
+
+
+def test_bad_requests(app):
+    path = "/api/exercises/lease-is-free/run"
+    assert app.call(path, raw=b"{oops")[0] == 400
+    assert app.call(path, raw=b"[]")[0] == 400
+    assert app.call(path, {"code": 5})[0] == 400
+    assert app.call(path, {"code": RIGHT, "elapsed_s": "x"})[0] == 400
+    assert app.call(path, {"code": RIGHT}, {"Content-Type": "text/plain"})[0] == 415
+    assert app.call(path, raw=b"x", headers={"Content-Length": "1000001"})[0] == 413
+    assert app.call("/api/exercises/nope")[0] == 400
+    for bad in ("/static/../server.py", "/static/%2e%2e/server.py", "/vendor/monaco/../../../pyproject.toml", "/nope"):
+        assert app.call(bad)[0] == 404
+    assert app.call("/api/repos", {"path": "/tmp"})[0] == 400
+    assert app.call("/api/exercises")[0] == 200, "still alive"
+
+
+# --- agents -------------------------------------------------------------------------------------
+
+def use_agent(home, *command):
+    (home / "agent.json").write_text(json.dumps({"name": "Testbot", "command": list(command)}))
+
+
+def test_without_an_agent_the_session_waits_for_any(app, home):
+    state = app.call("/api/session", {})[1]
+    assert state["session"]["status"] == "waiting" and state["agent"] is None and "guide" in state["prompt"]
+    store.answer_session("lease-is-free", "because")  # what `codeprobe assign` does, from another process
+    ready = app.wait_for_session("ready")
+    assert (ready["exercise_id"], ready["reason"]) == ("lease-is-free", "because")
+
+
+def test_a_started_agent_can_answer(app, home):
+    use_agent(home, "{python}", "-m", "codeprobe", "assign", "lease-is-free", "--reason", "from the agent")
+    app.call("/api/session", {})
+    assert app.wait_for_session("ready", "failed")["reason"] == "from the agent"
+
+
+@pytest.mark.parametrize("command, message", [
+    (["/nonexistent/agent"], "Could not start Testbot"),
+    (["/bin/sh", "-c", "echo no credentials; exit 3"], "no credentials"),
+    (["/usr/bin/true"], "without publishing"),
+    (["/bin/echo", "repos:", "{repos}"], "/demo"),
+])
+def test_agent_failures_are_reported(app, home, command, message):
+    use_agent(home, *command)
+    app.call("/api/session", {})
+    assert message in app.wait_for_session("failed")["detail"]
+    assert app.call("/api/exercises/lease-is-free/run", {"code": RIGHT})[1]["status"] == "accepted", "practice still works"
+
+
+def test_cancel_stops_the_agent(app, home):
+    use_agent(home, "/bin/sh", "-c", "sleep 98765")
+    app.call("/api/session", {})
+    app.wait_for_session("running")
+    app.call("/api/session/cancel", {})
+    time.sleep(0.5)
+    assert app.call("/api/session")[1]["session"]["status"] == "cancelled"
+    assert not subprocess.run(["pgrep", "-f", "sleep 98765"], capture_output=True).stdout
+
+
+def test_mcp_server(lease):
+    def ask(*messages):
+        lines = "".join((m if isinstance(m, str) else json.dumps({"jsonrpc": "2.0", **m})) + "\n" for m in messages)
+        done = subprocess.run([sys.executable, "-m", "codeprobe", "mcp"], input=lines, capture_output=True, text=True, timeout=60)
+        return [json.loads(line) for line in done.stdout.splitlines()]
+
+    def tool(name, **arguments):
+        return {"id": name, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+
+    store.open_session()
+    broken = lease | {"hints": []}
+    replies = ask(
+        {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "notifications/initialized"}, {"id": 2, "method": "tools/list"},
+        tool("get_brief"), "garbage", {"id": 3, "method": "no/such"}, tool("nonsense"), tool("validate_exercise"), tool("validate_exercise", exercise=broken),
+        tool("publish_exercise", exercise=lease, reason="gap"), tool("get_history"), tool("export_exercise", id="ghost"))
+    assert [r["id"] for r in replies] == [1, 2, "get_brief", None, 3, "nonsense", "validate_exercise", "validate_exercise", "publish_exercise", "get_history", "export_exercise"]
+    assert len(replies[1]["result"]["tools"]) == 10
+    assert "demo" in replies[2]["result"]["content"][0]["text"]
+    assert "error" in replies[3] and replies[4]["error"]["code"] == -32601
+    assert replies[5]["result"]["isError"] and replies[6]["result"]["isError"] and replies[10]["result"]["isError"]
+    assert json.loads(replies[7]["result"]["content"][0]["text"])["ok"] is False
+    published = json.loads(replies[8]["result"]["content"][0]["text"])
+    assert published["published"] and published["answered_session"]
+    assert store.session()["exercise_id"] == lease["id"]

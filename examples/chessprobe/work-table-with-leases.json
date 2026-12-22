@@ -1,0 +1,1354 @@
+{
+  "schema_version": 1,
+  "id": "work-table-with-leases",
+  "title": "Who Holds This Job?",
+  "difficulty": "easy",
+  "concepts": [
+    "lease-with-ownership-token"
+  ],
+  "learning_objectives": [
+    "Recover work from a silent worker without trusting that the worker is gone",
+    "Decide from stored state whether a caller may still change a job"
+  ],
+  "statement": "An importer splits a player's history into jobs, one per month. Several workers process them, and a worker may crash or stall for a long time without telling anyone. Its job must not be stuck forever, and each job must end up with one valid outcome.\n\nImplement `WorkTable(lease)`, which tracks who is working on what. Times are passed in as `now`.\n\n**`add(job)`** adds a job that is waiting to be claimed and returns `True`. If the job was ever added before, whatever its state, it returns `False` and changes nothing.\n\n**`claim(now)`** gives a worker the next available job and returns `[job, token]`, or `None` if no job is available.\n\n- A job is available if it is waiting, or if it is claimed and its claim has expired.\n- A claim made at time `t` expires at `t + lease`. At exactly that instant the job is available.\n- If several jobs are available, the one added first is chosen. A job keeps its place for as long as it exists.\n- Tokens are `1, 2, 3, ...` in the order claims are granted, across all jobs. Returning `None` uses no token.\n\nThe other three methods are called by a worker with the token it was given. They return `True` if that token **holds** the job, and otherwise return `False` and change nothing.\n\n- **`renew(job, token, now)`** makes the claim expire at `now + lease`.\n- **`complete(job, token)`** finishes the job. It is never available again.\n- **`fail(job, token)`** makes the job wait to be claimed again.\n\nA token holds a job from the moment `claim` returns the two together until the job is completed, failed, or claimed again. Expiry alone does not end this: a slow worker whose job nobody else has claimed still holds it.",
+  "constraints": [
+    "1 <= lease <= 10^6",
+    "`now` is an integer and never decreases from one call to the next",
+    "Job names are non-empty strings; tokens passed in are positive integers, not always ones that were issued",
+    "`renew`, `complete` and `fail` return `False` for a job that was never added",
+    "At most 100 jobs and 1000 calls per case; scanning all jobs is fast enough"
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "WorkTable"
+  },
+  "starter_code": "class WorkTable:\n    def __init__(self, lease: int):\n        ...\n\n    def add(self, job: str) -> bool:\n        \"\"\"Add a waiting job; False if it was ever added before.\"\"\"\n        ...\n\n    def claim(self, now: int) -> list | None:\n        \"\"\"Return [job, token] for the first available job, or None.\"\"\"\n        ...\n\n    def renew(self, job: str, token: int, now: int) -> bool:\n        \"\"\"Make the claim expire at now + lease, if the token holds the job.\"\"\"\n        ...\n\n    def complete(self, job: str, token: int) -> bool:\n        \"\"\"Finish the job for good, if the token holds it.\"\"\"\n        ...\n\n    def fail(self, job: str, token: int) -> bool:\n        \"\"\"Make the job wait again, if the token holds it.\"\"\"\n        ...\n",
+  "hints": [
+    "A worker stalls, another one takes its job, then the first one wakes up and reports. What do you have to remember to tell the two apart?",
+    "Expiry answers one question: may someone else claim this job? Which methods need to ask it?",
+    "For each job, store the token that holds it now (or none), when that claim expires, and whether it is done. Three of the methods can begin with the same check."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "jobs are handed out in the order added",
+        "explanation": "Both jobs are claimed, so the third claim gets nothing. A completed job is never handed out again.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              1
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              2
+            ],
+            "expect": null
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              3
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a job whose worker went silent is handed out again",
+        "explanation": "The first claim expired at 10 without a renewal, so the job was available at 12.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              5
+            ],
+            "expect": null
+          },
+          {
+            "call": "claim",
+            "args": [
+              12
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              2
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "a failed job can be claimed again",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "fail",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              1
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "a replaced worker cannot complete the job",
+        "feedback": "A worker that had been replaced still changed the job.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              10
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              15
+            ],
+            "expect": null
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              50
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a replaced worker cannot fail the job",
+        "feedback": "A worker that had been replaced still changed the job.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              10
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          },
+          {
+            "call": "fail",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              11
+            ],
+            "expect": null
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              2
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "a replaced worker cannot extend its successor's claim",
+        "feedback": "A worker that had been replaced still changed the job.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              10
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          },
+          {
+            "call": "renew",
+            "args": [
+              "jan",
+              1,
+              15
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              20
+            ],
+            "expect": [
+              "jan",
+              3
+            ]
+          }
+        ]
+      },
+      {
+        "name": "only the latest of several workers counts",
+        "feedback": "A worker that had been replaced still changed the job.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              10
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              20
+            ],
+            "expect": [
+              "jan",
+              3
+            ]
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              2
+            ],
+            "expect": false
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              3
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "the exact instant a claim expires",
+        "edge": true,
+        "feedback": "The job became available at the wrong instant.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              9
+            ],
+            "expect": null
+          },
+          {
+            "call": "claim",
+            "args": [
+              10
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a renewal counts from the time it is made",
+        "edge": true,
+        "feedback": "After a renewal the job became available at the wrong time.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "renew",
+            "args": [
+              "jan",
+              1,
+              4
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              13
+            ],
+            "expect": null
+          },
+          {
+            "call": "claim",
+            "args": [
+              14
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a late worker that was not replaced can still renew",
+        "edge": true,
+        "feedback": "A worker lost its job although no one had taken it over.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "renew",
+            "args": [
+              "jan",
+              1,
+              12
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              21
+            ],
+            "expect": null
+          },
+          {
+            "call": "claim",
+            "args": [
+              22
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a late worker that was not replaced can still complete",
+        "edge": true,
+        "feedback": "A valid completion was refused, or a completed job was handed out.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              5
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          },
+          {
+            "call": "renew",
+            "args": [
+              "feb",
+              2,
+              14
+            ],
+            "expect": true
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              15
+            ],
+            "expect": null
+          },
+          {
+            "call": "claim",
+            "args": [
+              30
+            ],
+            "expect": [
+              "feb",
+              3
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a failed job keeps its place",
+        "feedback": "Jobs were handed out in the wrong order after a failure.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "mar"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          },
+          {
+            "call": "fail",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              1
+            ],
+            "expect": [
+              "jan",
+              3
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              1
+            ],
+            "expect": [
+              "mar",
+              4
+            ]
+          }
+        ]
+      },
+      {
+        "name": "an expired job comes before a later one that never started",
+        "feedback": "Jobs were handed out in the wrong order after a claim expired.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              10
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              10
+            ],
+            "expect": [
+              "feb",
+              3
+            ]
+          }
+        ]
+      },
+      {
+        "name": "the order added decides, not the order of expiry",
+        "feedback": "Jobs were handed out in the wrong order after claims expired.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              1
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          },
+          {
+            "call": "renew",
+            "args": [
+              "jan",
+              1,
+              5
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              16
+            ],
+            "expect": [
+              "jan",
+              3
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              16
+            ],
+            "expect": [
+              "feb",
+              4
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a claim ends when its worker reports a failure",
+        "edge": true,
+        "feedback": "A worker could still change a job after giving it up.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "fail",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "renew",
+            "args": [
+              "jan",
+              1,
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "fail",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              2
+            ],
+            "expect": [
+              "jan",
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a claim ends when its job is completed",
+        "edge": true,
+        "feedback": "A worker could still change a job after completing it.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "fail",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "renew",
+            "args": [
+              "jan",
+              1,
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              20
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "adding a known job changes nothing",
+        "edge": true,
+        "feedback": "Adding a job that was already known changed it.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              1
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              5
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a token is valid for its own job only",
+        "feedback": "A token was accepted for a job it was not issued for, or refused for its own.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              2
+            ],
+            "expect": false
+          },
+          {
+            "call": "fail",
+            "args": [
+              "feb",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "complete",
+            "args": [
+              "feb",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "unknown and unclaimed jobs are refused",
+        "edge": true,
+        "feedback": "A call for a job that is unknown or not claimed was not refused.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "complete",
+            "args": [
+              "feb",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "renew",
+            "args": [
+              "feb",
+              1,
+              0
+            ],
+            "expect": false
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "fail",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": false
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a claim that finds nothing uses no token",
+        "edge": true,
+        "feedback": "Token numbers were skipped.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": null
+          },
+          {
+            "call": "claim",
+            "args": [
+              1
+            ],
+            "expect": null
+          },
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              2
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              3
+            ],
+            "expect": null
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              4
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}  # job -> [token, expires_at, done], in the order added\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n",
+  "explanation": "Two questions look alike but need different data. *May someone else take this job?* depends on the expiry. *May this caller still change it?* depends only on whether its token is the one stored on the job. A new claim replaces the stored token, so it locks out the previous worker without having to reach it. `complete` and `fail` clear the token, so a repeated or late report is refused as well.\n\nExpiry is only a guess that the worker died. If the guess is wrong and nobody took the job, accepting the late result saves the work.\n\nIn ChessProbe, `DerivedProcessingCoordinator.claimDerivedProcessing` stamps an archive's row with a random `workerToken` and a 30-minute `leaseExpiresAt`. `renewDerivedProcessingLease`, `completeDerivedProcessing` and `failDerivedProcessing` change the row only if it is still being processed under the same token, and do not look at the expiry. `GameImportService.claimLockedJob` makes the same token check for import jobs, and `completeLeasedArtifact` puts it in the `WHERE` clause of the update. The real code also needs row locks or a single conditional `UPDATE`, because workers run at the same time. It also limits retries of continuation artifacts, and reopens an archive when new games are added to it.",
+  "wrong_solutions": [
+    {
+      "why": "Checks that the job is claimed but not by whom, so a replaced worker can finish it",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] is not None else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n"
+    },
+    {
+      "why": "Refuses to renew an expired claim although no one has taken the job over",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None or now >= entry[1]:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n"
+    },
+    {
+      "why": "Keeps a claim alive one instant too long",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now <= expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n"
+    },
+    {
+      "why": "Puts a failed job at the back of the line",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        self.jobs[job] = self.jobs.pop(job)\n        return True\n"
+    },
+    {
+      "why": "Makes a failed job available by expiring it, but leaves the old token valid",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = float('-inf')\n        return True\n"
+    },
+    {
+      "why": "Extends from the old expiry instead of from the time of the renewal",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] += self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n"
+    },
+    {
+      "why": "Hands out waiting jobs first and takes over expired ones only when none are waiting",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in sorted(self.jobs.items(), key=lambda item: item[1][0] is not None):\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n"
+    }
+  ],
+  "generated_by": "Claude Code",
+  "provenance": {
+    "repo": "ChessProbe",
+    "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+    "sources": [
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+        "symbol": "claimDerivedProcessing",
+        "note": "Takes over expired leases with a fresh worker token"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+        "symbol": "completeDerivedProcessing",
+        "note": "Ignored unless the token still matches"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/GameImportService.kt",
+        "symbol": "claimLockedJob",
+        "note": "Same token check for import jobs"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/repository/clustering/PositionClusterRepositories.kt",
+        "symbol": "completeLeasedArtifact",
+        "note": "Same check as a conditional UPDATE"
+      }
+    ],
+    "abstraction": "Keeps the expiring claim, takeover and the token check on every later write. Database rows, transactions, row locks, retry limits and reopening are gone; numbered tokens replace random UUIDs, and the table picks the next job itself."
+  }
+}

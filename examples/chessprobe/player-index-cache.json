@@ -1,0 +1,1259 @@
+{
+  "schema_version": 1,
+  "id": "player-index-cache",
+  "title": "The Index and the Import",
+  "difficulty": "medium",
+  "concepts": [
+    "generation-guarded-cache"
+  ],
+  "learning_objectives": [
+    "Keep an expensive result in memory while its input changes",
+    "Reason about every order in which overlapping calls can proceed"
+  ],
+  "statement": "A chess site answers questions about a player from an **index** of that player's games. Building an index is slow, so it is kept in memory. Meanwhile, imports keep adding games.\n\nImplement `IndexCache(store)`. The `store` is a `GameStore` from the `support` module. It offers two coroutines: `build(player)` returns a new index, and `save(player, game)` stores one more game. An index is simply the sorted list of the player's game names.\n\n**`await get(player)`** returns an index of the player's games.\n\n**`await add_game(player, game)`** saves the game, then returns an index of the player's games that contains it.\n\nCalls may overlap in any way. These rules always hold:\n\n1. **Current.** When a call starts, some `add_game` calls for that player may already have finished. The index it returns contains all of those games. Games whose `add_game` is still running may be in it or not, except that `add_game` always returns its own game.\n2. **Remembered.** Once a build that no `add_game` for that player overlapped has succeeded, `get` returns its index without building, until the next `add_game` for that player. The build that `add_game` itself makes after saving counts too, if no other call for that player overlaps it. An empty index is remembered like any other.\n3. **Shared.** If several `get` calls for a player overlap, nothing is remembered yet, and no `add_game` for that player overlaps them, they cause one build in total, provided it succeeds.\n4. **Independent.** Calls for one player never wait for calls for another, and `add_game` for one player neither causes builds for another nor makes its index be forgotten.\n5. **Imports do not queue.** `add_game` calls `store.save` at once, even while an index of that player is being built.\n\nIf a build raises `StoreError`, the call that started it raises that error. A call that was waiting for the same build may raise it too, or build again. A failed build is never remembered. A game that was saved stays saved, and every later call must reflect it, even if its `add_game` raised.",
+  "constraints": [
+    "Everything runs on one thread with asyncio. Another task can run only where your code awaits something that has to wait",
+    "Every index you return comes from `store.build`; never edit or assemble one yourself",
+    "Only this `IndexCache` writes to its store",
+    "`store.save` never fails; `store.build` raises only `StoreError`",
+    "Calls are never cancelled, and callers do not modify the lists they get",
+    "Player and game names are non-empty strings; no game is added twice",
+    "A player the store has never seen has an empty index",
+    "At most 5 calls overlap"
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "IndexCache"
+  },
+  "starter_code": "class IndexCache:\n    def __init__(self, store):\n        ...\n\n    async def get(self, player: str) -> list[str]:\n        \"\"\"Return an index of the player's games, building it only if needed.\"\"\"\n        ...\n\n    async def add_game(self, player: str, game: str) -> list[str]:\n        \"\"\"Save the game, then return an index that contains it.\"\"\"\n        ...\n",
+  "support_code": "\"\"\"The slow store behind the cache. Read-only: your code receives a GameStore.\"\"\"\nimport asyncio\n\nfrom codeprobe import checkpoint, now\n\n\nclass StoreError(Exception):\n    \"\"\"A build failed.\"\"\"\n\n\nclass GameStore:\n    def __init__(self, games, build_seconds=0, failing_builds=()):\n        self._games = {player: list(names) for player, names in games.items()}\n        self._build_seconds = build_seconds\n        self._failing = set(failing_builds)  # 1 is the first build of all, 2 the second, ...\n        self._builds = []\n        self._last_save = None\n\n    async def build(self, player):\n        \"\"\"Read the player's games and build the index: their names, sorted.\"\"\"\n        self._builds.append(player)\n        number = len(self._builds)\n        await checkpoint(\"build: read games\")\n        games = list(self._games.get(player, []))\n        if self._build_seconds:\n            await asyncio.sleep(self._build_seconds)\n        await checkpoint(\"build: finish\")\n        if number in self._failing:\n            raise StoreError(\"build failed\")\n        return sorted(games)\n\n    async def save(self, player, game):\n        \"\"\"Store one more game. Builds that read the games from now on will see it.\"\"\"\n        await checkpoint(\"save: write\")\n        self._games.setdefault(player, []).append(game)\n        self._last_save = now()\n        await checkpoint(\"save: finish\")\n\n    # Used by the tests.\n    def build_count(self, player):\n        return self._builds.count(player)\n\n    def last_save_time(self):\n        return self._last_save\n\n    def clock(self):\n        return now()\n",
+  "hints": [
+    "Take one get and one add_game for the same player, and write down the store's steps of both. In which orders can they happen, and what is in memory at the end of each?",
+    "When a build returns, what would you need to know about the time since it started to decide what to do with its result?",
+    "Returning an index to the caller and keeping it for later callers are two separate decisions. They can have different answers.",
+    "Keep a number per player that changes whenever a game has been saved. Note it when a build starts and look at it again when the build ends. Separately, let overlapping reads of one player take turns, and have each look in memory again when its turn comes."
+  ],
+  "concurrent": true,
+  "tests": {
+    "public": [
+      {
+        "name": "an index is built once and remembered",
+        "explanation": "The second get finds the index in memory.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "a new game appears in the index",
+        "explanation": "add_game builds the second index. The last get finds that one in memory.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g2"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g2"
+            ]
+          },
+          {
+            "call": "add_game",
+            "args": [
+              "ann",
+              "g1"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "two overlapping reads share one build",
+        "explanation": "Checked for every order in which the two calls can proceed.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "b": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": [
+                  "g1"
+                ],
+                "b": [
+                  "g1"
+                ]
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 1
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "after a read and an import overlap, the next read is current",
+        "feedback": "After both calls had returned, get still returned an index without the new game.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "read": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "imp": {
+                "call": "add_game",
+                "args": [
+                  "ann",
+                  "g2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "read": [
+                  "g1"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "read": [
+                  "g1",
+                  "g2"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "an import during a slow build returns its own game",
+        "feedback": "add_game returned an index without the game it had just saved, or a later read missed it.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              },
+              10
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "read": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "imp": {
+                "call": "add_game",
+                "args": [
+                  "ann",
+                  "g2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "read": [
+                  "g1"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "read": [
+                  "g1",
+                  "g2"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "an import saves at once while an index is being built",
+        "feedback": "The game was saved only after a running build had finished.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              },
+              10
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "read": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "imp": {
+                "call": "add_game",
+                "args": [
+                  "ann",
+                  "g2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "read": [
+                  "g1"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "read": [
+                  "g1",
+                  "g2"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "last_save_time",
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "two overlapping imports for one player",
+        "feedback": "An import returned an index without its own game, or a game was missing afterwards.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "x": {
+                "call": "add_game",
+                "args": [
+                  "ann",
+                  "g1"
+                ]
+              },
+              "y": {
+                "call": "add_game",
+                "args": [
+                  "ann",
+                  "g2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "x": [
+                  "g1"
+                ],
+                "y": [
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "x": [
+                  "g1",
+                  "g2"
+                ],
+                "y": [
+                  "g2"
+                ]
+              },
+              {
+                "x": [
+                  "g1",
+                  "g2"
+                ],
+                "y": [
+                  "g1",
+                  "g2"
+                ]
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "two reads and an import overlap",
+        "feedback": "After all calls had returned, get still returned an index without the new game.",
+        "max_schedules": 1000,
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "b": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "imp": {
+                "call": "add_game",
+                "args": [
+                  "ann",
+                  "g2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": [
+                  "g1"
+                ],
+                "b": [
+                  "g1"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "a": [
+                  "g1"
+                ],
+                "b": [
+                  "g1",
+                  "g2"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "a": [
+                  "g1",
+                  "g2"
+                ],
+                "b": [
+                  "g1"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "a": [
+                  "g1",
+                  "g2"
+                ],
+                "b": [
+                  "g1",
+                  "g2"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "an import overlaps a read of a remembered index",
+        "feedback": "After an import had returned, get still returned an index without its game.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "race": {
+              "read": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "imp": {
+                "call": "add_game",
+                "args": [
+                  "ann",
+                  "g2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "read": [
+                  "g1"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "read": [
+                  "g1",
+                  "g2"
+                ],
+                "imp": [
+                  "g1",
+                  "g2"
+                ]
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "three overlapping reads share one build",
+        "feedback": "Overlapping reads of one player caused more than one build.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "b": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "c": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": [
+                  "g1"
+                ],
+                "b": [
+                  "g1"
+                ],
+                "c": [
+                  "g1"
+                ]
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "two players are built at the same time",
+        "feedback": "The build of one player waited for the build of another.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ],
+                "bob": [
+                  "g2"
+                ]
+              },
+              10
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "b": {
+                "call": "get",
+                "args": [
+                  "bob"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": [
+                  "g1"
+                ],
+                "b": [
+                  "g2"
+                ]
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "clock",
+            "expect": 10
+          }
+        ]
+      },
+      {
+        "name": "an import for one player during the build of another",
+        "feedback": "An import for one player made the index of another be built again.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              },
+              10
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "read": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "imp": {
+                "call": "add_game",
+                "args": [
+                  "bob",
+                  "g2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "read": [
+                  "g1"
+                ],
+                "imp": [
+                  "g2"
+                ]
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "bob"
+            ],
+            "expect": [
+              "g2"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "bob"
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "an import leaves the remembered index of another player alone",
+        "feedback": "An import for one player affected another.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ],
+                "bob": [
+                  "g2"
+                ]
+              }
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "bob"
+            ],
+            "expect": [
+              "g2"
+            ]
+          },
+          {
+            "call": "add_game",
+            "args": [
+              "ann",
+              "g3"
+            ],
+            "expect": [
+              "g1",
+              "g3"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "bob"
+            ],
+            "expect": [
+              "g2"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "bob"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "an empty index is remembered",
+        "edge": true,
+        "feedback": "A player without games was built more often than needed.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": []
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": []
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "add_game",
+            "args": [
+              "ann",
+              "g1"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "a failed build is not remembered",
+        "edge": true,
+        "feedback": "After a failed build, the next read did not build again.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              },
+              0,
+              [
+                1
+              ]
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "raises": "StoreError"
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "overlapping reads of a build that fails",
+        "edge": true,
+        "feedback": "When a build failed, a waiting call hung, or the next read failed too.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              },
+              0,
+              [
+                1
+              ]
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              },
+              "b": {
+                "call": "get",
+                "args": [
+                  "ann"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "raises": "StoreError"
+                },
+                "b": {
+                  "raises": "StoreError"
+                }
+              },
+              {
+                "a": {
+                  "raises": "StoreError"
+                },
+                "b": [
+                  "g1"
+                ]
+              },
+              {
+                "a": [
+                  "g1"
+                ],
+                "b": {
+                  "raises": "StoreError"
+                }
+              }
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "an import whose build fails has still saved its game",
+        "edge": true,
+        "feedback": "The build after an import failed, and later reads missed the saved game.",
+        "init": [
+          {
+            "$new": "GameStore",
+            "args": [
+              {
+                "ann": [
+                  "g1"
+                ]
+              },
+              0,
+              [
+                2
+              ]
+            ],
+            "$as": "db"
+          }
+        ],
+        "steps": [
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1"
+            ]
+          },
+          {
+            "call": "add_game",
+            "args": [
+              "ann",
+              "g2"
+            ],
+            "raises": "StoreError"
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          },
+          {
+            "call": "get",
+            "args": [
+              "ann"
+            ],
+            "expect": [
+              "g1",
+              "g2"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "build_count",
+            "args": [
+              "ann"
+            ],
+            "expect": 3
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "import asyncio\n\n\nclass IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached = {}\n        self.generation = {}\n        self.locks = {}\n\n    async def get(self, player):\n        if player in self.cached:\n            return self.cached[player]\n        async with self.locks.setdefault(player, asyncio.Lock()):\n            if player in self.cached:\n                return self.cached[player]\n            started = self.generation.get(player, 0)\n            index = await self.store.build(player)\n            if self.generation.get(player, 0) == started:\n                self.cached[player] = index\n            return index\n\n    async def add_game(self, player, game):\n        await self.store.save(player, game)\n        self.generation[player] = self.generation.get(player, 0) + 1\n        self.cached.pop(player, None)\n        return await self.get(player)\n",
+  "explanation": "A build reads the games at one moment and finishes at a later one. If a game is saved in between, the finished index is already out of date. Its caller may have it, because that call started before the import returned. But it must not be kept: the import may already have cleared the memory, and nothing would clear it again.\n\nSo each player has a **generation** number. `add_game` saves first, then increases the number and drops the index. `get` notes the number before it builds, and keeps the result only if the number is still the same. The order in `add_game` matters: if the index were dropped before saving, a build could start in between, read the old games and be kept.\n\nThe lock has a different job. It makes overlapping reads share one build, because each one looks in memory again when it gets the lock. It does not protect against imports, since `add_game` saves without taking it. When `add_game` then calls `get`, it waits for an obsolete build to end, finds nothing in memory, and builds again with its own game included.\n\nA replaced worker that reports late is the same problem seen from another side: work that started under an old state must show that the state is unchanged before it changes anything.\n\nIn ChessProbe, `getOrBuild` in `PositionSimilarityCache` and `DynamicSimilarityCache` does this with an `AtomicLong` and a monitor per account. `DerivedProcessingCoordinator.invalidateSimilarityCachesAfterCommit` delays the invalidation until the transaction has committed, for the same reason that `add_game` saves first. The real code runs on threads, so an invalidation can still slip in between comparing the generation and storing the entry. That is why each entry also carries its generation, which is compared again on every read. `DynamicSimilarityCache` also limits the number of accounts and drops idle ones.",
+  "wrong_solutions": [
+    {
+      "why": "Remembers every finished build, even one that read the games before the latest import",
+      "code": "import asyncio\n\n\nclass IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached = {}\n        self.locks = {}\n\n    async def get(self, player):\n        if player in self.cached:\n            return self.cached[player]\n        async with self.locks.setdefault(player, asyncio.Lock()):\n            if player in self.cached:\n                return self.cached[player]\n            self.cached[player] = await self.store.build(player)\n            return self.cached[player]\n\n    async def add_game(self, player, game):\n        await self.store.save(player, game)\n        self.cached.pop(player, None)\n        return await self.get(player)\n"
+    },
+    {
+      "why": "Forgets the index before saving, so a build in between reads the old games and is kept",
+      "code": "import asyncio\n\n\nclass IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached = {}\n        self.generation = {}\n        self.locks = {}\n\n    async def get(self, player):\n        if player in self.cached:\n            return self.cached[player]\n        async with self.locks.setdefault(player, asyncio.Lock()):\n            if player in self.cached:\n                return self.cached[player]\n            started = self.generation.get(player, 0)\n            index = await self.store.build(player)\n            if self.generation.get(player, 0) == started:\n                self.cached[player] = index\n            return index\n\n    async def add_game(self, player, game):\n        self.generation[player] = self.generation.get(player, 0) + 1\n        self.cached.pop(player, None)\n        await self.store.save(player, game)\n        return await self.get(player)\n"
+    },
+    {
+      "why": "Lets add_game join a build that was already running before its game was saved",
+      "code": "import asyncio\n\n\nclass IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached, self.generation, self.running = {}, {}, {}\n\n    async def get(self, player):\n        if player in self.cached:\n            return self.cached[player]\n        if player not in self.running:\n            self.running[player] = asyncio.create_task(self._build(player))\n        return await self.running[player]\n\n    async def _build(self, player):\n        started = self.generation.get(player, 0)\n        try:\n            index = await self.store.build(player)\n            if self.generation.get(player, 0) == started:\n                self.cached[player] = index\n            return index\n        finally:\n            del self.running[player]\n\n    async def add_game(self, player, game):\n        await self.store.save(player, game)\n        self.generation[player] = self.generation.get(player, 0) + 1\n        self.cached.pop(player, None)\n        return await self.get(player)\n"
+    },
+    {
+      "why": "Holds one lock per player around saving and building, so imports queue behind slow builds",
+      "code": "import asyncio\n\n\nclass IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached, self.locks = {}, {}\n\n    async def _load(self, player):\n        if player not in self.cached:\n            self.cached[player] = await self.store.build(player)\n        return self.cached[player]\n\n    async def get(self, player):\n        async with self.locks.setdefault(player, asyncio.Lock()):\n            return await self._load(player)\n\n    async def add_game(self, player, game):\n        async with self.locks.setdefault(player, asyncio.Lock()):\n            await self.store.save(player, game)\n            self.cached.pop(player, None)\n            return await self._load(player)\n"
+    },
+    {
+      "why": "Does not coordinate overlapping reads, so each of them builds",
+      "code": "class IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached = {}\n        self.generation = {}\n\n    async def get(self, player):\n        if player in self.cached:\n            return self.cached[player]\n        started = self.generation.get(player, 0)\n        index = await self.store.build(player)\n        if self.generation.get(player, 0) == started:\n            self.cached[player] = index\n        return index\n\n    async def add_game(self, player, game):\n        await self.store.save(player, game)\n        self.generation[player] = self.generation.get(player, 0) + 1\n        self.cached.pop(player, None)\n        return await self.get(player)\n"
+    },
+    {
+      "why": "Uses one lock for all players, so their builds run one after the other",
+      "code": "import asyncio\n\n\nclass IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached = {}\n        self.generation = {}\n        self.lock = asyncio.Lock()\n\n    async def get(self, player):\n        if player in self.cached:\n            return self.cached[player]\n        async with self.lock:\n            if player in self.cached:\n                return self.cached[player]\n            started = self.generation.get(player, 0)\n            index = await self.store.build(player)\n            if self.generation.get(player, 0) == started:\n                self.cached[player] = index\n            return index\n\n    async def add_game(self, player, game):\n        await self.store.save(player, game)\n        self.generation[player] = self.generation.get(player, 0) + 1\n        self.cached.pop(player, None)\n        return await self.get(player)\n"
+    },
+    {
+      "why": "Keeps the task of a failed build and raises its error forever",
+      "code": "import asyncio\n\n\nclass IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.tasks = {}\n\n    async def get(self, player):\n        if player not in self.tasks:\n            self.tasks[player] = asyncio.create_task(self.store.build(player))\n        return await self.tasks[player]\n\n    async def add_game(self, player, game):\n        await self.store.save(player, game)\n        self.tasks.pop(player, None)\n        return await self.get(player)\n"
+    },
+    {
+      "why": "Counts changes for all players together, so an import for one discards the build of another",
+      "code": "import asyncio\n\n\nclass IndexCache:\n    def __init__(self, store):\n        self.store = store\n        self.cached = {}\n        self.generation = 0\n        self.locks = {}\n\n    async def get(self, player):\n        if player in self.cached:\n            return self.cached[player]\n        async with self.locks.setdefault(player, asyncio.Lock()):\n            if player in self.cached:\n                return self.cached[player]\n            started = self.generation\n            index = await self.store.build(player)\n            if self.generation == started:\n                self.cached[player] = index\n            return index\n\n    async def add_game(self, player, game):\n        await self.store.save(player, game)\n        self.generation += 1\n        self.cached.pop(player, None)\n        return await self.get(player)\n"
+    }
+  ],
+  "generated_by": "Claude Code",
+  "provenance": {
+    "repo": "ChessProbe",
+    "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+    "sources": [
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/PositionSimilarityCache.kt",
+        "symbol": "getOrBuild",
+        "note": "Keeps a built index only if the account's generation did not change during the build"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicSimilarityCache.kt",
+        "symbol": "invalidate",
+        "note": "Increases the generation, then removes the entry; builds in flight can no longer be cached"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+        "symbol": "invalidateSimilarityCachesAfterCommit",
+        "note": "Invalidates only after the new positions are committed"
+      }
+    ],
+    "abstraction": "Keeps the per-account generation, the shared build and the order of commit and invalidation. Threads became asyncio tasks; transactions, idle expiry, the capacity limit and metrics are gone."
+  }
+}

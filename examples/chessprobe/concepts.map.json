@@ -1,0 +1,299 @@
+{
+  "repo": "ChessProbe",
+  "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+  "concepts": [
+    {
+      "id": "lease-with-ownership-token",
+      "name": "Expiring lease with an ownership token",
+      "summary": "Long work is claimed by writing a fresh token and an expiry on its row. An expired lease can be taken over, and every later renew, complete or fail is ignored unless it carries the current token. Without it a crashed worker blocks the work forever, or a slow worker that lost its claim overwrites its successor's result.",
+      "importance": 3,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+          "symbol": "claimDerivedProcessing",
+          "note": "30-minute lease on an archive; renew, complete and fail all compare workerToken"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/GameImportService.kt",
+          "symbol": "claimLockedJob",
+          "note": "Import job writes are skipped when the worker token changed"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
+          "symbol": "claimOrReclaim",
+          "note": "60-second lease per continuation artifact"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/repository/clustering/PositionClusterRepositories.kt",
+          "symbol": "completeLeasedArtifact",
+          "note": "UPDATE ... WHERE leaseToken = :leaseToken"
+        }
+      ]
+    },
+    {
+      "id": "bounded-retry-accounting",
+      "name": "Bounded retries of failed or abandoned work",
+      "summary": "Failed work and work whose lease expired is claimed again only while its retry count is below a limit, and the first claim of a seeded row is not a retry. Without the limit a position that always crashes the engine is retried forever; with wrong accounting healthy work loses an attempt.",
+      "importance": 2,
+      "prerequisites": [
+        "lease-with-ownership-token"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/repository/clustering/PositionClusterRepositories.kt",
+          "symbol": "reclaimStaleOrFailed",
+          "note": "retry_count CASE expression"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/repository/clustering/PositionClusterRepositories.kt",
+          "symbol": "countPreparation",
+          "note": "failedFinal derives exhausted work from retries and expiry"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
+          "symbol": "recoverEligiblePositions"
+        }
+      ]
+    },
+    {
+      "id": "reopen-completed-work",
+      "name": "Reopening work when its input grows",
+      "summary": "When new games join an already derived archive, its record returns to PENDING and the running worker's token is cleared, in the same transaction as the new games. Without it the new games are never derived, or a worker that read the old game list marks the larger archive complete.",
+      "importance": 2,
+      "prerequisites": [
+        "lease-with-ownership-token"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+          "symbol": "reopenDerivedProcessing"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/MonthImportCoordinator.kt",
+          "symbol": "recordArchive",
+          "note": "Reopens only when new games were added"
+        }
+      ]
+    },
+    {
+      "id": "generation-guarded-cache",
+      "name": "Generation-guarded cache fill",
+      "summary": "Each account has a generation counter that invalidation bumps; an index built under an older generation is returned but not cached. Without the guard a build that began before an import finishes after the invalidation and caches stale positions indefinitely.",
+      "importance": 3,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/PositionSimilarityCache.kt",
+          "symbol": "getOrBuild"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicSimilarityCache.kt",
+          "symbol": "getOrBuild",
+          "note": "Adds idle expiry and least-recently-used eviction"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+          "symbol": "invalidateSimilarityCachesAfterCommit",
+          "note": "Invalidation waits for the commit"
+        }
+      ]
+    },
+    {
+      "id": "versioned-consistent-read",
+      "name": "Versioned read that repeats on change",
+      "summary": "A status read takes the queue's version and keys, reads the database, and repeats if the version moved meanwhile. Without it a response can combine a job that has already left the queue with a database record from before its outcome was written.",
+      "importance": 2,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+          "symbol": "snapshot"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+          "symbol": "finish",
+          "note": "Records the outcome before the job leaves the queue"
+        }
+      ]
+    },
+    {
+      "id": "serial-queue-per-key",
+      "name": "One job at a time per account, with fair capacity",
+      "summary": "Jobs of one account run in submission order while accounts run independently, duplicates of a queued key are shared, and a fair semaphore one smaller than the engine pool leaves room for interactive searches. Without it two analyses of one account duplicate engine work, or background jobs starve live searches.",
+      "importance": 3,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+          "symbol": "submit"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+          "symbol": "jobSlots"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/SimilarityConcurrencyManager.kt",
+          "symbol": "withPermitOrFallback"
+        }
+      ]
+    },
+    {
+      "id": "idempotent-insert-and-adopt",
+      "name": "Idempotent insert, then read the winner",
+      "summary": "Writers insert under a unique key, tolerate losing the race, and re-read the stored row; a reused submission id with a different answer is a conflict. Without it retries and concurrent workers create duplicates, or a loser continues from data that was never stored.",
+      "importance": 3,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/PuzzleSubmissionService.kt",
+          "symbol": "isMatchingSubmission"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/EngineAnalysisService.kt",
+          "symbol": "createOrAdoptAnalysis"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/PuzzleSchedulingEventDispatcher.kt",
+          "symbol": "claimSchedulingEvent"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+          "symbol": "insertPositionsConflictSafe"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+          "symbol": "ensureDerivedProcessingRecord"
+        }
+      ]
+    },
+    {
+      "id": "cancel-complete-arbitration",
+      "name": "First terminal state wins",
+      "summary": "Cancel, fail and complete take the job's monitor and do nothing once the state is terminal; promotion of new clusters happens inside the same monitor. Without it a cancelled build can still replace the clusters being served.",
+      "importance": 2,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
+          "symbol": "markCancelled"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
+          "symbol": "completeJob"
+        }
+      ]
+    },
+    {
+      "id": "paced-retry-with-backoff",
+      "name": "Paced requests and capped backoff",
+      "summary": "Chess.com calls are serialized and paced, only 429 and 502 to 504 are retried, Retry-After overrides capped exponential backoff, and the lock is released while backing off. Without it the app is banned for bursts, or one failing request blocks every import.",
+      "importance": 2,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/ChessComClient.kt",
+          "symbol": "executeWithRetry"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/ChessComClient.kt",
+          "symbol": "calculateBackoffMs"
+        }
+      ]
+    },
+    {
+      "id": "engine-watchdog-recovery",
+      "name": "Engine watchdog with stop, drain and one restart",
+      "summary": "A search over its time limit is stopped and drained so its late output cannot be read as the next search's answer; an engine that does not drain is killed and restarted at most once per batch. Without it one stuck search hangs or corrupts the whole batch.",
+      "importance": 2,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/StockfishService.kt",
+          "symbol": "recoverFromTimeout"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/StockfishService.kt",
+          "symbol": "handleCandidateFailure"
+        }
+      ]
+    },
+    {
+      "id": "checkpoint-interval-progress",
+      "name": "Progress intervals between solved puzzles",
+      "summary": "Games are placed by the time they were played into a baseline or the latest interval opened by a solved puzzle, so late imports land in the right period. Grouping by import time would credit practice for games played before it.",
+      "importance": 2,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/ProgressService.kt",
+          "symbol": "timeline"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/PracticedPositionProgressService.kt",
+          "symbol": "row"
+        }
+      ]
+    },
+    {
+      "id": "bm25-inverted-index",
+      "name": "Inverted index with BM25 ranking",
+      "summary": "Posting lists limit scoring to positions sharing a token with the query, and BM25 weighs rare tokens and document length with a deterministic tie order. Without it every search scans the corpus and equal scores reorder between requests.",
+      "importance": 2,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/similarity/DynamicInvertedIndex.kt",
+          "symbol": "retrieveCandidatesWithMetrics"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/similarity/PositionInvertedIndex.kt",
+          "symbol": "PositionInvertedIndex"
+        }
+      ]
+    },
+    {
+      "id": "relaxed-mutual-neighbours",
+      "name": "Relaxed mutual-nearest-neighbour graph",
+      "summary": "Positions are joined when each is in the other's top K above a floor, or when one is the other's best match above a higher threshold. Without mutuality popular positions glue unrelated clusters together; without the exception strong pairs stay apart.",
+      "importance": 1,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/similarity/clustering/RelaxedMnnGraphBuilder.kt",
+          "symbol": "isEligibleEdge"
+        }
+      ]
+    },
+    {
+      "id": "stale-async-response-guards",
+      "name": "Stale asynchronous response guards",
+      "summary": "Polling hooks discard responses from superseded queries so an older request cannot overwrite state for the user's newer selection.",
+      "importance": 3,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "frontend/src/hooks/useClusterLibrary.ts",
+          "symbol": "useJobPolling",
+          "note": "Suppresses poll results after cancellation or job replacement."
+        }
+      ]
+    },
+    {
+      "id": "cancelled-job-lifecycle",
+      "name": "Cancelled background job lifecycle",
+      "summary": "Cancellation is recorded immediately and respected by poll cleanup so a late status response cannot revive a cancelled discovery job.",
+      "importance": 3,
+      "prerequisites": [
+        "stale-async-response-guards"
+      ],
+      "sources": [
+        {
+          "file": "frontend/src/hooks/useClusterLibrary.ts",
+          "symbol": "useBuildActions",
+          "note": "Starts and cancels recurring discovery."
+        }
+      ]
+    }
+  ]
+}

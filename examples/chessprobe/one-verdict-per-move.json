@@ -1,0 +1,1574 @@
+{
+  "schema_version": 1,
+  "id": "one-verdict-per-move",
+  "title": "One Verdict per Move",
+  "difficulty": "medium",
+  "concepts": [
+    "idempotent-insert-and-adopt"
+  ],
+  "learning_objectives": [
+    "Keep results consistent when several servers compute the same thing at once",
+    "Decide which failures a caller should see"
+  ],
+  "statement": "A chess site tells players how much each of their moves gave away. A slow engine scores the best move of a position and the move that was played. The **loss** of a move is `best - score`; it can be negative. Results go into a table that several servers share.\n\nThe engine is not exact: searching for the same thing twice can give two different numbers. Players must not notice.\n\nImplement `MoveJudge(table, engine)` with one coroutine, **`losses(position, moves)`**. It returns a dict with the loss of every move in `moves`, and nothing else. The `support` module contains `AnalysisTable` and `Engine`; read their docstrings first.\n\nCalls may overlap in any way, on this object and on other servers that write to the same table. These rules always hold:\n\n1. **One truth.** All calls that return a loss for the same move in the same position return the same number, on every server, and it is the number in the table.\n2. **One scale.** All losses of a position are measured against the same best score: the one in the position's row.\n3. **No wasted searches.** A call never searches for anything that was in the table when the call began, and never searches for the same thing twice. A row may be there with only some of the moves, or none.\n4. **Nothing found is lost.** A call runs its searches one at a time: first the best score, if needed, then the missing moves in the order given. If a search fails, the call raises that `EngineError`, and later calls do not repeat the searches that had succeeded before it.\n5. **Overlap is not an error.** A call never fails because another call or server was working on the same position. A `TableError` is a real failure and reaches the caller.\n\nIf `moves` is empty, return `{}` without searching or storing anything. A move may appear in `moves` more than once.",
+  "constraints": [
+    "Everything runs on one thread with asyncio. Another task can run only where your code awaits something that has to wait",
+    "Other servers share the table with you, but no memory and no locks",
+    "Rows and losses are never changed or removed once stored",
+    "Scores are integers; position and move names are non-empty strings",
+    "Two overlapping calls may both search for the same thing if it was not stored when they began",
+    "Calls are never cancelled"
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "MoveJudge"
+  },
+  "starter_code": "from support import Conflict, EngineError, TableError\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        ...\n\n    async def losses(self, position: str, moves: list[str]) -> dict[str, int]:\n        \"\"\"Return the loss of each of these moves, searching only for what is missing.\"\"\"\n        ...\n",
+  "support_code": "\"\"\"The shared table and the chess engine. Read-only: your code receives one of each.\"\"\"\nfrom codeprobe import checkpoint\n\n\nclass Conflict(Exception):\n    \"\"\"The row you tried to add already exists. Nothing was changed.\"\"\"\n\n\nclass TableError(Exception):\n    \"\"\"The table could not be written. Nothing was changed.\"\"\"\n\n\nclass EngineError(Exception):\n    \"\"\"A search failed.\"\"\"\n\n\nclass AnalysisTable:\n    \"\"\"One row per position: {\"best\": int, \"losses\": {move: int}}. Shared by all servers.\"\"\"\n\n    def __init__(self, rows=None, broken=()):\n        self._rows = {p: {\"best\": r[\"best\"], \"losses\": dict(r[\"losses\"])} for p, r in (rows or {}).items()}\n        self._broken = set(broken)\n\n    async def read(self, position):\n        \"\"\"Return a copy of the position's row, or None if it has none.\"\"\"\n        row = self._rows.get(position)\n        return row and {\"best\": row[\"best\"], \"losses\": dict(row[\"losses\"])}\n\n    async def create(self, position, best):\n        \"\"\"Add a row without losses. Raises Conflict if the position has a row.\"\"\"\n        await checkpoint(\"create\")\n        if \"create\" in self._broken:\n            raise TableError(\"create failed\")\n        if position in self._rows:\n            raise Conflict(position)\n        self._rows[position] = {\"best\": best, \"losses\": {}}\n\n    async def add_loss(self, position, move, loss):\n        \"\"\"Add one loss to an existing row. Raises Conflict if the move has a loss.\"\"\"\n        await checkpoint(\"add_loss\")\n        if \"add_loss\" in self._broken:\n            raise TableError(\"add_loss failed\")\n        if move in self._rows[position][\"losses\"]:\n            raise Conflict(move)\n        self._rows[position][\"losses\"][move] = loss\n\n    # Used by the tests.\n    async def other_server(self, position, best, scores):\n        \"\"\"Another server analyses the position. Returns the losses stored for its moves.\"\"\"\n        await checkpoint(\"other server: row\")\n        row = self._rows.setdefault(position, {\"best\": best, \"losses\": {}})\n        for move, score in scores.items():\n            await checkpoint(\"other server: loss\")\n            row[\"losses\"].setdefault(move, row[\"best\"] - score)\n        return {move: row[\"losses\"][move] for move in scores}\n\n    def rows(self):\n        return self._rows\n\n\nclass Engine:\n    \"\"\"Repeating a search can give a different number, as with a real engine.\n\n    results[position][\"best\"] and results[position][move] list what successive searches\n    return. The last entry repeats. None stands for a failed search.\n    \"\"\"\n\n    def __init__(self, results):\n        self._results = results\n        self._log = []\n\n    async def best(self, position):\n        \"\"\"Search for the score of the best move in the position.\"\"\"\n        return await self._search(position, \"best\")\n\n    async def score(self, position, move):\n        \"\"\"Search for the score of one move in the position.\"\"\"\n        return await self._search(position, move)\n\n    async def _search(self, position, what):\n        done = self._log.count([position, what])\n        self._log.append([position, what])\n        answers = self._results[position][what]\n        await checkpoint(\"search\")\n        answer = answers[min(done, len(answers) - 1)]\n        if answer is None:\n            raise EngineError(what)\n        return answer\n\n    # Used by the tests.\n    def searches(self):\n        return self._log\n\n    def search_count(self):\n        return len(self._log)\n",
+  "hints": [
+    "Let two calls start on an unknown position, and let the engine give them different best scores. Write down what each of them knows after its first write.",
+    "When a write is refused because the row exists, what has just become out of date in your local variables?",
+    "Whether your own write succeeded tells you who was first. Does the caller need to know that, or something else?",
+    "Treat your own numbers as proposals. After proposing a best score, find out which one counts before you compute any loss. Do the same for the losses before you return."
+  ],
+  "concurrent": true,
+  "tests": {
+    "public": [
+      {
+        "name": "a new position is analysed and stored",
+        "explanation": "The best score is 40, so a move that scores 30 loses 10.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ],
+                  "d4": [
+                    20
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4",
+                "d4"
+              ]
+            ],
+            "expect": {
+              "e4": 10,
+              "d4": 20
+            }
+          },
+          {
+            "on": "db",
+            "call": "rows",
+            "expect": {
+              "p": {
+                "best": 40,
+                "losses": {
+                  "e4": 10,
+                  "d4": 20
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a stored loss is not searched for again",
+        "explanation": "The second call only needs d4. New searches for the best score or e4 would have given other numbers.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40,
+                    90
+                  ],
+                  "e4": [
+                    30,
+                    0
+                  ],
+                  "d4": [
+                    20
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": 10
+            }
+          },
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4",
+                "d4"
+              ]
+            ],
+            "expect": {
+              "e4": 10,
+              "d4": 20
+            }
+          },
+          {
+            "on": "engine",
+            "call": "searches",
+            "expect": [
+              [
+                "p",
+                "best"
+              ],
+              [
+                "p",
+                "e4"
+              ],
+              [
+                "p",
+                "d4"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "name": "two overlapping calls for one move",
+        "explanation": "Checked for every order in which the two calls can proceed.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              },
+              "b": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "e4": 10
+                },
+                "b": {
+                  "e4": 10
+                }
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "rows",
+            "expect": {
+              "p": {
+                "best": 40,
+                "losses": {
+                  "e4": 10
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "overlapping calls agree when the best score varies between searches",
+        "feedback": "Two calls returned different losses, or losses of one position were measured against different best scores.",
+        "max_schedules": 1000,
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40,
+                    50
+                  ],
+                  "e4": [
+                    30
+                  ],
+                  "d4": [
+                    20
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4",
+                    "d4"
+                  ]
+                ]
+              },
+              "b": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4",
+                    "d4"
+                  ]
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "e4": 10,
+                  "d4": 20
+                },
+                "b": {
+                  "e4": 10,
+                  "d4": 20
+                }
+              },
+              {
+                "a": {
+                  "e4": 20,
+                  "d4": 30
+                },
+                "b": {
+                  "e4": 20,
+                  "d4": 30
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "overlapping calls for different moves use one best score",
+        "feedback": "Losses of one position were measured against different best scores.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40,
+                    50
+                  ],
+                  "e4": [
+                    30
+                  ],
+                  "d4": [
+                    20
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              },
+              "b": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "d4"
+                  ]
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "e4": 10
+                },
+                "b": {
+                  "d4": 20
+                }
+              },
+              {
+                "a": {
+                  "e4": 20
+                },
+                "b": {
+                  "d4": 30
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "overlapping calls agree when the score of a move varies between searches",
+        "feedback": "Two calls returned different losses for the same move.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30,
+                    10
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              },
+              "b": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "e4": 10
+                },
+                "b": {
+                  "e4": 10
+                }
+              },
+              {
+                "a": {
+                  "e4": 30
+                },
+                "b": {
+                  "e4": 30
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "another server analyses the same position at the same time",
+        "feedback": "The call failed, or disagreed with what the other server got.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              },
+              "b": {
+                "on": "db",
+                "call": "other_server",
+                "args": [
+                  "p",
+                  50,
+                  {
+                    "e4": 10
+                  }
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "e4": 10
+                },
+                "b": {
+                  "e4": 10
+                }
+              },
+              {
+                "a": {
+                  "e4": 20
+                },
+                "b": {
+                  "e4": 20
+                }
+              },
+              {
+                "a": {
+                  "e4": 30
+                },
+                "b": {
+                  "e4": 30
+                }
+              },
+              {
+                "a": {
+                  "e4": 40
+                },
+                "b": {
+                  "e4": 40
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "another server adds a different move to a stored position",
+        "feedback": "A loss was missing or was measured against the wrong best score.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {
+                "p": {
+                  "best": 70,
+                  "losses": {
+                    "e4": 0
+                  }
+                }
+              }
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    1
+                  ],
+                  "d4": [
+                    50
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4",
+                    "d4"
+                  ]
+                ]
+              },
+              "b": {
+                "on": "db",
+                "call": "other_server",
+                "args": [
+                  "p",
+                  10,
+                  {
+                    "c4": 60
+                  }
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "e4": 0,
+                  "d4": 20
+                },
+                "b": {
+                  "c4": 10
+                }
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "rows",
+            "expect": {
+              "p": {
+                "best": 70,
+                "losses": {
+                  "e4": 0,
+                  "d4": 20,
+                  "c4": 10
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "overlapping calls complete a partly analysed position",
+        "feedback": "A call failed or disagreed with the other one.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {
+                "p": {
+                  "best": 70,
+                  "losses": {
+                    "e4": 0
+                  }
+                }
+              }
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    1
+                  ],
+                  "d4": [
+                    50,
+                    45
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "d4"
+                  ]
+                ]
+              },
+              "b": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "d4",
+                    "e4"
+                  ]
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "d4": 20
+                },
+                "b": {
+                  "d4": 20,
+                  "e4": 0
+                }
+              },
+              {
+                "a": {
+                  "d4": 25
+                },
+                "b": {
+                  "d4": 25,
+                  "e4": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "overlapping calls for different positions do not mix",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ]
+                },
+                "q": {
+                  "best": [
+                    5
+                  ],
+                  "e4": [
+                    1
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              },
+              "b": {
+                "call": "losses",
+                "args": [
+                  "q",
+                  [
+                    "e4"
+                  ]
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "e4": 10
+                },
+                "b": {
+                  "e4": 4
+                }
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "search_count",
+            "expect": 4
+          },
+          {
+            "on": "db",
+            "call": "rows",
+            "expect": {
+              "p": {
+                "best": 40,
+                "losses": {
+                  "e4": 10
+                }
+              },
+              "q": {
+                "best": 5,
+                "losses": {
+                  "e4": 4
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a failed search in one of two overlapping calls",
+        "feedback": "The failure spread to the other call, or the position could not be analysed afterwards.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    null,
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              },
+              "b": {
+                "call": "losses",
+                "args": [
+                  "p",
+                  [
+                    "e4"
+                  ]
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "raises": "EngineError"
+                },
+                "b": {
+                  "e4": 10
+                }
+              },
+              {
+                "a": {
+                  "e4": 10
+                },
+                "b": {
+                  "raises": "EngineError"
+                }
+              }
+            ]
+          },
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": 10
+            }
+          }
+        ]
+      },
+      {
+        "name": "a partly analysed position is completed against its stored best score",
+        "feedback": "The stored best score was ignored, or something stored was searched for again.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {
+                "p": {
+                  "best": 70,
+                  "losses": {
+                    "e4": 0
+                  }
+                }
+              }
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    1
+                  ],
+                  "d4": [
+                    50
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "d4",
+                "e4"
+              ]
+            ],
+            "expect": {
+              "d4": 20,
+              "e4": 0
+            }
+          },
+          {
+            "on": "engine",
+            "call": "searches",
+            "expect": [
+              [
+                "p",
+                "d4"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a stored best score without any losses is used",
+        "edge": true,
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {
+                "p": {
+                  "best": 0,
+                  "losses": {}
+                }
+              }
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    -30
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": 30
+            }
+          },
+          {
+            "on": "engine",
+            "call": "searches",
+            "expect": [
+              [
+                "p",
+                "e4"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "name": "only the requested moves are returned",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {
+                "p": {
+                  "best": 70,
+                  "losses": {
+                    "e4": 0
+                  }
+                }
+              }
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    1
+                  ],
+                  "d4": [
+                    50
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "d4"
+              ]
+            ],
+            "expect": {
+              "d4": 20
+            }
+          },
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": 0
+            }
+          }
+        ]
+      },
+      {
+        "name": "a move that scores above the stored best has a negative loss",
+        "edge": true,
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    45
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": -5
+            }
+          },
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": -5
+            }
+          }
+        ]
+      },
+      {
+        "name": "a move given twice is searched for once",
+        "edge": true,
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ],
+                  "d4": [
+                    20
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4",
+                "d4",
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": 10,
+              "d4": 20
+            }
+          },
+          {
+            "on": "engine",
+            "call": "searches",
+            "expect": [
+              [
+                "p",
+                "best"
+              ],
+              [
+                "p",
+                "e4"
+              ],
+              [
+                "p",
+                "d4"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "name": "no moves means no work",
+        "edge": true,
+        "feedback": "A call without moves searched or stored something.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              []
+            ],
+            "expect": {}
+          },
+          {
+            "on": "engine",
+            "call": "searches",
+            "expect": []
+          },
+          {
+            "on": "db",
+            "call": "rows",
+            "expect": {}
+          }
+        ]
+      },
+      {
+        "name": "results found before a failed search are kept",
+        "feedback": "After a failure, the next call searched again for something that had already been found.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ],
+                  "d4": [
+                    null,
+                    20
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4",
+                "d4"
+              ]
+            ],
+            "raises": "EngineError"
+          },
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4",
+                "d4"
+              ]
+            ],
+            "expect": {
+              "e4": 10,
+              "d4": 20
+            }
+          },
+          {
+            "on": "engine",
+            "call": "searches",
+            "expect": [
+              [
+                "p",
+                "best"
+              ],
+              [
+                "p",
+                "e4"
+              ],
+              [
+                "p",
+                "d4"
+              ],
+              [
+                "p",
+                "d4"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a failed search for the best score stores nothing",
+        "edge": true,
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    null,
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "raises": "EngineError"
+          },
+          {
+            "on": "db",
+            "call": "rows",
+            "expect": {}
+          },
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": 10
+            }
+          }
+        ]
+      },
+      {
+        "name": "a table that cannot create rows is reported",
+        "feedback": "The caller did not get the table's own error.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {},
+              [
+                "create"
+              ]
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "raises": "TableError"
+          }
+        ]
+      },
+      {
+        "name": "a table that cannot store losses is reported",
+        "feedback": "The caller did not get the table's own error.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {},
+              [
+                "add_loss"
+              ]
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "raises": "TableError"
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "from support import Conflict\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            try:\n                await self.table.create(position, best)\n            except Conflict:\n                pass\n            row = await self.table.read(position)\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                score = await self.engine.score(position, move)\n                try:\n                    await self.table.add_loss(position, move, row[\"best\"] - score)\n                except Conflict:\n                    pass\n        row = await self.table.read(position)\n        return {move: row[\"losses\"][move] for move in moves}\n",
+  "explanation": "Every number the engine returns is only a proposal. The table accepts the first proposal for each key and refuses the rest, so the table decides, not the caller. After proposing a best score, the code reads the row again and computes losses from the best score it finds there. After proposing losses, it reads once more and returns what is stored. It makes no difference who won, so a `Conflict` needs no handling beyond being ignored. Any other error is not a lost race and must stay visible.\n\nChecking again just before the write does not help: the other server can write between the check and the write. A lock in the object does not help either, because other servers do not share it.\n\nStoring each loss as soon as it is found makes a failed call resumable: the next call sees a partly filled row and searches only for the rest.\n\nIn ChessProbe, `createOrAdoptAnalysis` in `EngineAnalysisService.kt` inserts the analysis and, on a violation of the unique constraint on the position, loads the stored analysis in a new transaction. It checks the name of the constraint, so that other violations are still reported. `completeMissingMoveEvaluations` then computes each loss from the stored baseline, inserts it with `ON CONFLICT DO NOTHING`, and reads the rows again instead of trusting the insert count. Unlike this exercise, it runs its engine searches before it stores anything, so that no transaction stays open during a search. `PuzzleSubmissionService.record` uses the same insert-then-read pattern for answers that a client sends twice.",
+  "wrong_solutions": [
+    {
+      "why": "After losing the race to create the row, keeps measuring against its own best score",
+      "code": "from support import Conflict\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            row = {\"best\": best, \"losses\": {}}\n            try:\n                await self.table.create(position, best)\n            except Conflict:\n                pass\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                score = await self.engine.score(position, move)\n                try:\n                    await self.table.add_loss(position, move, row[\"best\"] - score)\n                except Conflict:\n                    pass\n        row = await self.table.read(position)\n        return {move: row[\"losses\"][move] for move in moves}\n"
+    },
+    {
+      "why": "Returns the losses it computed itself, even when another caller's were stored",
+      "code": "from support import Conflict\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            try:\n                await self.table.create(position, best)\n            except Conflict:\n                pass\n            row = await self.table.read(position)\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                score = await self.engine.score(position, move)\n                row[\"losses\"][move] = row[\"best\"] - score\n                try:\n                    await self.table.add_loss(position, move, row[\"losses\"][move])\n                except Conflict:\n                    pass\n        return {move: row[\"losses\"][move] for move in moves}\n"
+    },
+    {
+      "why": "Looks again just before each write and assumes that nothing can happen in between",
+      "code": "class MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            if await self.table.read(position) is None:\n                await self.table.create(position, best)\n            row = await self.table.read(position)\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                score = await self.engine.score(position, move)\n                if move not in (await self.table.read(position))[\"losses\"]:\n                    await self.table.add_loss(position, move, row[\"best\"] - score)\n        row = await self.table.read(position)\n        return {move: row[\"losses\"][move] for move in moves}\n"
+    },
+    {
+      "why": "Takes a lock inside the object, which other servers do not share",
+      "code": "import asyncio\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n        self.lock = asyncio.Lock()\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        async with self.lock:\n            row = await self.table.read(position)\n            if row is None:\n                await self.table.create(position, await self.engine.best(position))\n                row = await self.table.read(position)\n            for move in moves:\n                if move not in row[\"losses\"]:\n                    score = await self.engine.score(position, move)\n                    row[\"losses\"][move] = row[\"best\"] - score\n                    await self.table.add_loss(position, move, row[\"losses\"][move])\n            return {move: row[\"losses\"][move] for move in moves}\n"
+    },
+    {
+      "why": "Treats every failed write as a lost race and hides real table errors",
+      "code": "class MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            try:\n                await self.table.create(position, best)\n            except Exception:\n                pass\n            row = await self.table.read(position)\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                score = await self.engine.score(position, move)\n                try:\n                    await self.table.add_loss(position, move, row[\"best\"] - score)\n                except Exception:\n                    pass\n        row = await self.table.read(position)\n        return {move: row[\"losses\"][move] for move in moves}\n"
+    },
+    {
+      "why": "Stores losses only after all searches are done, so one failure throws the finished ones away",
+      "code": "from support import Conflict\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            try:\n                await self.table.create(position, best)\n            except Conflict:\n                pass\n            row = await self.table.read(position)\n        found = {}\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                found[move] = row[\"best\"] - await self.engine.score(position, move)\n        for move, loss in found.items():\n            try:\n                await self.table.add_loss(position, move, loss)\n            except Conflict:\n                pass\n        row = await self.table.read(position)\n        return {move: row[\"losses\"][move] for move in moves}\n"
+    }
+  ],
+  "generated_by": "Claude Code",
+  "provenance": {
+    "repo": "ChessProbe",
+    "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+    "sources": [
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/EngineAnalysisService.kt",
+        "symbol": "createOrAdoptAnalysis",
+        "note": "The loser of the creation race loads the stored analysis and continues with it"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/EngineAnalysisService.kt",
+        "symbol": "completeMissingMoveEvaluations",
+        "note": "Losses use the stored baseline; rows are read again after the inserts"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/repository/EngineAnalysisRepository.kt",
+        "symbol": "insertMoveEvaluationIfAbsent",
+        "note": "ON CONFLICT DO NOTHING on (analysis, move)"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/PuzzleSubmissionService.kt",
+        "symbol": "record",
+        "note": "The same pattern for answers that a client sends twice"
+      },
+      {
+        "file": "backend/src/test/kotlin/com/chessprobe/integration/concurrency/EngineAnalysisPostgresConcurrencyTest.kt",
+        "symbol": "EngineAnalysisPostgresConcurrencyTest",
+        "note": "Races for a new position, a partial row, the same move and different moves"
+      }
+    ],
+    "abstraction": "Keeps the two-level insert race (row, then losses), the stored baseline and the difference between a lost race and a real failure. Transactions, JPA, mate scores, MultiPV and search depth are gone."
+  }
+}

@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "id": "messages-return-after-lease",
+  "title": "Messages Return After a Lease",
+  "difficulty": "easy",
+  "concepts": [
+    "visibility-timeout"
+  ],
+  "learning_objectives": [
+    "Model message visibility across repeated deliveries",
+    "Keep acknowledged messages out of future polls"
+  ],
+  "statement": "A worker takes a message from a queue, but may stop before acknowledging it. The queue hides a delivered message for a fixed visibility timeout; if no acknowledgement arrives, it becomes available again. Implement `LeaseQueue(timeout)` with `enqueue(message_id)` to append a message, `poll(now)` to return one available ID or `None`, and `ack(message_id)` to remove a message. A poll chooses the earliest enqueued eligible message, marks it delivered, and sets its next eligible time to `now + timeout`. A message is eligible when its deadline is less than or equal to `now`. Each successful poll counts as another delivery and moves the deadline forward. Acknowledging a known message returns `True` and removes it permanently; an unknown or removed ID returns `False`. IDs are unique strings, timeout is a nonnegative integer, and poll times never decrease.",
+  "constraints": [
+    "0 <= timeout <= 10^6",
+    "At most 1000 calls",
+    "Message IDs are unique strings"
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "LeaseQueue"
+  },
+  "starter_code": "class LeaseQueue:\n    def __init__(self, timeout: int):\n        \"\"\"Create a queue with the given visibility timeout.\"\"\"\n        ...\n\n    def enqueue(self, message_id: str) -> None:\n        \"\"\"Append a new message.\"\"\"\n        ...\n\n    def poll(self, now: int):\n        \"\"\"Return the next eligible message ID, or None.\"\"\"\n        ...\n\n    def ack(self, message_id: str) -> bool:\n        \"\"\"Remove a known message.\"\"\"\n        ...\n",
+  "hints": [
+    "What information must remain after a message is returned once?",
+    "How can you preserve enqueue order while allowing a skipped message to become eligible later?",
+    "On each poll, find the first eligible message, update its deadline, and leave every other message unchanged."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "a delivered message waits for its deadline",
+        "init": [
+          5
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              4
+            ],
+            "expect": null
+          },
+          {
+            "call": "poll",
+            "args": [
+              5
+            ],
+            "expect": "a"
+          }
+        ]
+      },
+      {
+        "name": "acknowledgement removes a message",
+        "init": [
+          3
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "ack",
+            "args": [
+              "a"
+            ],
+            "expect": true
+          },
+          {
+            "call": "poll",
+            "args": [
+              3
+            ],
+            "expect": null
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "polling refreshes the lease deadline",
+        "feedback": "The message became available before its latest delivery had timed out.",
+        "init": [
+          4
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              4
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              7
+            ],
+            "expect": null
+          },
+          {
+            "call": "poll",
+            "args": [
+              8
+            ],
+            "expect": "a"
+          }
+        ]
+      },
+      {
+        "name": "an unavailable first message does not block later work",
+        "feedback": "A later eligible message was skipped.",
+        "init": [
+          5
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "enqueue",
+            "args": [
+              "b"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              1
+            ],
+            "expect": "b"
+          }
+        ]
+      },
+      {
+        "name": "expired messages retain their original order",
+        "feedback": "Eligible messages were returned in the wrong order.",
+        "init": [
+          3
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "enqueue",
+            "args": [
+              "b"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "b"
+          },
+          {
+            "call": "poll",
+            "args": [
+              3
+            ],
+            "expect": "a"
+          }
+        ]
+      },
+      {
+        "name": "acknowledgement works before the lease expires",
+        "feedback": "An acknowledged message remained available.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "ack",
+            "args": [
+              "a"
+            ],
+            "expect": true
+          },
+          {
+            "call": "poll",
+            "args": [
+              1
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "zero timeout makes a message immediately eligible again",
+        "edge": true,
+        "feedback": "A zero-length lease did not end at the delivery instant.",
+        "init": [
+          0
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          }
+        ]
+      },
+      {
+        "name": "unknown acknowledgements leave queued messages untouched",
+        "edge": true,
+        "feedback": "An unsuccessful acknowledgement changed queue state.",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "ack",
+            "args": [
+              "missing"
+            ],
+            "expect": false
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = [0, None]\n        self.order.append(message_id)\n\n    def poll(self, now):\n        for message_id in self.order:\n            if message_id not in self.messages:\n                continue\n            deliveries, visible_at = self.messages[message_id]\n            if visible_at is None or visible_at <= now:\n                self.messages[message_id] = [deliveries + 1, now + self.timeout]\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n",
+  "explanation": "The order list preserves enqueue order, while each live message stores its next eligible time. Polling scans in that order, skips messages whose lease has not ended, and moves only the chosen message's deadline. Acknowledgement removes the message, so later scans cannot return it. In the repository, `findLockAndUpdateMessageAtomic` updates `delivery_count` and `visible_at` together while selecting the oldest eligible row; the exercise leaves out SQL locking, delivery limits, and dead-letter routing.",
+  "wrong_solutions": [
+    {
+      "why": "Stops considering a message after its first delivery, so unacknowledged work is lost.",
+      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = [False, 0]\n        self.order.append(message_id)\n\n    def poll(self, now):\n        for message_id in self.order:\n            if message_id in self.messages and not self.messages[message_id][0]:\n                self.messages[message_id] = [True, now + self.timeout]\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n"
+    },
+    {
+      "why": "Skips an unavailable earlier message permanently, losing its original place in the queue.",
+      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = 0\n        self.order.append(message_id)\n\n    def poll(self, now):\n        while self.order:\n            message_id = self.order.pop(0)\n            if message_id not in self.messages:\n                continue\n            if self.messages[message_id] <= now:\n                self.messages[message_id] = now + self.timeout\n                self.order.append(message_id)\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n"
+    }
+  ],
+  "generated_by": "Codex",
+  "provenance": {
+    "repo": "simple-mq",
+    "commit": "d10a2c243ec218b15349e6813bccee5367b0dd1c",
+    "sources": [
+      {
+        "file": "src/main/kotlin/com/simplemq/simplemq/repository/MessageRepository.kt",
+        "symbol": "findLockAndUpdateMessageAtomic",
+        "note": "Selects oldest eligible message and atomically increments delivery_count and sets visible_at."
+      }
+    ],
+    "abstraction": "Keeps the queue's visibility deadline, redelivery and acknowledgement lifecycle. Simplifies away database row locking, queue configuration, delivery caps and dead-letter routing."
+  }
+}

@@ -1,0 +1,552 @@
+{
+  "schema_version": 1,
+  "id": "replay-batch-polls",
+  "title": "Who Gets Which Message?",
+  "difficulty": "easy",
+  "variant_of": "messages-return-after-lease",
+  "concepts": [
+    "visibility-timeout"
+  ],
+  "learning_objectives": [
+    "Separate whether a message may be delivered from its position in the queue",
+    "Track how each delivery changes what later polls can see"
+  ],
+  "statement": "Workers poll a queue for messages. A message that has been delivered is not removed: it is hidden for a while, so that another worker can get it if the first one dies. You have a snapshot of a queue and a log of polls, and want to know which messages each poll received.\n\nImplement `replay_polls(messages, timeout, polls)`:\n\n- `messages` is a list of `[message_id, visible_at]` pairs in the order in which they were enqueued. Some may already be hidden when the log starts.\n- `polls` is a list of `[now, count]` pairs, to be processed in the given order.\n- A message is **available** to a poll if its `visible_at` is less than or equal to `now`.\n- A poll receives up to `count` different messages. If more are available, it receives those that were enqueued earliest. If fewer are available, it receives all of them.\n- Each message that a poll receives gets a new `visible_at` of `now + timeout`. All other messages stay as they are.\n- Being delivered, or being hidden, never changes when a message was enqueued.\n\nReturn a list with one entry per poll: the list of received message IDs, in enqueue order. A poll that receives nothing contributes an empty list.\n\nFor example, with `messages = [[\"a\", 0]]` and `timeout = 5`, the polls `[[0, 1], [4, 1], [5, 1]]` give `[[\"a\"], [], [\"a\"]]`.",
+  "constraints": [
+    "0 <= len(messages), len(polls) <= 200",
+    "Message IDs are unique strings",
+    "0 <= visible_at, now, timeout <= 10^6, all integers",
+    "1 <= count <= 200",
+    "`now` never decreases from one poll to the next; two polls may have the same `now`"
+  ],
+  "entry": {
+    "kind": "function",
+    "name": "replay_polls"
+  },
+  "starter_code": "def replay_polls(messages: list, timeout: int, polls: list) -> list:\n    \"\"\"Return, for each poll, the list of message IDs it receives.\"\"\"\n    ...\n",
+  "hints": [
+    "Write down the state of a three-message queue after each of three polls. Which facts about a message change, and which never do?",
+    "Two separate questions decide a poll: which messages may be received, and which of those come first. Which fact about a message answers each question?",
+    "For one poll, consider every message once, from the earliest enqueued to the latest. What do you do with one that is not available, and when may you stop early?"
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "a poll receives at most the requested count",
+        "args": [
+          [
+            [
+              "a",
+              0
+            ],
+            [
+              "b",
+              0
+            ],
+            [
+              "c",
+              0
+            ]
+          ],
+          10,
+          [
+            [
+              2,
+              2
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a",
+            "b"
+          ]
+        ]
+      },
+      {
+        "name": "a received message is hidden, then comes back",
+        "args": [
+          [
+            [
+              "a",
+              0
+            ]
+          ],
+          5,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              5,
+              1
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a"
+          ],
+          [],
+          [
+            "a"
+          ]
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "messages behind a hidden one can be received",
+        "feedback": "A poll received fewer messages than were available to it.",
+        "args": [
+          [
+            [
+              "a",
+              9
+            ],
+            [
+              "b",
+              0
+            ],
+            [
+              "c",
+              9
+            ],
+            [
+              "d",
+              0
+            ]
+          ],
+          10,
+          [
+            [
+              1,
+              2
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "b",
+            "d"
+          ]
+        ]
+      },
+      {
+        "name": "consecutive polls work through the queue",
+        "feedback": "A poll came back with the wrong message, or empty-handed, while earlier deliveries were still hidden.",
+        "args": [
+          [
+            [
+              "a",
+              0
+            ],
+            [
+              "b",
+              0
+            ],
+            [
+              "c",
+              0
+            ]
+          ],
+          10,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              3,
+              1
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a"
+          ],
+          [
+            "b"
+          ],
+          [
+            "c"
+          ],
+          []
+        ]
+      },
+      {
+        "name": "a message that comes back keeps its place",
+        "feedback": "After its timeout, a message was no longer where it had been in the queue.",
+        "args": [
+          [
+            [
+              "a",
+              0
+            ],
+            [
+              "b",
+              0
+            ],
+            [
+              "c",
+              0
+            ]
+          ],
+          3,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              3,
+              2
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a"
+          ],
+          [
+            "a",
+            "b"
+          ]
+        ]
+      },
+      {
+        "name": "the time at which messages became available does not affect their order",
+        "feedback": "The poll did not receive the messages that were enqueued earliest.",
+        "args": [
+          [
+            [
+              "a",
+              5
+            ],
+            [
+              "b",
+              3
+            ],
+            [
+              "c",
+              4
+            ]
+          ],
+          10,
+          [
+            [
+              6,
+              2
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a",
+            "b"
+          ]
+        ]
+      },
+      {
+        "name": "the exact instant a message becomes available",
+        "edge": true,
+        "feedback": "A message became available too early or too late.",
+        "args": [
+          [
+            [
+              "a",
+              5
+            ]
+          ],
+          4,
+          [
+            [
+              4,
+              1
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              8,
+              1
+            ],
+            [
+              9,
+              1
+            ]
+          ]
+        ],
+        "expect": [
+          [],
+          [
+            "a"
+          ],
+          [],
+          [
+            "a"
+          ]
+        ]
+      },
+      {
+        "name": "a timeout of zero",
+        "edge": true,
+        "feedback": "With no hiding time, a poll received the wrong messages.",
+        "args": [
+          [
+            [
+              "a",
+              0
+            ],
+            [
+              "b",
+              0
+            ]
+          ],
+          0,
+          [
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              1
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a",
+            "b"
+          ],
+          [
+            "a"
+          ]
+        ]
+      },
+      {
+        "name": "the timeout runs from the poll that received the message",
+        "feedback": "A message that had been waiting for a while was hidden for the wrong length of time.",
+        "args": [
+          [
+            [
+              "a",
+              0
+            ]
+          ],
+          5,
+          [
+            [
+              7,
+              1
+            ],
+            [
+              9,
+              1
+            ],
+            [
+              11,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a"
+          ],
+          [],
+          [],
+          [
+            "a"
+          ]
+        ]
+      },
+      {
+        "name": "messages that were not received stay available",
+        "feedback": "A poll changed messages that it did not receive.",
+        "args": [
+          [
+            [
+              "a",
+              0
+            ],
+            [
+              "b",
+              0
+            ]
+          ],
+          10,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              1
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a"
+          ],
+          [
+            "b"
+          ]
+        ]
+      },
+      {
+        "name": "an empty queue still answers every poll",
+        "edge": true,
+        "feedback": "The result does not have one entry per poll.",
+        "args": [
+          [],
+          5,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ]
+        ],
+        "expect": [
+          [],
+          []
+        ]
+      },
+      {
+        "name": "a longer log with hidden, returning and new messages",
+        "feedback": "The state of the queue drifted from the rules over several polls.",
+        "args": [
+          [
+            [
+              "a",
+              0
+            ],
+            [
+              "b",
+              6
+            ],
+            [
+              "c",
+              0
+            ],
+            [
+              "d",
+              2
+            ]
+          ],
+          4,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              4,
+              2
+            ],
+            [
+              6,
+              3
+            ],
+            [
+              8,
+              4
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "a"
+          ],
+          [
+            "c"
+          ],
+          [
+            "a",
+            "d"
+          ],
+          [
+            "b",
+            "c"
+          ],
+          [
+            "a",
+            "d"
+          ]
+        ]
+      }
+    ]
+  },
+  "reference_solution": "def replay_polls(messages, timeout, polls):\n    queue = [list(message) for message in messages]\n    received = []\n    for now, count in polls:\n        batch = []\n        for message in queue:\n            if len(batch) == count:\n                break\n            if message[1] <= now:\n                message[1] = now + timeout\n                batch.append(message[0])\n        received.append(batch)\n    return received\n",
+  "explanation": "Two facts about a message do two different jobs. `visible_at` only decides **whether** a message may be received; the enqueue position only decides **which comes first**. So the list is never reordered: each poll walks it from the front, passes over hidden messages without stopping, and updates the deadline of exactly those it takes. Walking once also means that no message can be received twice by one poll, even with a timeout of zero.\n\nIn the repository, `findLockAndUpdateMessageAtomic` in `MessageRepository.kt` makes the same separation in SQL: `WHERE visible_at <= :now` filters, `ORDER BY created_at ASC` orders, and the `UPDATE` sets only `visible_at` and `delivery_count`, never `created_at`. It takes one message per call (`LIMIT 1`), not a batch. It also handles what this exercise leaves out: `FOR UPDATE SKIP LOCKED` keeps two concurrent consumers off the same row, and messages that reach `max_deliveries` are no longer delivered.",
+  "wrong_solutions": [
+    {
+      "why": "Stops at the first hidden message, so it blocks everything behind it",
+      "code": "def replay_polls(messages, timeout, polls):\n    queue = [list(m) for m in messages]\n    received = []\n    for now, count in polls:\n        batch = []\n        for m in queue:\n            if len(batch) == count or m[1] > now:\n                break\n            m[1] = now + timeout\n            batch.append(m[0])\n        received.append(batch)\n    return received\n"
+    },
+    {
+      "why": "Moves delivered messages to the back of the queue, so they lose their place",
+      "code": "def replay_polls(messages, timeout, polls):\n    queue = [list(m) for m in messages]\n    received = []\n    for now, count in polls:\n        taken = [m for m in queue if m[1] <= now][:count]\n        queue = [m for m in queue if m not in taken]\n        for m in taken:\n            m[1] = now + timeout\n            queue.append(m)\n        received.append([m[0] for m in taken])\n    return received\n"
+    },
+    {
+      "why": "Uses a priority queue on visible_at, so the longest available message wins instead of the earliest enqueued",
+      "code": "import heapq\n\n\ndef replay_polls(messages, timeout, polls):\n    heap = [(visible_at, i, mid) for i, (mid, visible_at) in enumerate(messages)]\n    heapq.heapify(heap)\n    received = []\n    for now, count in polls:\n        taken = []\n        while heap and heap[0][0] <= now and len(taken) < count:\n            taken.append(heapq.heappop(heap))\n        taken.sort(key=lambda t: t[1])\n        for _, i, mid in taken:\n            heapq.heappush(heap, (now + timeout, i, mid))\n        received.append([t[2] for t in taken])\n    return received\n"
+    },
+    {
+      "why": "Restarts the search for each message of a batch, so a zero timeout delivers the same message repeatedly",
+      "code": "def replay_polls(messages, timeout, polls):\n    queue = [list(m) for m in messages]\n    received = []\n    for now, count in polls:\n        batch = []\n        for _ in range(count):\n            m = next((m for m in queue if m[1] <= now), None)\n            if m is None:\n                break\n            m[1] = now + timeout\n            batch.append(m[0])\n        received.append(batch)\n    return received\n"
+    },
+    {
+      "why": "Extends the old deadline instead of counting from the poll",
+      "code": "def replay_polls(messages, timeout, polls):\n    queue = [list(m) for m in messages]\n    received = []\n    for now, count in polls:\n        taken = [m for m in queue if m[1] <= now][:count]\n        for m in taken:\n            m[1] += timeout\n        received.append([m[0] for m in taken])\n    return received\n"
+    },
+    {
+      "why": "Keeps a message hidden at the exact instant it should become available",
+      "code": "def replay_polls(messages, timeout, polls):\n    queue = [list(m) for m in messages]\n    received = []\n    for now, count in polls:\n        taken = [m for m in queue if m[1] < now][:count]\n        for m in taken:\n            m[1] = now + timeout\n        received.append([m[0] for m in taken])\n    return received\n"
+    }
+  ],
+  "generated_by": "Claude Code (claude-opus-5-5)",
+  "provenance": {
+    "repo": "simple-mq",
+    "commit": "d10a2c243ec218b15349e6813bccee5367b0dd1c",
+    "sources": [
+      {
+        "file": "src/main/kotlin/com/simplemq/simplemq/repository/MessageRepository.kt",
+        "symbol": "findLockAndUpdateMessageAtomic",
+        "note": "Filters on visible_at, orders by created_at, and updates only the delivered row's visible_at and delivery_count"
+      }
+    ],
+    "abstraction": "Keeps the rule that visibility decides eligibility while enqueue time decides order. Polls take several messages instead of one; row locking, delivery limits, acknowledgement and dead-lettering are gone."
+  }
+}
