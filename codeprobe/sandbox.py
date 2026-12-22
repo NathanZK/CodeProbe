@@ -235,6 +235,8 @@ def run_schedule(box, exercise, case, choose):
                 row["got"] = reply["value"] if "value" in reply else {"raises": reply["raised"]["types"][0]}
                 crashed = reply.get("raised")
                 row["ok"] = any(outcome_matches(w, reply) for w in acceptable(step)) if checked(step) else not crashed
+            if case.get("record"):  # the reference solution is asked what it does, not judged
+                row["ok"] = True
             if not row["ok"]:
                 return ("error" if crashed else "wrong_answer"), rows, trace, crashed
     except Failed as f:
@@ -287,8 +289,10 @@ def run_case(exercise, code, case):
     finally:
         box.close()
     status, rows, trace, error = result
-    out = {"name": case["name"], "status": status, "rows": rows, "stdout": box.stdout[:10_000],
+    out = {"name": case["name"], "status": status, "rows": rows, "init": case.get("init", []), "stdout": box.stdout[:10_000],
            "ms": round((time.monotonic() - started) * 1000)}
+    if not rows:  # it failed before the first step, so there is nothing else to show
+        out["steps"] = steps_of(exercise, case)
     if error:
         out["error"] = error
     if case.get("feedback") and status != "pass":
@@ -310,20 +314,87 @@ def redact(result, code):
     return {**shown, "hidden": True}
 
 
-def grade(exercise, code, hidden):
-    """Run public cases, plus hidden ones for a submission. Returns the result that is stored and shown."""
-    public = exercise["tests"]["public"]
+def created(value, found=None):
+    """{variable name: support class} for every object the arguments create."""
+    found = {} if found is None else found
+    if isinstance(value, dict) and "$new" in value and "$as" in value:
+        found[value["$as"]] = value["$new"]
+    for v in value.values() if isinstance(value, dict) else value if isinstance(value, list) else []:
+        created(v, found)
+    return found
+
+
+def custom_case(exercise, code, case):
+    """Run a case the user typed: ask the reference solution what should happen, then judge the submission by that.
+
+    Only the reference's return values and exception classes leave this function."""
+    reference = run_case(exercise, exercise["reference_solution"], {**case, "record": True})
+    every = exercise["tests"]["public"] + exercise["tests"]["hidden"]
+    raised = {s["raises"] for c in every for s in steps_of(exercise, c) if "raises" in s}
+    got = [r.get("got") for r in reference["rows"]]
+    if reference["status"] != "pass" or any(isinstance(g, dict) and set(g) == {"raises"} and g["raises"] not in raised for g in got):
+        return {"name": case["name"], "status": "invalid_case", "custom": True, "rows": [], "init": case.get("init", []), "ms": reference["ms"]}
+    # A call is judged only where the exercise's own cases check it for one exact answer. Support objects are
+    # known by their class, so the variable names the user picks do not matter.
+    exact, loose = set(), set()
+    for c in every:
+        classes = created(c.get("init", []) + [s.get("args", []) for s in steps_of(exercise, c)])
+        for s in steps_of(exercise, c):
+            if "call" in s and checked(s):
+                (loose if "expect_any" in s else exact).add((classes.get(s.get("on")), s["call"]))
+    judged, classes = exact - loose, created(case.get("init", []) + [s.get("args", []) for s in case["steps"]])
+    steps, unjudged = [], {}
+    for index, (step, value) in enumerate(zip(case["steps"], got)):
+        if "advance" not in step:
+            if isinstance(value, dict) and set(value) == {"raises"}:
+                step = {**step, "raises": value["raises"]}
+            elif (classes.get(step.get("on")), step["call"]) in judged:
+                step = {**step, "expect": value}
+            else:
+                unjudged[index] = value
+        steps.append(step)
+    result = run_case(exercise, code, {**case, "steps": steps})
+    for index, value in unjudged.items():
+        if index < len(result["rows"]):
+            result["rows"][index]["reference"] = value
+    return {**result, "custom": True}
+
+
+def visible(result):
+    """What the browser gets: public and custom cases, and hidden ones up to the first failure."""
+    if not result or not result.get("cases"):
+        return result
+    first = next((i for i, c in enumerate(result["cases"]) if c["status"] != "pass"), None)
+    if first is None:
+        return result
+    cases = [c for i, c in enumerate(result["cases"]) if i <= first or not c.get("hidden")]
+    return {**result, "cases": cases, "first_failed": first + 1}
+
+
+def grade(exercise, code, hidden, picked=None):
+    """Run the public cases, or the ones picked for a run, plus hidden ones for a submission. Returns the result that is stored and shown."""
+    public = picked or exercise["tests"]["public"]
     cases = public + (exercise["tests"]["hidden"] if hidden else [])
+
+    def one(case):
+        return (custom_case if case.get("typed") else run_case)(exercise, code, case)
+
     with _grading:
-        first = run_case(exercise, code, cases[0])
+        first = one(cases[0])
         if first["status"] == "load_error":
             return {"status": "load_error", "passed": 0, "total": len(cases), "cases": [first]}
         with ThreadPoolExecutor(4) as pool:
-            results = [first, *pool.map(lambda c: run_case(exercise, code, c), cases[1:])]
+            results = [first, *pool.map(one, cases[1:])]
+        # A typed case the reference cannot run never loads the submission, so look past the first.
+        broken = next((r for r in results if r["status"] == "load_error"), None)
+        if broken:
+            return {"status": "load_error", "passed": 0, "total": len(cases), "cases": [broken]}
     failing = next((r for r in results if r["status"] != "pass"), None)
     return {
         "status": failing["status"] if failing else "accepted",
         "passed": sum(r["status"] == "pass" for r in results),
         "total": len(results),
-        "cases": [r if i < len(public) else redact(r, code) for i, r in enumerate(results)],
+        # Hidden cases are stored and shown in full only up to the first failure; later ones keep just their outcome.
+        "cases": [r if not hidden or i < len(public) else {**r, "hidden": True} if failing is None or i <= results.index(failing) else redact(r, code)
+                  for i, r in enumerate(results)],
     }

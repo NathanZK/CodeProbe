@@ -90,7 +90,7 @@ Cases are JSON, not Python. The host compares results; expected values never rea
 - If several answers are right, define one order in the statement, or list the alternatives: `"expect_any": [[1, 2], [2, 1]]`.
 - `raises` matches the class name of the exception or of any base class.
 - A call step without an expectation only has to not raise.
-- `name` is shown to the user even for hidden cases. Say what behaviour is checked, without inputs. `feedback` is shown when the
+- `name` and the steps of a hidden case are shown once a submission reaches it. Say what behaviour is checked. `feedback` is shown when the
   case fails: describe the symptom, not the fix.
 - Mark edge cases with `"edge": true`; at least one hidden case needs it.
 

@@ -1,4 +1,5 @@
 """Local web app: static files plus a small JSON API. Binds to loopback only."""
+import ast
 import json
 import mimetypes
 import re
@@ -8,7 +9,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import agent, exercises, learning, sandbox, store
+from . import agent, exercises, learning, sandbox, store, testcases
 
 ROOT = Path(__file__).resolve().parent
 NODE = ROOT.parent / "node_modules"
@@ -32,7 +33,10 @@ def public_exercise(ex):
     subs = [s for s in learning.submissions() if s["exercise_id"] == ex["id"]]
     # The author's notes explain the mechanism, so they open with the solution.
     origin = {**ex["provenance"], "abstraction": None, "sources": [{"file": s["file"], "symbol": s["symbol"]} for s in ex["provenance"]["sources"]]}
-    return {**{k: ex[k] for k in keep if k in ex}, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
+    # Names for the input fields of a function exercise, taken from the signature the user already sees.
+    params = next(([a.arg for a in n.args.args] for n in ast.parse(ex["starter_code"]).body
+                   if ex["entry"]["kind"] == "function" and getattr(n, "name", None) == ex["entry"]["name"]), [])
+    return {**{k: ex[k] for k in keep if k in ex}, "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
             "examples": ex["tests"]["public"], "hidden_count": len(ex["tests"]["hidden"]),
             "hints": ex["hints"][:shown], "hint_count": len(ex["hints"]), "status": learning.exercise_status(subs),
             "solution_open": any(h["kind"] == "solution" for h in used) or any(s["accepted"] for s in subs)}
@@ -70,14 +74,17 @@ def attempt(exercise_id, body, kind):
         raise store.UserError("code must be a string of at most 200,000 characters")
     if isinstance(elapsed, bool) or not isinstance(elapsed, int) or not 0 <= elapsed < 10**7:
         raise store.UserError("elapsed_s must be a whole number of seconds")
+    if kind == "run":  # practice only: nothing is recorded
+        picked = testcases.parse_all(ex, body["cases"], revealed(exercise_id)) if "cases" in body else None
+        return sandbox.grade(ex, code, hidden=False, picked=picked)
     attempt_id = store.start_attempt(exercise_id, kind, code, elapsed)
     try:
-        result = sandbox.grade(ex, code, hidden=kind == "submit")
+        result = sandbox.grade(ex, code, hidden=True)
     except BaseException:
         store.finish_attempt(attempt_id, {"status": "interrupted", "cases": []})
         raise
     store.finish_attempt(attempt_id, result)
-    return {"attempt": attempt_id, **result}
+    return {"attempt": attempt_id, **with_case(ex, sandbox.visible(result))}
 
 
 def hint(exercise_id, body):
@@ -95,8 +102,44 @@ def solution(exercise_id, body):
     return {"code": ex["reference_solution"], "explanation": ex["explanation"], "provenance": ex["provenance"]}
 
 
+def with_case(ex, result):
+    """Give each shown, failing hidden case its whole input. Rows stop at the first wrong step, and older submissions stored none."""
+    hidden = {c["name"]: c for c in ex["tests"]["hidden"]}
+    for c in (result or {}).get("cases", []):
+        if c["status"] != "pass" and c.get("hidden") and c["name"] in hidden:
+            case = hidden[c["name"]]
+            c.update(rows=c.get("rows", []), init=case.get("init", []), steps=sandbox.steps_of(ex, case))
+    return result
+
+
+def submissions_of(exercise_id, limit=50):
+    """Stored submissions as the browser may see them."""
+    found = store.attempts(exercise_id, kind="submit", limit=limit)
+    for a in found:
+        a["result"] = sandbox.visible(a["result"])
+    return found
+
+
+def revealed(exercise_id):
+    """Names of the hidden cases a submission has already shown."""
+    return {c["name"] for a in submissions_of(exercise_id, limit=-1) for c in (a["result"] or {}).get("cases", []) if c.get("hidden")}
+
+
 def past_attempts(exercise_id, body):
-    return [{k: a[k] for k in ("id", "kind", "status", "code", "elapsed_s", "created", "result")} for a in store.attempts(exercise_id, limit=50)]
+    ex, found = store.exercise(exercise_id), submissions_of(exercise_id)
+    for a in found:
+        with_case(ex, a["result"])
+    return [{k: a[k] for k in ("id", "status", "code", "elapsed_s", "created", "result")} for a in found]
+
+
+def progress(body):
+    """Failed case names would reveal hidden cases the user has not reached; agents get them through the brief."""
+    concepts, history = learning.recommend(learning.evidence()), learning.history()
+    for c in concepts:
+        del c["facts"]["cases_failed_repeatedly"]
+    for a in history:
+        del a["failed_cases"]
+    return {"concepts": concepts, "history": history}
 
 
 ID = r"/api/exercises/([a-z0-9-]+)"
@@ -108,11 +151,12 @@ ROUTES = [
     ("POST", ID + "/submit", lambda i, b: attempt(i, b, "submit")),
     ("POST", ID + "/hint", hint),
     ("POST", ID + "/solution", solution),
-    ("GET", r"/api/progress", lambda b: {"concepts": learning.recommend(learning.evidence()), "history": learning.history()}),
+    ("GET", r"/api/progress", progress),
     ("GET", r"/api/session", lambda b: session_view()),
     ("POST", r"/api/session", new_session),
     ("POST", r"/api/session/cancel", cancel_session),
-    ("POST", r"/api/inbox", lambda b: exercises.import_inbox()),
+    # The full report names hidden cases and quotes the reference, so the browser gets only the outcome.
+    ("POST", r"/api/inbox", lambda b: [{k: r[k] for k in ("file", "published", "errors") if k in r} for r in exercises.import_inbox()]),
     ("GET", r"/api/repos", lambda b: [{k: r.get(k) for k in ("name", "path", "head", "problem", "commits_since_analysis")}
                                       | {"concepts": len((r["concept_map"] or {}).get("concepts", []))} for r in store.repos()]),
     ("POST", r"/api/repos", lambda b: {"connected": store.add_repo(str(b.get("path", "")))}),

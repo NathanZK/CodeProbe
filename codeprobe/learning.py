@@ -141,7 +141,7 @@ def history(exercise_id=None, limit=50):
         "id": a["id"], "exercise": a["exercise_id"], "kind": a["kind"], "status": a["status"], "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(a["created"])),
         "minutes": round((a["elapsed_s"] or 0) / 60, 1), "passed": (a["result"] or {}).get("passed"), "total": (a["result"] or {}).get("total"),
         "failed_cases": failed_cases(a["result"]),
-    } for a in store.attempts(exercise_id, limit=limit)]
+    } for a in store.attempts(exercise_id, kind="submit", limit=limit)]
 
 
 def brief():

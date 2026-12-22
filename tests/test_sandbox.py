@@ -132,7 +132,9 @@ def test_hidden_results_reveal_no_inputs():
     tries = ["def f(x):\n    print('LEAK', x)\n    return x", "def f(x): raise ValueError(f'LEAK {x}')", "def f(x): raise type(f'LEAK{x}', (Exception,), {})()",
              "def f(x):\n    e = SyntaxError()\n    e.lineno = 424242\n    raise e"]
     for code in tries:
-        hidden = sandbox.grade(exercise(), code, hidden=True)["cases"][-1]
+        two = exercise()
+        two["tests"]["hidden"] += [{"name": "later", "args": [3], "expect": 424242}]
+        hidden = sandbox.grade(two, code, hidden=True)["cases"][-1]
         assert hidden["hidden"] and "LEAK" not in json.dumps(hidden) and "424242" not in json.dumps(hidden)
         assert not {"rows", "stdout", "trace"} & set(hidden)
 

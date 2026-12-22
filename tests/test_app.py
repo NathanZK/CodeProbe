@@ -11,7 +11,7 @@ import urllib.request
 
 import pytest
 
-from codeprobe import exercises, store
+from codeprobe import exercises, sandbox, store
 
 RIGHT = "def is_free(u, now):\n    return u is None or u <= now\n"
 WRONG = "def is_free(u, now):\n    return u is None or u < now\n"
@@ -71,7 +71,8 @@ def test_solve_and_survive_a_restart(app):
     app.stop()
     app.start()
     assert app.call("/api/progress")[1] == before
-    assert [a["status"] for a in app.call(path + "/attempts")[1]] == ["accepted", "wrong_answer", "accepted"]
+    assert [a["status"] for a in app.call(path + "/attempts")[1]] == ["accepted", "wrong_answer"], "runs are not attempts"
+    assert [h["kind"] for h in before["history"]] == ["submit", "submit"]
     assert app.call(path)[1]["status"] == "solved"
 
 
@@ -146,6 +147,79 @@ def test_bad_requests(app):
         assert app.call(bad)[0] == 404
     assert app.call("/api/repos", {"path": "/tmp"})[0] == 400
     assert app.call("/api/exercises")[0] == 200, "still alive"
+
+
+def test_first_failing_case_is_shown_and_later_hidden_ones_are_not(app, lease):
+    path = "/api/exercises/lease-is-free"
+    one_late = "def is_free(u, now):\n    return u is None or u <= now - (1 if u == 10 and now == 99 else 0) if now != 99 else False\n"
+    result = app.call(path + "/submit", {"code": one_late})[1]
+    assert [c["name"] for c in result["cases"]] == ["no lease", "active lease", "the exact expiry instant", "long expired"]
+    passed, failed = result["cases"][2], result["cases"][3]
+    assert passed["rows"][0]["step"]["args"] == [10, 10] and passed["rows"][0]["got"] is True
+    assert failed["rows"][0]["step"] == {"call": "is_free", "args": [10, 99], "expect": True} and failed["rows"][0]["got"] is False
+    assert (result["passed"], result["total"], result["first_failed"]) == (6, 7, 4)
+    past = app.call(path + "/attempts")[1][0]["result"]
+    assert past["cases"] == result["cases"], "passed hidden cases stay visible in the attempt"
+    seen = json.dumps([result, past, app.call("/api/progress")[1]])
+    for later in lease["tests"]["hidden"][2:]:
+        assert later["name"] not in seen
+
+
+def test_custom_cases_run_against_the_reference(app, lease):
+    path = "/api/exercises/lease-is-free"
+    status, result = app.call(path + "/run", {"code": WRONG, "cases": ["is_free(7, 7)", "is_free(None, 3)"]})
+    assert status == 200 and result["status"] == "wrong_answer"
+    mine = result["cases"]
+    assert [c["custom"] for c in mine] == [True, True] and [c["status"] for c in mine] == ["wrong_answer", "pass"]
+    assert mine[0]["rows"][0]["step"]["expect"] is True and mine[0]["rows"][0]["got"] is False
+    assert lease["reference_solution"] not in json.dumps(result)
+    assert app.call(path + "/attempts")[1] == []
+    for bad in ("is_free(__import__('os'), 1)", "other(1, 2)", "is_free(1e999, 1)", "is_free(u, now=1)", "is_free(" * 500):
+        status, error = app.call(path + "/run", {"code": RIGHT, "cases": [bad]})
+        assert status == 400 and "case 1" in error["error"].lower(), bad
+    assert app.call(path + "/run", {"code": RIGHT, "cases": "is_free(1, 1)"})[0] == 400
+
+
+def test_run_runs_exactly_the_cases_in_the_panel(app, lease):
+    path = "/api/exercises/lease-is-free"
+    result = app.call(path + "/run", {"code": WRONG, "cases": [{"example": 1}, "is_free(7, 7)", {"example": 1}]})[1]
+    assert [(c["name"], c["status"]) for c in result["cases"]] == [("Case 1", "pass"), ("Case 2", "wrong_answer"), ("Case 3", "pass")]
+    assert (result["passed"], result["total"]) == (2, 3)
+    assert result["cases"][0]["rows"][0]["step"]["args"] == [10, 5]
+    assert app.call(path + "/run", {"code": RIGHT})[1]["total"] == 2, "no list means the examples"
+    for bad in ([], [""], [{"example": 2}], [{"example": -1}], [{"example": True}], [{"hidden": 0}], [5]):
+        assert app.call(path + "/run", {"code": RIGHT, "cases": bad})[0] == 400, bad
+
+
+def test_a_failed_case_can_be_read_back_and_run_again(app, lease):
+    path, name = "/api/exercises/lease-is-free", "the exact expiry instant"
+    assert app.call(path + "/run", {"code": RIGHT, "cases": [{"revealed": name}]})[0] == 400, "not reached yet"
+    app.call(path + "/submit", {"code": WRONG})
+    # A submission stored by an earlier version kept only the outcome of a hidden case.
+    old = store.attempts()[0]["result"]
+    old["cases"][2] = sandbox.redact(old["cases"][2], WRONG)
+    store.finish_attempt(store.attempts()[0]["id"], old)
+    failed = app.call(path + "/attempts")[1][0]["result"]["cases"][2]
+    assert failed["name"] == name and failed["steps"] == [{"call": "is_free", "args": [10, 10], "expect": True}]
+    again = app.call(path + "/run", {"code": WRONG, "cases": [{"revealed": name}]})[1]
+    assert [(c["name"], c["status"]) for c in again["cases"]] == [("Case 1", "wrong_answer")]
+    assert app.call(path + "/run", {"code": RIGHT, "cases": [{"revealed": "long expired"}]})[0] == 400
+
+
+def test_a_failed_hidden_case_comes_back_whole(app, lease, home):
+    """Rows stop at the first wrong step; the case to add to the panel must not."""
+    app.stop()
+    lease |= {"id": "two-steps"}
+    lease["tests"]["hidden"][0] = {"name": "asked twice", "edge": True, "steps": [{"call": "is_free", "args": [10, 10], "expect": True}, {"call": "is_free", "args": [10, 9], "expect": False}]}
+    exercises.publish(lease)
+    app.start()
+    path, whole = "/api/exercises/two-steps", lease["tests"]["hidden"][0]["steps"]
+    sent = app.call(path + "/submit", {"code": WRONG})[1]["cases"][2]
+    assert len(sent["rows"]) == 1 and sent["steps"] == whole and sent["init"] == []
+    assert app.call(path + "/attempts")[1][0]["result"]["cases"][2]["steps"] == whole
+    for _ in range(60):  # later submissions that never reach the case do not hide it again
+        store.finish_attempt(store.start_attempt("two-steps", "submit", "x", 0), {"status": "load_error", "cases": []})
+    assert app.call(path + "/run", {"code": RIGHT, "cases": [{"revealed": "asked twice"}]})[0] == 200
 
 
 # --- agents -------------------------------------------------------------------------------------

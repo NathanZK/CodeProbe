@@ -65,9 +65,18 @@ The contract for agents is [codeprobe/guide.md](codeprobe/guide.md), also printe
 Everything is in `~/.codeprobe` (or `$CODEPROBE_HOME`): `exercises/*.json` and `history.db`. Back up that folder to keep your history.
 To drop an exercise you dislike, delete its file; its attempts then no longer count as evidence.
 
+## Running and submitting
+
+**Run** checks the cases in the Testcase tab, showing your output next to the expected one. They start as the examples (`Case 1`, `Case 2`, ...);
+edit them, add a copy with `+`, delete one with the `×` on its tab, or reset. A case has one field per parameter, or, for a class, a list of
+operations and a list of their arguments, as on LeetCode; the reference solution supplies the expected values.
+Calls that overlap cannot be edited. A failed case, in the result or in Attempts, has **Add to test cases**. Nothing is recorded.
+
+**Submit** also checks the hidden cases. You see them up to and including the first one that fails; later ones stay hidden.
+
 ## How evidence works
 
-Only graded submissions count. Code that does not load does not. A solve within 24 hours of a hint or the solution counts as *assisted*.
+Only submissions count. Code that does not load does not. A solve within 24 hours of a hint or the solution counts as *assisted*.
 Unaided solves come back for review after 3, 6, 12, up to 60 days. There are no skill scores: the Progress page shows the facts and the rule
 that ranks each concept. Passing hidden cases is evidence of practice, not proof of production correctness.
 
