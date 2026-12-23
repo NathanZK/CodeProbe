@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "messages-return-after-lease",
   "title": "Messages Return After a Lease",
   "difficulty": "easy",
@@ -10,11 +10,30 @@
     "Model message visibility across repeated deliveries",
     "Keep acknowledged messages out of future polls"
   ],
-  "statement": "A worker takes a message from a queue, but may stop before acknowledging it. The queue hides a delivered message for a fixed visibility timeout; if no acknowledgement arrives, it becomes available again. Implement `LeaseQueue(timeout)` with `enqueue(message_id)` to append a message, `poll(now)` to return one available ID or `None`, and `ack(message_id)` to remove a message. A poll chooses the earliest enqueued eligible message, marks it delivered, and sets its next eligible time to `now + timeout`. A message is eligible when its deadline is less than or equal to `now`. Each successful poll counts as another delivery and moves the deadline forward. Acknowledging a known message returns `True` and removes it permanently; an unknown or removed ID returns `False`. IDs are unique strings, timeout is a nonnegative integer, and poll times never decrease.",
+  "statement": "A worker takes a message from a queue and may crash before it is done. So the queue does not remove a message when it hands it out. It **hides** the message for a while. If the worker does not confirm the message in time, it can be handed out again.\n\nImplement `LeaseQueue(timeout)`:\n\n- `enqueue(message_id)` adds a message at the end of the queue. It can be handed out at once.\n- `poll(now)` hands out one message and returns its id, or `None` if none is available. If several are available, it takes the one that was added first. The message is then hidden until `now + timeout`; at exactly that moment it is available again.\n- `ack(message_id)` confirms a message and removes it for good. It returns `True`, or `False` if the message is not in the queue (any more).\n\nA message keeps its place in the queue, however often it is handed out. `ack` works whether the message is hidden, available again, or was never handed out.",
   "constraints": [
     "0 <= timeout <= 10^6",
-    "At most 1000 calls",
-    "Message IDs are unique strings"
+    "Message ids are unique strings",
+    "`now` is never negative and never decreases from one `poll` to the next",
+    "At most 1000 calls"
+  ],
+  "requirements": [
+    {
+      "id": "comes-back",
+      "text": "A message that is not confirmed is available again, any number of times"
+    },
+    {
+      "id": "hidden",
+      "text": "A message is hidden from the moment it is handed out until exactly now + timeout"
+    },
+    {
+      "id": "keeps-place",
+      "text": "Of the available messages the one added first is taken, however often it was handed out"
+    },
+    {
+      "id": "ack",
+      "text": "Confirming removes a message in any state, once"
+    }
   ],
   "entry": {
     "kind": "class",
@@ -61,7 +80,8 @@
             ],
             "expect": "a"
           }
-        ]
+        ],
+        "explanation": "a is hidden until 5. At 4 there is nothing to hand out, at 5 it comes back."
       },
       {
         "name": "acknowledgement removes a message",
@@ -96,7 +116,8 @@
             ],
             "expect": null
           }
-        ]
+        ],
+        "explanation": "The worker confirmed a in time, so it does not come back at 3."
       }
     ],
     "hidden": [
@@ -141,6 +162,10 @@
             ],
             "expect": "a"
           }
+        ],
+        "covers": [
+          "hidden",
+          "comes-back"
         ]
       },
       {
@@ -176,6 +201,10 @@
             ],
             "expect": "b"
           }
+        ],
+        "covers": [
+          "keeps-place",
+          "hidden"
         ]
       },
       {
@@ -218,6 +247,9 @@
             ],
             "expect": "a"
           }
+        ],
+        "covers": [
+          "keeps-place"
         ]
       },
       {
@@ -254,6 +286,9 @@
             ],
             "expect": null
           }
+        ],
+        "covers": [
+          "ack"
         ]
       },
       {
@@ -284,6 +319,9 @@
             ],
             "expect": "a"
           }
+        ],
+        "covers": [
+          "hidden"
         ]
       },
       {
@@ -314,20 +352,234 @@
             ],
             "expect": "a"
           }
+        ],
+        "covers": [
+          "ack"
+        ]
+      },
+      {
+        "name": "a message that comes back goes before a newer one",
+        "covers": [
+          "keeps-place"
+        ],
+        "feedback": "A message lost its place because it was handed out before.",
+        "init": [
+          5
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "enqueue",
+            "args": [
+              "b"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              5
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              5
+            ],
+            "expect": "b"
+          }
+        ]
+      },
+      {
+        "name": "confirming twice",
+        "covers": [
+          "ack"
+        ],
+        "feedback": "The message was already removed.",
+        "init": [
+          5
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "ack",
+            "args": [
+              "a"
+            ],
+            "expect": true
+          },
+          {
+            "call": "ack",
+            "args": [
+              "a"
+            ],
+            "expect": false
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "the last instant before it comes back",
+        "covers": [
+          "hidden"
+        ],
+        "edge": true,
+        "feedback": "The message came back too early or too late.",
+        "init": [
+          5
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              10
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              14
+            ],
+            "expect": null
+          },
+          {
+            "call": "poll",
+            "args": [
+              15
+            ],
+            "expect": "a"
+          }
+        ]
+      },
+      {
+        "name": "three rounds of the same message",
+        "covers": [
+          "keeps-place"
+        ],
+        "feedback": "The message that was added first comes first, whichever time ended earlier.",
+        "init": [
+          5
+        ],
+        "steps": [
+          {
+            "call": "enqueue",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "enqueue",
+            "args": [
+              "b"
+            ]
+          },
+          {
+            "call": "poll",
+            "args": [
+              0
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              1
+            ],
+            "expect": "b"
+          },
+          {
+            "call": "poll",
+            "args": [
+              5
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "poll",
+            "args": [
+              10
+            ],
+            "expect": "a"
+          }
         ]
       }
     ]
   },
-  "reference_solution": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = [0, None]\n        self.order.append(message_id)\n\n    def poll(self, now):\n        for message_id in self.order:\n            if message_id not in self.messages:\n                continue\n            deliveries, visible_at = self.messages[message_id]\n            if visible_at is None or visible_at <= now:\n                self.messages[message_id] = [deliveries + 1, now + self.timeout]\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n",
-  "explanation": "The order list preserves enqueue order, while each live message stores its next eligible time. Polling scans in that order, skips messages whose lease has not ended, and moves only the chosen message's deadline. Acknowledgement removes the message, so later scans cannot return it. In the repository, `findLockAndUpdateMessageAtomic` updates `delivery_count` and `visible_at` together while selecting the oldest eligible row; the exercise leaves out SQL locking, delivery limits, and dead-letter routing.",
+  "reference_solution": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.free_from = {}\n\n    def enqueue(self, message_id):\n        self.free_from[message_id] = 0\n\n    def poll(self, now):\n        for message_id, time in self.free_from.items():\n            if time <= now:\n                self.free_from[message_id] = now + self.timeout\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.free_from:\n            return False\n        del self.free_from[message_id]\n        return True\n",
+  "takeaway": "Do not delete work when you hand it out; hide it, and delete it when it is confirmed. A crash then means a delay instead of a loss. The price: a slow worker and its successor may both do the work. This is at-least-once delivery, as in SQS or RabbitMQ, and it means that every consumer must cope with getting a message twice.",
+  "explanation": "The tempting solution removes the message in `poll`. If the worker crashes, the message is gone, and nobody notices.\n\nHiding needs one number for each message: the time from which it is available. `poll` goes through the messages in the order they were added, skips the hidden ones, and moves the time of the one it takes. Nothing is reordered, so a message that comes back is still before newer ones.\n\nTwo facts do two different jobs: the time decides **whether** a message can be taken, the place decides **which** comes first.\n\n**The price.** The timeout is a guess that the worker died. If it is only slow, this happens:\n\n1. Worker 1 gets a and needs a long time.\n2. The timeout ends, and worker 2 gets a as well.\n3. Both do the work. Worker 1 then confirms a, while worker 2 is still busy.\n\nSo the work must be harmless when it is done twice. And real queues return a **receipt** with each delivery, so that only the latest worker can confirm. \"Who Holds This Job?\" adds exactly that.\n\n**Still missing for production:** a message that crashes every worker comes back for ever. \"When to Give Up\" continues there.",
   "wrong_solutions": [
     {
       "why": "Stops considering a message after its first delivery, so unacknowledged work is lost.",
-      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = [False, 0]\n        self.order.append(message_id)\n\n    def poll(self, now):\n        for message_id in self.order:\n            if message_id in self.messages and not self.messages[message_id][0]:\n                self.messages[message_id] = [True, now + self.timeout]\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n"
+      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = [False, 0]\n        self.order.append(message_id)\n\n    def poll(self, now):\n        for message_id in self.order:\n            if message_id in self.messages and not self.messages[message_id][0]:\n                self.messages[message_id] = [True, now + self.timeout]\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n",
+      "breaks": [
+        "comes-back"
+      ]
     },
     {
       "why": "Skips an unavailable earlier message permanently, losing its original place in the queue.",
-      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = 0\n        self.order.append(message_id)\n\n    def poll(self, now):\n        while self.order:\n            message_id = self.order.pop(0)\n            if message_id not in self.messages:\n                continue\n            if self.messages[message_id] <= now:\n                self.messages[message_id] = now + self.timeout\n                self.order.append(message_id)\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n"
+      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = 0\n        self.order.append(message_id)\n\n    def poll(self, now):\n        while self.order:\n            message_id = self.order.pop(0)\n            if message_id not in self.messages:\n                continue\n            if self.messages[message_id] <= now:\n                self.messages[message_id] = now + self.timeout\n                self.order.append(message_id)\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n",
+      "breaks": [
+        "keeps-place"
+      ]
+    },
+    {
+      "why": "Puts a message at the end when it is handed out",
+      "breaks": [
+        "keeps-place"
+      ],
+      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout, self.queue, self.known = timeout, [], set()\n    def enqueue(self, message_id):\n        self.queue.append((message_id, 0)); self.known.add(message_id)\n    def poll(self, now):\n        for i, (message_id, visible) in enumerate(self.queue):\n            if visible <= now:\n                del self.queue[i]\n                self.queue.append((message_id, now + self.timeout))\n                return message_id\n        return None\n    def ack(self, message_id):\n        if message_id not in self.known: return False\n        self.queue = [m for m in self.queue if m[0] != message_id]\n        return True\n"
+    },
+    {
+      "why": "Hides a message one instant too long",
+      "breaks": [
+        "hidden"
+      ],
+      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = [0, None]\n        self.order.append(message_id)\n\n    def poll(self, now):\n        for message_id in self.order:\n            if message_id not in self.messages:\n                continue\n            deliveries, visible_at = self.messages[message_id]\n            if visible_at is None or visible_at < now:\n                self.messages[message_id] = [deliveries + 1, now + self.timeout]\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages:\n            return False\n        del self.messages[message_id]\n        return True\n"
+    },
+    {
+      "why": "Removes a message only while it is hidden",
+      "breaks": [
+        "ack"
+      ],
+      "code": "class LeaseQueue:\n    def __init__(self, timeout):\n        self.timeout = timeout\n        self.messages = {}\n        self.order = []\n\n    def enqueue(self, message_id):\n        self.messages[message_id] = [0, None]\n        self.order.append(message_id)\n\n    def poll(self, now):\n        for message_id in self.order:\n            if message_id not in self.messages:\n                continue\n            deliveries, visible_at = self.messages[message_id]\n            if visible_at is None or visible_at <= now:\n                self.messages[message_id] = [deliveries + 1, now + self.timeout]\n                return message_id\n        return None\n\n    def ack(self, message_id):\n        if message_id not in self.messages or self.messages[message_id][1] is None:\n            return False\n        del self.messages[message_id]\n        return True\n"
+    },
+    {
+      "why": "Puts messages back in the order in which their time ended",
+      "breaks": [
+        "keeps-place"
+      ],
+      "code": "import heapq\nfrom collections import deque\nclass LeaseQueue:\n    def __init__(self, timeout): self.timeout, self.ready, self.hidden, self.gone, self.known = timeout, deque(), [], set(), set()\n    def enqueue(self, m): self.ready.append(m); self.known.add(m)\n    def poll(self, now):\n        back = []\n        while self.hidden and self.hidden[0][0] <= now: back.append(heapq.heappop(self.hidden)[1])\n        self.ready.extendleft(reversed(back))   # returned messages go to the front\n        while self.ready:\n            m = self.ready.popleft()\n            if m in self.known:\n                heapq.heappush(self.hidden, (now + self.timeout, m))\n                return m\n        return None\n    def ack(self, m):\n        if m not in self.known: return False\n        self.known.remove(m); return True\n"
     }
   ],
   "generated_by": "Codex",
@@ -341,6 +593,6 @@
         "note": "Selects oldest eligible message and atomically increments delivery_count and sets visible_at."
       }
     ],
-    "abstraction": "Keeps the queue's visibility deadline, redelivery and acknowledgement lifecycle. Simplifies away database row locking, queue configuration, delivery caps and dead-letter routing."
+    "abstraction": "Keeps the queue's visibility deadline, redelivery and acknowledgement lifecycle. Simplifies away database row locking, queue configuration, delivery caps and dead-letter routing.\n\nThe order list preserves enqueue order, while each live message stores its next eligible time. Polling scans in that order, skips messages whose lease has not ended, and moves only the chosen message's deadline. Acknowledgement removes the message, so later scans cannot return it. In the repository, `findLockAndUpdateMessageAtomic` updates `delivery_count` and `visible_at` together while selecting the oldest eligible row; the exercise leaves out SQL locking, delivery limits, and dead-letter routing."
   }
 }

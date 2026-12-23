@@ -34,6 +34,14 @@ def set_agent(args):
     return {"agent": config["name"]}
 
 
+def publish(args):
+    if len(args.file) == 1:
+        return exercises.publish(read(args.file[0]), args.reason, args.unverified, args.replace)
+    if args.replace or args.reason:
+        raise store.UserError("--replace and --reason work on one exercise at a time")
+    return exercises.add_all([read(f) for f in args.file if Path(f).name != "concepts.map.json"], args.unverified)
+
+
 def export(args):
     ex = store.exercise(args.id)
     if args.output:
@@ -70,12 +78,16 @@ def main():
             "connect a local git repository, or list connected ones", arg("path", nargs="?"))
     command("commits", lambda a: store.commits(a.repo, a.path, a.show), "read a repository's commits, or one commit with its diff",
             arg("repo", help="name from the brief"), arg("--path", help="only commits that changed this file"), arg("--show", metavar="HASH"))
-    command("concepts", lambda a: exercises.save_concepts(read(a.file)), "save a repository's concept map", file)
+    command("concepts", lambda a: exercises.save_concepts(read(a.file), a.replace), "save a repository's concept map; what is saved already and missing from the file stays", file,
+            arg("--replace", action="store_true", help="drop what is missing from the file"))
+    command("coverage", lambda a: learning.coverage(a.repo), "the library by topic: concepts, exercises, unexplored areas",
+            arg("repo", nargs="?", help="name from the brief; all repositories without it"))
     command("schema", schema, "print a JSON schema", arg("which", choices=["exercise", "concepts"]))
     command("validate", lambda a: exercises.validate(read(a.file), a.unverified), "check an exercise without publishing it", file, unverified)
-    command("publish", lambda a: exercises.publish(read(a.file), a.reason, a.unverified),
-            "validate an exercise and add it to the library (also imports exported files)", file, unverified,
-            arg("--reason", help="why this exercise now; shown to the user"))
+    command("publish", publish, "validate exercises and add them to the library; several files only ever add, and never change a published one",
+            arg("file", nargs="+", help="JSON file, or - for stdin"), unverified,
+            arg("--reason", help="why this exercise now; shown to the user"),
+            arg("--replace", action="store_true", help="overwrite the published exercise with this id; its history stays"))
     command("inbox", lambda a: exercises.import_inbox(), "validate and publish every file in the inbox folder")
     command("assign", lambda a: learning.assign(a.id, a.reason), "answer the open session with an existing exercise", arg("id"), arg("--reason", required=True))
     command("list", lambda a: learning.library(), "list published exercises")

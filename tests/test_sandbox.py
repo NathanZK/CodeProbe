@@ -282,3 +282,21 @@ def test_state_does_not_leak_between_cases_or_interleavings():
     case = {"name": "r", "steps": [{"race": {"a": {"call": "f", "args": [1]}, "b": {"call": "f", "args": [2]}}, "expect_any": [{"a": 1, "b": 2}, {"a": 2, "b": 1}]}]}
     result = sandbox.run_case(exercise(), code, case)
     assert result["status"] == "pass" and result["interleavings"]["explored"] == 2
+
+
+def test_a_result_is_taken_when_the_call_returns():
+    """Found in review: an early return of a dict that was filled in later passed as the final answer."""
+    code = '''
+import asyncio
+shared = {"ready": False}
+async def go(first):
+    if first:
+        await asyncio.sleep(5)
+        shared["ready"] = True
+    return shared
+'''
+    ex = {"entry": {"kind": "function", "name": "go"}, "support_code": ""}
+    race = {"race": {"a": {"call": "go", "args": [True]}, "b": {"call": "go", "args": [False]}}, "expect_any": [{"a": {"ready": True}, "b": {"ready": True}}]}
+    result = sandbox.run_case(ex, code, {"name": "r", "steps": [race]})
+    assert result["status"] == "wrong_answer"
+    assert result["rows"][0]["got"] == {"a": {"ready": True}, "b": {"ready": False}}

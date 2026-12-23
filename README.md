@@ -17,6 +17,10 @@ make run
 
 Open http://localhost:8321, connect a local git repository, and press **Start a practice session**.
 
+The first page suggests what to do next and why. After you pass, you see what to take along, a solution to compare with, and the next exercise.
+**Topics** groups the exercises by idea across your repositories; below that are the unexplored areas and a prompt with which any agent can extend the library.
+Some exercises are tagged *debugging*: the program is there, and one fault has to be found.
+
 ## Connect a coding agent
 
 There are four ways. All use the same exercise format, history, validation and publishing.
@@ -55,10 +59,19 @@ The contract for agents is [codeprobe/guide.md](codeprobe/guide.md), also printe
 | `history [id]` | attempts and results |
 | `repo [path]` | connect a repository, or list them |
 | `commits REPO [--path FILE] [--show HASH]` | read a connected repository's history |
+| `coverage [REPO]` | the library by topic: concepts, exercises, unexplored areas |
 | `concepts FILE` | save a repository's concept map |
-| `validate FILE`, `publish FILE` | check an exercise; check and add it |
+| `validate FILE`, `publish FILE...` | check an exercise; check and add one or many. What is already in your library stays as it is |
+| `publish FILE --replace` | overwrite one published exercise, only when you ask for it. Its history stays |
 | `assign ID --reason TEXT` | answer the session with an existing exercise |
 | `export ID [-o FILE]` | write an exercise to share; import it elsewhere with `publish --unverified` |
+
+## Ready-made exercises
+
+[examples/](examples) has exercises made from CodeProbe itself, ChessProbe and simple-mq. Connect the repository, save its `concepts.map.json` with `concepts`,
+then `publish` the files. Without the repository, use `publish --unverified`. Adding them never changes an exercise you already have.
+
+Exercises made from your private repositories stay in `~/.codeprobe`; nothing puts them into this repository.
 
 ## Your data
 
@@ -76,7 +89,7 @@ Calls that overlap cannot be edited. A failed case, in the result or in Attempts
 
 ## How evidence works
 
-Only submissions count. Code that does not load does not. A solve within 24 hours of a hint or the solution counts as *assisted*.
+Only submissions count, and only for the main concept of an exercise. Code that does not load does not. A solve within 24 hours of a hint or the solution counts as *assisted*.
 Unaided solves come back for review after 3, 6, 12, up to 60 days. There are no skill scores: the Progress page shows the facts and the rule
 that ranks each concept. Passing hidden cases is evidence of practice, not proof of production correctness.
 
@@ -85,4 +98,6 @@ that ranks each concept. Passing hidden cases is evidence of practice, not proof
 - [docs/design.md](docs/design.md): decisions, alternatives, security model, limits
 - [docs/verification.md](docs/verification.md): what was run, and what was not
 - [docs/acceptance-chessprobe.md](docs/acceptance-chessprobe.md): a full run on a large real repository
+- [docs/learning-review.md](docs/learning-review.md): how good the exercises are for learning, what reviews found, what only people can tell
+- [docs/exercise-quality.md](docs/exercise-quality.md): the rubric
 - `make test`: the test suite, about 2 minutes, no mocks of the sandbox, database or server

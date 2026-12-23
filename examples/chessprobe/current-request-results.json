@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "current-request-results",
   "title": "Keep Results from the Current Request",
   "difficulty": "easy",
@@ -10,11 +10,32 @@
     "Ensure only the latest active request can change visible state",
     "Handle repeated request identities and cancellation without accepting old results"
   ],
-  "statement": "A dashboard starts asynchronous searches as a user changes filters. Searches may finish in any order, and an older result must never replace the result for the filters currently shown. Implement `RequestResults` with `start(key)`, `finish(token, value)`, `cancel()`, and `current()`.\n\n`start(key)` activates a request and returns a unique positive integer token. Tokens start at 1 and increase for every start, including repeated keys. `finish(token, value)` returns true and stores the value only if the token belongs to the active request; otherwise it returns false and changes nothing. A successful finish clears the active request, so that token cannot finish twice. `cancel()` clears the active request and stored value. `current()` returns the stored value or `None`. Starting another request preserves the last stored value until a successful finish or cancellation.",
+  "statement": "A dashboard searches again each time a user changes a filter. Searches run in the background and can finish in any order. If an old search finishes last, its result must not replace the one for the filters that the user sees now.\n\nImplement `RequestResults()`:\n\n- `start(key)` starts a request and returns its token. Tokens are 1, 2, 3, ... in the order of the calls, and a token is never used twice. `key` describes the filters; two requests can have the same key.\n- `finish(token, value)` reports the result of a request. If that request is the **active** one, the value is shown from now on, and the method returns `True`. Otherwise it returns `False` and changes nothing.\n- `cancel()` ends the active request, if there is one, and removes the shown value.\n- `current()` returns the shown value, or `None` if there is none.\n\nThe active request is the one started last, until it finishes or is cancelled. Starting a request does not remove the shown value: the user keeps seeing the old result until the new one is there.",
   "constraints": [
-    "Keys and values are JSON-compatible strings or numbers.",
-    "Calls occur in listed order; no concurrent calls.",
-    "Values are not null."
+    "Keys and values are strings or numbers",
+    "Calls come one after the other"
+  ],
+  "requirements": [
+    {
+      "id": "superseded",
+      "text": "Only the active request can change the shown value"
+    },
+    {
+      "id": "fresh-tokens",
+      "text": "Every start gets a new token, also for the same key and after a cancellation"
+    },
+    {
+      "id": "once",
+      "text": "A request finishes only once"
+    },
+    {
+      "id": "keeps-shown",
+      "text": "The shown value stays until a new result arrives or the user cancels"
+    },
+    {
+      "id": "cancel",
+      "text": "Cancelling ends the active request and removes the shown value"
+    }
   ],
   "entry": {
     "kind": "class",
@@ -22,9 +43,9 @@
   },
   "starter_code": "class RequestResults:\n    def __init__(self):\n        \"\"\"Create an empty request tracker.\"\"\"\n        ...\n    def start(self, key):\n        \"\"\"Start a request and return its token.\"\"\"\n        ...\n    def finish(self, token, value):\n        \"\"\"Apply a result only if its request is active.\"\"\"\n        ...\n    def cancel(self):\n        \"\"\"Cancel active work and clear the stored value.\"\"\"\n        ...\n    def current(self):\n        \"\"\"Return the stored value, if any.\"\"\"\n        ...\n",
   "hints": [
-    "What should distinguish requests that use the same filter key?",
-    "When a new request starts, what should happen to an older request's ability to finish?",
-    "Track a monotonically increasing token and the one active token; clear active ownership on finish or cancellation."
+    "Two searches for the same filters are running. How do you tell their results apart?",
+    "What do you have to remember to decide whether a result is still wanted?",
+    "Remember one number for the next token and one for the active token. Clear the active one on finish and on cancel, but never the next one."
   ],
   "tests": {
     "public": [
@@ -55,7 +76,8 @@
             "call": "current",
             "expect": "fresh"
           }
-        ]
+        ],
+        "explanation": "There is no result until the active request finishes."
       },
       {
         "name": "an older request cannot replace a newer one",
@@ -95,7 +117,8 @@
             "call": "current",
             "expect": "new"
           }
-        ]
+        ],
+        "explanation": "A was replaced by B, so the result of A comes too late, although it arrives first."
       }
     ],
     "hidden": [
@@ -134,7 +157,12 @@
             ],
             "expect": true
           }
-        ]
+        ],
+        "covers": [
+          "fresh-tokens",
+          "superseded"
+        ],
+        "feedback": "Two requests for the same filters are still two requests."
       },
       {
         "name": "a completed request cannot finish twice",
@@ -166,7 +194,11 @@
             "call": "current",
             "expect": "one"
           }
-        ]
+        ],
+        "covers": [
+          "once"
+        ],
+        "feedback": "The request had already finished. A second result changes nothing."
       },
       {
         "name": "cancellation ignores an in-flight result and clears prior data",
@@ -207,7 +239,12 @@
             "call": "current",
             "expect": null
           }
-        ]
+        ],
+        "covers": [
+          "cancel",
+          "superseded"
+        ],
+        "feedback": "After a cancellation nothing is shown, and the result that was still on its way is ignored."
       },
       {
         "name": "starting another request keeps the displayed value until success",
@@ -237,7 +274,11 @@
             "call": "current",
             "expect": "shown"
           }
-        ]
+        ],
+        "covers": [
+          "keeps-shown"
+        ],
+        "feedback": "The old result disappeared before there was a new one."
       },
       {
         "name": "cancelling before any request is safe",
@@ -258,7 +299,11 @@
             ],
             "expect": 1
           }
-        ]
+        ],
+        "covers": [
+          "cancel"
+        ],
+        "feedback": "Cancelling without a request must do nothing."
       },
       {
         "name": "finishing before any request is harmless",
@@ -277,20 +322,178 @@
             "call": "current",
             "expect": null
           }
+        ],
+        "covers": [
+          "superseded"
+        ],
+        "feedback": "There is no active request, so no result is accepted."
+      },
+      {
+        "name": "numbering goes on after a cancellation",
+        "covers": [
+          "fresh-tokens",
+          "superseded"
+        ],
+        "feedback": "A late result of a cancelled request was taken for the new one.",
+        "init": [],
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "A"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "cancel",
+            "args": []
+          },
+          {
+            "call": "start",
+            "args": [
+              "B"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "finish",
+            "args": [
+              1,
+              "late"
+            ],
+            "expect": false
+          },
+          {
+            "call": "current",
+            "args": [],
+            "expect": null
+          },
+          {
+            "call": "finish",
+            "args": [
+              2,
+              "new"
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "cancelled after the result was shown",
+        "covers": [
+          "cancel"
+        ],
+        "feedback": "Cancelling removes the shown value, also when no request is active.",
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "A"
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              1,
+              "shown"
+            ],
+            "expect": true
+          },
+          {
+            "call": "cancel",
+            "args": []
+          },
+          {
+            "call": "current",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a result that is zero",
+        "covers": [
+          "superseded"
+        ],
+        "edge": true,
+        "feedback": "Zero is a result like any other.",
+        "steps": [
+          {
+            "call": "start",
+            "args": [
+              "A"
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              1,
+              0
+            ],
+            "expect": true
+          },
+          {
+            "call": "current",
+            "args": [],
+            "expect": 0
+          }
         ]
       }
     ]
   },
   "reference_solution": "class RequestResults:\n    def __init__(self):\n        self.next_token = 1\n        self.active_token = None\n        self.value = None\n    def start(self, key):\n        token = self.next_token\n        self.next_token += 1\n        self.active_token = token\n        return token\n    def finish(self, token, value):\n        if token != self.active_token:\n            return False\n        self.value = value\n        self.active_token = None\n        return True\n    def cancel(self):\n        self.active_token = None\n        self.value = None\n    def current(self):\n        return self.value\n",
-  "explanation": "Each start needs a fresh identity, even when the filter key repeats. Completion changes the displayed value only while it owns the active token, then relinquishes that ownership. Cancellation also removes ownership and clears the displayed value. In ChessProbe, `usePuzzleContinuation` uses request identity in its reducer to reject results after a request is superseded or cleared; this exercise keeps that rule and omits React and network behavior.",
+  "takeaway": "Give every request its own number, and accept an answer only if its number is still the one you wait for. Any screen that loads data while the user keeps clicking needs this: search boxes, maps, tabs, autocomplete. If the wrong result appears only on a slow connection, look for an answer that nobody compared with the question.",
+  "explanation": "The tempting solution shows each result when it arrives:\n\n1. The user types \"ra\". Search 1 starts, and it is slow.\n2. The user types \"rapid\". Search 2 starts, finishes fast, and is shown.\n3. Search 1 finishes. The screen now shows the results for \"ra\" under the filter \"rapid\".\n\nComparing the **filters** is not enough. The user can go from A to B and back to A; then two requests have the same key, and the older one may carry old data.\n\nSo each request gets a number, and one variable says which number is active. A result is accepted only if it carries that number, and accepting it clears the variable, so it cannot be accepted twice.\n\nThe numbers must never start again. If `cancel` sets the counter back, a cancelled request and the next one have the same number, and the bug returns.\n\n**Another way:** cancel the old request itself, for example with an `AbortController` in the browser. That saves work too, but a result that is already on its way can still arrive. Keep the number.",
   "wrong_solutions": [
     {
       "why": "Uses the filter key to decide ownership, so repeated searches for the same filters can both appear current.",
-      "code": "class RequestResults:\n    def __init__(self):\n        self.next_token=1; self.active_key=None; self.keys={}; self.value=None\n    def start(self,key):\n        t=self.next_token; self.next_token+=1; self.active_key=key; self.keys[t]=key; return t\n    def finish(self,t,v):\n        if self.keys.get(t)!=self.active_key: return False\n        self.value=v; return True\n    def cancel(self): self.active_key=None; self.value=None\n    def current(self): return self.value"
+      "code": "class RequestResults:\n    def __init__(self):\n        self.next_token=1; self.active_key=None; self.keys={}; self.value=None\n    def start(self,key):\n        t=self.next_token; self.next_token+=1; self.active_key=key; self.keys[t]=key; return t\n    def finish(self,t,v):\n        if self.keys.get(t)!=self.active_key: return False\n        self.value=v; return True\n    def cancel(self): self.active_key=None; self.value=None\n    def current(self): return self.value",
+      "breaks": [
+        "fresh-tokens",
+        "superseded"
+      ]
     },
     {
       "why": "Does not clear ownership after success, so a completed request can overwrite its result later.",
-      "code": "class RequestResults:\n    def __init__(self):\n        self.next_token=1; self.active_token=None; self.value=None\n    def start(self,key):\n        t=self.next_token; self.next_token+=1; self.active_token=t; return t\n    def finish(self,t,v):\n        if t!=self.active_token: return False\n        self.value=v; return True\n    def cancel(self): self.active_token=None; self.value=None\n    def current(self): return self.value"
+      "code": "class RequestResults:\n    def __init__(self):\n        self.next_token=1; self.active_token=None; self.value=None\n    def start(self,key):\n        t=self.next_token; self.next_token+=1; self.active_token=t; return t\n    def finish(self,t,v):\n        if t!=self.active_token: return False\n        self.value=v; return True\n    def cancel(self): self.active_token=None; self.value=None\n    def current(self): return self.value",
+      "breaks": [
+        "once"
+      ]
+    },
+    {
+      "why": "Starts numbering again after a cancellation",
+      "breaks": [
+        "fresh-tokens"
+      ],
+      "code": "class RequestResults:\n    def __init__(self):\n        self.next_token = 1\n        self.active_token = None\n        self.value = None\n    def start(self, key):\n        token = self.next_token\n        self.next_token += 1\n        self.active_token = token\n        return token\n    def finish(self, token, value):\n        if token != self.active_token:\n            return False\n        self.value = value\n        self.active_token = None\n        return True\n    def cancel(self):\n        self.__init__()\n    def current(self):\n        return self.value\n"
+    },
+    {
+      "why": "Removes the shown value when a request starts",
+      "breaks": [
+        "keeps-shown"
+      ],
+      "code": "class RequestResults:\n    def __init__(self):\n        self.next_token = 1\n        self.active_token = None\n        self.value = None\n    def start(self, key):\n        token = self.next_token\n        self.next_token += 1\n        self.active_token = token\n        self.value = None\n        return token\n    def finish(self, token, value):\n        if token != self.active_token:\n            return False\n        self.value = value\n        self.active_token = None\n        return True\n    def cancel(self):\n        self.active_token = None\n        self.value = None\n    def current(self):\n        return self.value\n"
+    },
+    {
+      "why": "Keeps the shown value when the user cancels",
+      "breaks": [
+        "cancel"
+      ],
+      "code": "class RequestResults:\n    def __init__(self):\n        self.next_token = 1\n        self.active_token = None\n        self.value = None\n    def start(self, key):\n        token = self.next_token\n        self.next_token += 1\n        self.active_token = token\n        return token\n    def finish(self, token, value):\n        if token != self.active_token:\n            return False\n        self.value = value\n        self.active_token = None\n        return True\n    def cancel(self):\n        self.active_token = None\n    def current(self):\n        return self.value\n"
+    },
+    {
+      "why": "Does nothing when no request is active",
+      "breaks": [
+        "cancel"
+      ],
+      "code": "class RequestResults:\n    def __init__(self): self.count, self.active, self.value = 0, None, None\n    def start(self, key):\n        self.count += 1\n        self.active = self.count\n        return self.count\n    def finish(self, token, value):\n        if token != self.active: return False\n        self.active, self.value = None, value\n        return True\n    def cancel(self):\n        if self.active is None: return   # nothing to cancel\n        self.active, self.value = None, None\n    def current(self): return self.value\n"
+    },
+    {
+      "why": "Takes a result of zero for no result",
+      "breaks": [
+        "superseded"
+      ],
+      "code": "class RequestResults:\n    def __init__(self): self.count, self.active, self.value = 0, None, None\n    def start(self, key):\n        self.count += 1\n        self.active = self.count\n        return self.count\n    def finish(self, token, value):\n        if token != self.active: return False\n        self.active, self.value = None, value\n        return True\n    def cancel(self): self.active, self.value = None, None\n    def current(self): return self.value or None\n"
     }
   ],
   "generated_by": "Codex",
@@ -304,6 +507,6 @@
         "note": "Reducer applies request completions only while that request remains active; clearing and superseding invalidate prior work."
       }
     ],
-    "abstraction": "Keeps request ownership that prevents late asynchronous results from overwriting current state. Removes React rendering, network calls and chess continuation details."
+    "abstraction": "Keeps request ownership that prevents late asynchronous results from overwriting current state. Removes React rendering, network calls and chess continuation details.\n\nEach start needs a fresh identity, even when the filter key repeats. Completion changes the displayed value only while it owns the active token, then relinquishes that ownership. Cancellation also removes ownership and clears the displayed value. In ChessProbe, `usePuzzleContinuation` uses request identity in its reducer to reject results after a request is superseded or cleared; this exercise keeps that rule and omits React and network behavior."
   }
 }

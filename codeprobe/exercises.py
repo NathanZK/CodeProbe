@@ -6,12 +6,13 @@ from importlib.resources import files
 
 from jsonschema import Draft202012Validator
 
-from . import sandbox, store
+from . import mutation, sandbox, store
 from .store import UserError
 
 EXERCISE_SCHEMA = json.loads(files(__package__).joinpath("exercise.schema.json").read_text())
 CONCEPTS_SCHEMA = json.loads(files(__package__).joinpath("concepts.schema.json").read_text())
 MAX_FILE = 2_000_000
+MIN_MUTATION = 80  # percent; suites whose only survivors make no difference reached 82 to 100
 MIN_STATEMENTS = 10  # shortcut: catches short exercises, not long statements that dictate the solution; only the guide covers those
 
 
@@ -50,13 +51,34 @@ def source_errors(repo, commit, sources):
     return errors
 
 
-def save_concepts(concept_map):
-    errors = schema_errors(CONCEPTS_SCHEMA, concept_map)
+def save_concepts(concept_map, replace=False):
+    """Concepts and topics that are saved already and missing from the new map stay, unless `replace` is set."""
+    errors, kept = schema_errors(CONCEPTS_SCHEMA, concept_map), {}
     if not errors:
         repo = store.repo(concept_map["repo"])
+        if not replace:
+            for key in ("topics", "concepts"):
+                new = {x["id"] for x in concept_map.get(key, [])}
+                kept[key] = [x for x in (repo["concept_map"] or {}).get(key, []) if x["id"] not in new]
+                if kept[key]:
+                    concept_map = {**concept_map, key: concept_map.get(key, []) + kept[key]}
         ids = [c["id"] for c in concept_map["concepts"]]
         errors += [f"duplicate concept id {i}" for i in sorted({i for i in ids if ids.count(i) > 1})]
+        topics = [t["id"] for t in concept_map.get("topics", [])]
+        errors += [f"duplicate topic id {i}" for i in sorted({i for i in topics if topics.count(i) > 1})]
+        for t in concept_map.get("topics", []):
+            for path in t["paths"]:
+                try:
+                    store.git(repo["path"], "cat-file", "-e", f"{concept_map['commit']}:{path.rstrip('/')}")
+                except UserError:
+                    errors.append(f"{t['id']}: {path} does not exist at commit {concept_map['commit'][:10]}")
         for c in concept_map["concepts"]:
+            if topics and "idea" not in c:
+                errors.append(f"{c['id']}: names no idea")
+            if topics and "topic" not in c:
+                errors.append(f"{c['id']}: names no topic")
+            elif "topic" in c and c["topic"] not in topics:
+                errors.append(f"{c['id']}: unknown topic {c['topic']}")
             errors += [f"{c['id']}: unknown prerequisite {p}" for p in c["prerequisites"] if p not in ids or p == c["id"]]
             errors += [f"{c['id']}: {e}" for e in source_errors(repo, concept_map["commit"], c["sources"])]
         used = {c for e in store.exercises() if e["provenance"]["repo"] == repo["name"] for c in e["concepts"]}
@@ -64,7 +86,7 @@ def save_concepts(concept_map):
     if errors:
         raise UserError("Concept map rejected:\n- " + "\n- ".join(errors))
     store.save_concepts(concept_map)
-    return {"saved": len(concept_map["concepts"]), "repo": concept_map["repo"]}
+    return {"saved": len(concept_map["concepts"]), "repo": concept_map["repo"], **{f"kept_{k}": [x["id"] for x in v] for k, v in kept.items() if v}}
 
 
 def validate(ex, unverified=False):
@@ -91,9 +113,23 @@ def validate(ex, unverified=False):
             errors.append(f"case {c['name']!r} checks nothing")
         if "args" in c and ex["entry"]["kind"] == "class":
             errors.append(f"case {c['name']!r}: class exercises need `steps`")
+    if ex["schema_version"] == 2:
+        errors += [f"public case {c['name']!r} needs an explanation: why is this the result?" for c in public if not c.get("explanation")]
+    errors += untraced(ex)
+    if ex["schema_version"] == 2:
+        others = {e["id"]: e for e in store.exercises() if e["id"] != ex["id"] and e["provenance"]["repo"] == ex["provenance"]["repo"]}
+        same = [i for i, e in others.items() if e["concepts"][0] == ex["concepts"][0]]
+        if same and "variant_of" not in ex and not store.exercise_path(ex["id"]).exists():
+            errors.append(f"{same[0]} already practises {ex['concepts'][0]}. If this one requires a different behaviour, set variant_of and adds; if not, it is a duplicate")
+        if "variant_of" in ex and ex["variant_of"] not in others and not unverified:
+            errors.append(f"variant_of: {ex['variant_of']} is not published")
     racing = [c["name"] for c in public + hidden if any("race" in s for s in sandbox.steps_of(ex, c))]
     if ex.get("concurrent") and not racing:
         errors.append("concurrent exercises need at least one case with a race step")
+    races = [s["race"] for c in hidden for s in sandbox.steps_of(ex, c) if "race" in s]
+    if ex["entry"]["kind"] == "class" and races and not any("on" in call for race in races for call in race.values()):
+        report["warnings"].append("all overlapping calls go to one object, so a lock inside it is enough to pass. "
+                                  "If the statement speaks of several processes, let one call come from outside, with `on` and the support code")
     if racing and not ex.get("concurrent"):
         errors.append("cases use race steps, so `concurrent` must be true")
     for label in ("starter_code", "support_code", "reference_solution"):
@@ -134,6 +170,8 @@ def validate(ex, unverified=False):
         errors.append(f"starter code does not load: {failure(starter['cases'][0])}")
     elif starter["status"] == "accepted":
         errors.append("starter code already passes every case")
+    elif ex.get("task") == "fix" and any(c["status"] != "pass" for c in starter["cases"][:len(public)]):
+        errors.append("the starter of a `fix` task is a program with a hidden fault, so it passes the examples; this one does not")
     else:
         checks.append("starter code loads and does not pass")
 
@@ -150,6 +188,9 @@ def validate(ex, unverified=False):
             errors.append(f"wrong_solutions[{i}] is not rejected by any hidden case: {wrong['why']}")
         elif result["passed"] == 0:
             errors.append(f"wrong_solutions[{i}] fails every case, so it is not a plausible mistake")
+        for r in wrong.get("breaks", []):
+            if not {c["name"] for c in hidden if r in c.get("covers", [])} & set(caught):
+                errors.append(f"requirement {r}: the hidden cases covering it accept wrong_solutions[{i}], which breaks it")
         only_by_race |= bool(caught) and set(caught) <= set(racing)
     if ex.get("concurrent") and not only_by_race:
         errors.append("concurrent exercises need a wrong solution that only race cases catch")
@@ -158,18 +199,39 @@ def validate(ex, unverified=False):
         if ex["entry"]["kind"] == "class":
             errors += [f"`{method}` crashes with {error} in the reference solution when it is the first call. Handle the initial state, and add that case."
                        for method, error in crashes_when_first(ex)]
-        for kind, line, code in unchecked(ex):
+        total, alive = mutation.survivors(ex)
+        report["mutation"] = {"rejected": total - len(alive), "total": total, "survivors": [{k: m[k] for k in ("kind", "line", "before")} for m in alive]}
+        if (total - len(alive)) * 100 < MIN_MUTATION * total:
+            errors.append(f"the cases reject only {total - len(alive)} of the small changes to the reference, out of {total}. At least {MIN_MUTATION} % are needed: see mutation.survivors")
+        for m in alive:
+            kind, line, code = m["kind"], m["line"], m["before"]
             if kind == "statement":
                 errors.append(f"reference solution line {line} (`{code}`) can be removed and no case notices. Add the missing case, and state the rule "
                               "if the statement does not; or remove the line if nothing depends on it.")
-            elif kind == "return":  # often a shortcut that only saves time
+            elif kind == "exit":  # often a shortcut that only saves time
                 report["warnings"].append(f"reference solution line {line} (`{code}`) can be removed and no case notices. Is a case missing?")
+            elif kind != "boundary":
+                report["warnings"].append(f"reference solution line {line}: no case notices a changed {kind} in `{code}`. Add a case, unless the change makes no difference.")
             else:
                 report["warnings"].append(f"no case has the exact boundary of `{code}` (reference solution line {line}). Add one, unless both sides give the same answer.")
     if not errors:
         checks.append("every statement of the reference solution is needed by some case")
     report["ok"] = not errors
     return report
+
+
+def untraced(ex):
+    """Format 2: every requirement needs a hidden case that covers it and a wrong solution that breaks it."""
+    known = {r["id"] for r in ex.get("requirements", [])}
+    if not known:
+        return []
+    hidden, wrong = ex["tests"]["hidden"], ex["wrong_solutions"]
+    found = [f"case {c['name']!r} covers no requirement" for c in hidden if not c.get("covers")]
+    found += [f"wrong_solutions[{i}] breaks no requirement" for i, w in enumerate(wrong) if not w.get("breaks")]
+    covered, broken = ({r for x in xs for r in x.get(key, [])} for xs, key in ((hidden, "covers"), (wrong, "breaks")))
+    found += [f"unknown requirement {r}" for r in sorted((covered | broken) - known)]
+    found += [f"requirement {r}: no hidden case covers it" for r in sorted(known - covered)]
+    return found + [f"requirement {r}: no wrong solution breaks it" for r in sorted(known - broken)]
 
 
 def crashes_when_first(ex):
@@ -187,31 +249,6 @@ def crashes_when_first(ex):
                     yield call["call"], types[0]
 
 
-def unchecked(ex):
-    """Remove each statement of the reference, then move each boundary. Yields (kind, line, code) for what no case notices."""
-    cases = ex["tests"]["public"] + ex["tests"]["hidden"]
-    other = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt}
-    total = sum(1 for _ in ast.walk(ast.parse(ex["reference_solution"])))
-    for i in range(total):
-        tree = ast.parse(ex["reference_solution"])
-        node = list(ast.walk(tree))[i]
-        code, kind = ast.unparse(node), None
-        if isinstance(node, ast.Compare) and type(node.ops[0]) in other:
-            kind, node.ops[0] = "boundary", other[type(node.ops[0])]()
-        for field in ("body", "orelse", "finalbody"):
-            for k, s in enumerate(getattr(node, field, None) if isinstance(getattr(node, field, None), list) else []):
-                docstring = isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant)
-                empty_return = isinstance(s, ast.Return) and ast.unparse(s) in ("return", "return None")
-                if docstring or empty_return or not isinstance(s, (ast.Assign, ast.AugAssign, ast.Expr, ast.Delete, ast.Raise, ast.Return)):
-                    continue
-                getattr(node, field)[k] = ast.copy_location(ast.Pass(), s)
-                if all(sandbox.run_case(ex, ast.unparse(tree), c)["status"] == "pass" for c in cases):
-                    yield "return" if isinstance(s, ast.Return) else "statement", s.lineno, ast.unparse(s)
-                getattr(node, field)[k] = s
-        if kind and all(sandbox.run_case(ex, ast.unparse(tree), c)["status"] == "pass" for c in cases):
-            yield kind, node.lineno, code
-
-
 def failure(case):
     """One line saying what went wrong, for validation reports."""
     error = case.get("error") or {}
@@ -226,18 +263,53 @@ def failure(case):
     return text
 
 
-def publish(ex, reason=None, unverified=False):
+def publish(ex, reason=None, unverified=False, replace=False, answer=True):
     report = validate(ex, unverified)
     if not report["ok"]:
         return {**report, "published": False}
     path = store.exercise_path(ex["id"])
     is_new = not path.exists()
-    if not is_new and store.exercise(ex["id"]) != ex:
-        # History refers to the published text, so it never changes under an id.
-        report["errors"].append(f"exercise id {ex['id']!r} is taken by a different exercise; choose a new id")
-        return {**report, "ok": False, "published": False}
-    store.write_atomic(path, json.dumps(ex, indent=2, ensure_ascii=False))
-    return {**report, "published": True, "id": ex["id"], "answered_session": is_new and store.answer_session(ex["id"], reason)}
+    try:
+        store.write_atomic(path, json.dumps(ex, indent=2, ensure_ascii=False), replace)
+    except FileExistsError:
+        is_new = False
+        if not identical(store.exercise(ex["id"]), ex):
+            # History refers to the published text, so it does not change unless --replace asks for it.
+            report["errors"].append(f"exercise id {ex['id']!r} is taken by a different exercise; choose a new id")
+            return {**report, "ok": False, "published": False}
+    store.save_mutation(ex["id"], report["mutation"]["rejected"], report["mutation"]["total"])
+    return {**report, "published": True, "id": ex["id"], "answered_session": answer and is_new and store.answer_session(ex["id"], reason)}
+
+
+def identical(a, b):
+    """Like ==, but 1, 1.0 and True are different."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def add_all(found, unverified=False):
+    """Import many exercises. Only adds: an id that is already in the library keeps its published version.
+    An open practice session stays open: nobody chose one of these for it."""
+    have, new = {e["id"]: e for e in store.exercises()}, {str(e.get("id")): e for e in found}
+
+    def depth(ex, seen=()):  # an original comes before its variation, and that one before its own
+        before = str(ex.get("variant_of"))
+        return 1 + depth(new[before], (*seen, before)) if before in new and before not in seen else 0
+
+    done = {"ok": True, "added": [], "unchanged": [], "kept": [], "refused": {}}
+    for ex in sorted(found, key=depth):
+        name = str(ex.get("id"))
+        if name in have:
+            done["unchanged" if identical(have[name], ex) else "kept"].append(name)
+            continue
+        try:
+            report = publish(ex, unverified=unverified, answer=False)
+        except (UserError, sandbox.SandboxError) as e:
+            report = {"published": False, "errors": [str(e)]}
+        if report["published"]:
+            done["added"].append(name)
+        else:
+            done["refused"][name], done["ok"] = report["errors"], False
+    return done
 
 
 def import_inbox():

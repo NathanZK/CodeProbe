@@ -28,7 +28,7 @@ def public_exercise(ex):
     """What the browser may see: never hidden cases, the solution, wrong solutions or unrevealed hints."""
     used = store.help_used(ex["id"])
     shown = max((h["n"] for h in used if h["kind"] == "hint"), default=0)
-    keep = ("id", "title", "difficulty", "concepts", "learning_objectives", "statement", "constraints", "entry", "starter_code",
+    keep = ("id", "title", "task", "difficulty", "concepts", "learning_objectives", "statement", "constraints", "entry", "starter_code",
             "variant_of", "generated_by", "time_limit_s", "memory_mb")
     subs = [s for s in learning.submissions() if s["exercise_id"] == ex["id"]]
     # The author's notes explain the mechanism, so they open with the solution.
@@ -70,8 +70,8 @@ def cancel_session(body):
 
 def attempt(exercise_id, body, kind):
     ex, code, elapsed = store.exercise(exercise_id), body.get("code"), body.get("elapsed_s", 0)
-    if not isinstance(code, str) or len(code) > 200_000:
-        raise store.UserError("code must be a string of at most 200,000 characters")
+    if not isinstance(code, str) or len(code) > 200_000 or any("\ud800" <= c <= "\udfff" for c in code):
+        raise store.UserError("code must be a string of at most 200,000 valid characters")
     if isinstance(elapsed, bool) or not isinstance(elapsed, int) or not 0 <= elapsed < 10**7:
         raise store.UserError("elapsed_s must be a whole number of seconds")
     if kind == "run":  # practice only: nothing is recorded
@@ -84,7 +84,17 @@ def attempt(exercise_id, body, kind):
         store.finish_attempt(attempt_id, {"status": "interrupted", "cases": []})
         raise
     store.finish_attempt(attempt_id, result)
-    return {"attempt": attempt_id, **with_case(ex, sandbox.visible(result))}
+    return {"attempt": attempt_id, **with_case(ex, sandbox.visible(result)), **({"after": after(ex)} if result["status"] == "accepted" else {})}
+
+
+def after(ex):
+    """What to take along from a solved exercise, and where to go."""
+    following = learning.next_up(ex["id"])
+    found = learning.library()
+    idea = next(e["idea"] for e in found if e["id"] == ex["id"])
+    skip = {ex["id"], following and following["exercise"]["id"]}
+    return {"objectives": ex["learning_objectives"], "takeaway": ex.get("takeaway"), "next": following, "idea": idea,
+            "related": [e for e in found if idea and e["idea"] == idea and e["id"] not in skip][:3]}
 
 
 def hint(exercise_id, body):
@@ -99,16 +109,20 @@ def solution(exercise_id, body):
     ex = store.exercise(exercise_id)
     if not public_exercise(ex)["solution_open"]:
         store.add_help(exercise_id, "solution")
-    return {"code": ex["reference_solution"], "explanation": ex["explanation"], "provenance": ex["provenance"]}
+    return {"code": ex["reference_solution"], "explanation": ex["explanation"], "takeaway": ex.get("takeaway"), "requirements": ex.get("requirements", []), "provenance": ex["provenance"]}
 
 
 def with_case(ex, result):
-    """Give each shown, failing hidden case its whole input. Rows stop at the first wrong step, and older submissions stored none."""
+    """Give each shown, failing hidden case its whole input and the rules it checks. Rows stop at the first wrong step, and older submissions stored none."""
+    rules = {r["id"]: r["text"] for r in ex.get("requirements", [])}
     hidden = {c["name"]: c for c in ex["tests"]["hidden"]}
     for c in (result or {}).get("cases", []):
         if c["status"] != "pass" and c.get("hidden") and c["name"] in hidden:
             case = hidden[c["name"]]
-            c.update(rows=c.get("rows", []), init=case.get("init", []), steps=sandbox.steps_of(ex, case))
+            if any(r["step"] != s for r, s in zip(c.get("rows", []), sandbox.steps_of(ex, case))):
+                continue  # the exercise was replaced: this is another case now
+            c.update(rows=c.get("rows", []), init=case.get("init", []), steps=sandbox.steps_of(ex, case),
+                     rules=[rules[r] for r in case.get("covers", []) if r in rules])
     return result
 
 
@@ -135,11 +149,25 @@ def past_attempts(exercise_id, body):
 def progress(body):
     """Failed case names would reveal hidden cases the user has not reached; agents get them through the brief."""
     concepts, history = learning.recommend(learning.evidence()), learning.history()
+    mine = {}
+    for e in learning.library():
+        mine.setdefault((e["repo"], e["concepts"][0]), []).append(e)
     for c in concepts:
         del c["facts"]["cases_failed_repeatedly"]
+        c["exercises"] = mine.get((c["repo"], c["concept"]), [])
     for a in history:
         del a["failed_cases"]
     return {"concepts": concepts, "history": history}
+
+
+def topics(body):
+    """The library by topic. Summaries and source notes describe the mechanism, so only names are shown."""
+    found = learning.coverage()
+    for r in found:
+        r["prompt"] = agent.prompt(agent.EXTEND, repo=r["repo"])
+        for t in r["topics"]:
+            t["concepts"] = [{k: c[k] for k in ("id", "name", "idea", "prerequisites", "no_exercise", "exercises", "also_in") if k in c} for c in t["concepts"]]
+    return found
 
 
 ID = r"/api/exercises/([a-z0-9-]+)"
@@ -152,6 +180,8 @@ ROUTES = [
     ("POST", ID + "/hint", hint),
     ("POST", ID + "/solution", solution),
     ("GET", r"/api/progress", progress),
+    ("GET", r"/api/topics", topics),
+    ("GET", r"/api/next", lambda b: learning.next_up()),
     ("GET", r"/api/session", lambda b: session_view()),
     ("POST", r"/api/session", new_session),
     ("POST", r"/api/session/cancel", cancel_session),

@@ -9,6 +9,7 @@ from . import store
 from .store import DAY
 
 LEVELS = ["easy", "medium", "hard"]
+REPEAT = ("struggling", "due_for_review", "assisted")  # solved before, and worth solving again
 ORDER = ["struggling", "due_for_review", "assisted", "never_practised", "independent"]
 
 
@@ -41,62 +42,66 @@ def failed_cases(result):
 
 
 def evidence(now=None):
-    """Per concept of every connected repository: a status and the facts behind it."""
+    """Per concept of every connected repository and of every published exercise: a status and the facts behind it."""
     now = now or time.time()
     exercises = {e["id"]: e for e in store.exercises()}
     subs, helps = submissions(), store.help_used()
-    found = []
-    for repo in store.repos():
-        for c in (repo["concept_map"] or {}).get("concepts", []):
-            tagged = [e for e in exercises.values() if c["id"] in e["concepts"]]
-            ids = {e["id"] for e in tagged}
-            mine = [s for s in subs if s["exercise_id"] in ids]
-            accepted = [s for s in mine if s["accepted"]]
-            alone = [s for s in accepted if not s["helped"]]
-            days = len({day(s["created"]) for s in alone})
-            # Review gaps double with every separate day of unaided success: 3, 6, 12 ... 60 days.
-            due = alone[-1]["created"] + min(3 * 2 ** (days - 1), 60) * DAY if alone else None
-            if not mine:
-                status = "never_practised"
-            elif not mine[-1]["accepted"]:
-                status = "struggling"
-            elif mine[-1]["helped"]:
-                status = "assisted"
-            else:
-                status = "due_for_review" if now >= due else "independent"
-            last_level = LEVELS.index(exercises[mine[-1]["exercise_id"]]["difficulty"]) if mine else 0
-            best = max((LEVELS.index(exercises[s["exercise_id"]]["difficulty"]) for s in alone), default=0)
-            level = {"never_practised": 0, "assisted": last_level, "due_for_review": best, "independent": min(best + 1, 2)}.get(
-                status, max(last_level - 1, 0) if sum(not s["accepted"] for s in mine[-3:]) == 3 else last_level)
-            found.append({
-                "concept": c["id"], "name": c["name"], "repo": repo["name"], "status": status,
-                "importance": c["importance"], "places_in_repo": len(c["sources"]), "prerequisites": c["prerequisites"],
-                "suggested_difficulty": LEVELS[level],
-                "facts": {
-                    "exercises_available": len(tagged),
-                    "exercises_tried": len({s["exercise_id"] for s in mine}),
-                    "submissions": len(mine), "failed_submissions": len(mine) - len(accepted),
-                    "solved_unaided_on_days": days,
-                    "hints_used": sum(h["exercise_id"] in ids and h["kind"] == "hint" for h in helps),
-                    "solutions_revealed": sum(h["exercise_id"] in ids and h["kind"] == "solution" for h in helps),
-                    "minutes_spent": round(sum(max((s["elapsed_s"] or 0 for s in mine if s["exercise_id"] == i), default=0) for i in ids) / 60),
-                    "last_practised": day(mine[-1]["created"]) if mine else None,
-                    "review_due": day(due) if due else None,
-                    "cases_failed_repeatedly": [n for n, k in Counter(n for s in mine for n in failed_cases(s["result"])).most_common(5) if k > 1],
-                },
-                "unsolved_exercises": [e["id"] for e in tagged if exercise_status([s for s in subs if s["exercise_id"] == e["id"]]) in ("new", "attempted")],
-            })
+    found, concepts = [], {(r["name"], c["id"]): c for r in store.repos() for c in (r["concept_map"] or {}).get("concepts", [])}
+    for e in exercises.values():  # an exercise imported without its repository counts too
+        i = e["concepts"][0]
+        concepts.setdefault((e["provenance"]["repo"], i), {"id": i, "name": i.replace("-", " ").capitalize(), "importance": 1, "sources": [], "prerequisites": []})
+    for (repo, _), c in concepts.items():
+        # Only the main concept: a failure does not say which of several ideas was missing.
+        tagged = [e for e in exercises.values() if e["concepts"][0] == c["id"] and e["provenance"]["repo"] == repo]
+        ids = {e["id"] for e in tagged}
+        mine = [s for s in subs if s["exercise_id"] in ids]
+        accepted = [s for s in mine if s["accepted"]]
+        alone = [s for s in accepted if not s["helped"]]
+        days = len({day(s["created"]) for s in alone})
+        # Review gaps double with every separate day of unaided success: 3, 6, 12 ... 60 days.
+        due = alone[-1]["created"] + min(3 * 2 ** (days - 1), 60) * DAY if alone else None
+        if not mine:
+            status = "never_practised"
+        elif not mine[-1]["accepted"]:
+            status = "struggling"
+        elif mine[-1]["helped"]:
+            status = "assisted"
+        else:
+            status = "due_for_review" if now >= due else "independent"
+        last_level = LEVELS.index(exercises[mine[-1]["exercise_id"]]["difficulty"]) if mine else 0
+        best = max((LEVELS.index(exercises[s["exercise_id"]]["difficulty"]) for s in alone), default=0)
+        level = {"never_practised": 0, "assisted": max(last_level - 1, 0), "due_for_review": best, "independent": min(best + 1, 2)}.get(
+            status, max(last_level - 1, 0) if sum(not s["accepted"] for s in mine[-3:]) == 3 else last_level)
+        found.append({
+            "concept": c["id"], "name": c["name"], "idea": c.get("idea"), "repo": repo, "status": status, "no_exercise": c.get("no_exercise"),
+            "importance": c["importance"], "places_in_repo": len(c["sources"]), "prerequisites": c["prerequisites"],
+            "suggested_difficulty": LEVELS[level],
+            "facts": {
+                "exercises_available": len(tagged),
+                "exercises_tried": len({s["exercise_id"] for s in mine}),
+                "submissions": len(mine), "failed_submissions": len(mine) - len(accepted),
+                "solved_unaided_on_days": days,
+                "hints_used": sum(h["exercise_id"] in ids and h["kind"] == "hint" for h in helps),
+                "solutions_revealed": sum(h["exercise_id"] in ids and h["kind"] == "solution" for h in helps),
+                "minutes_spent": round(sum(max((s["elapsed_s"] or 0 for s in mine if s["exercise_id"] == i), default=0) for i in ids) / 60),
+                "last_practised": day(mine[-1]["created"]) if mine else None,
+                "review_due": day(due) if due else None,
+                "cases_failed_repeatedly": [n for n, k in Counter(n for s in mine for n in failed_cases(s["result"])).most_common(5) if k > 1],
+            },
+            "unsolved_exercises": [e["id"] for e in tagged if exercise_status([s for s in subs if s["exercise_id"] == e["id"]]) in ("new", "attempted")],
+        })
     return found
 
 
 def recommend(found):
     """Order concepts by what the evidence suggests. Each entry says why it is there."""
-    status = {c["concept"]: c["status"] for c in found}
-    proven = {c for c, s in status.items() if s in ("independent", "due_for_review")}
-    blocked_by = {p: c["concept"] for c in found if c["status"] == "struggling" for p in c["prerequisites"] if p not in proven}
+    proven = {(c["repo"], c["concept"]) for c in found if c["status"] in ("independent", "due_for_review")}
+    blocked_by = {(c["repo"], p): c["concept"] for c in found if c["status"] == "struggling" for p in c["prerequisites"] if (c["repo"], p) not in proven}
     ranked = []
     for c in found:
-        missing = [p for p in c["prerequisites"] if p not in proven]
+        if c["no_exercise"] and not c["facts"]["exercises_available"]:
+            continue
+        key, missing = (c["repo"], c["concept"]), [p for p in c["prerequisites"] if (c["repo"], p) not in proven]
         rank = ORDER.index(c["status"])
         why = {
             "struggling": f"The last submission failed ({c['facts']['failed_submissions']} failed so far).",
@@ -105,8 +110,8 @@ def recommend(found):
             "never_practised": f"Never practised. Importance {c['importance']} of 3, seen in {c['places_in_repo']} place(s).",
             "independent": f"Solved unaided. Next review {c['facts']['review_due']}; a harder variation would stretch it.",
         }[c["status"]]
-        if c["concept"] in blocked_by and c["status"] != "struggling":
-            rank, why = -1, f"Prerequisite of {blocked_by[c['concept']]}, which is failing. {why}"
+        if key in blocked_by and c["status"] != "struggling":
+            rank, why = -1, f"Prerequisite of {blocked_by[key]}, which is failing. {why}"
         elif missing and c["status"] == "never_practised":
             rank, why = ORDER.index("independent") - 0.5, f"{why} Prerequisites without evidence yet: {', '.join(missing)}."
         ranked.append(((rank, -c["importance"], -c["places_in_repo"]), {**c, "why": why}))
@@ -114,12 +119,79 @@ def recommend(found):
 
 
 def library():
-    subs = submissions()
+    subs, scores = submissions(), store.mutation_scores()
+    ideas = {(r["name"], c["id"]): c.get("idea") for r in store.repos() for c in (r["concept_map"] or {}).get("concepts", [])}
     return [{
         "id": e["id"], "title": e["title"], "difficulty": e["difficulty"], "concepts": e["concepts"], "repo": e["provenance"]["repo"],
         "variant_of": e.get("variant_of"), "concurrent": e.get("concurrent", False), "generated_by": e.get("generated_by"),
-        "status": exercise_status([s for s in subs if s["exercise_id"] == e["id"]]),
+        "adds": e.get("adds"), "requirements": len(e.get("requirements", [])), "hidden_cases": len(e["tests"]["hidden"]), "mutants_rejected": scores.get(e["id"]),
+        "idea": ideas.get((e["provenance"]["repo"], e["concepts"][0])),
+        "task": e.get("task", "write"), "status": exercise_status([s for s in subs if s["exercise_id"] == e["id"]]),
     } for e in store.exercises()]
+
+
+def next_up(exclude=None, now=None):
+    """The published exercise to do next, with the reason in words for the learner. None when nothing is new, open or due.
+
+    Concepts come in the order of `recommend`, but the level must have been earned: medium after two easy exercises solved
+    unaided, hard after two medium ones, and within an idea the easier ones come first. Harder ones are offered only when nothing else is left."""
+    now = now or time.time()
+    found, exercises = recommend(evidence(now)), library()
+    # A pass now would still count as assisted, and would only test memory.
+    just_helped = {s["exercise_id"] for s in submissions() if s["accepted"] and s["helped"] and now - s["created"] < DAY}
+    untried = {e["id"] for e in exercises if e["status"] == "new"}
+    solved = Counter(e["difficulty"] for e in exercises if e["status"] == "solved")
+    earned = 2 if solved["medium"] + solved["hard"] >= 2 else 1 if sum(solved.values()) >= 2 else 0
+    options = []
+    for place, c in enumerate(found):
+        repeat = c["status"] in REPEAT
+        for e in exercises:
+            if e["concepts"][0] != c["concept"] or e["repo"] != c["repo"] or e["id"] == exclude or e["id"] in just_helped:
+                continue
+            if e["status"] in ("new", "attempted") or repeat:
+                level = LEVELS.index(e["difficulty"])
+                new, too_hard = e["status"] == "new", e["status"] == "new" and level > earned
+                # The very first exercise has no overlapping calls and nothing to debug. A variation comes
+                # after its original, which it may give away. Within an idea the easier ones come first.
+                later = new and (not solved and (e["concurrent"] or e["task"] == "fix") or e["variant_of"] in untried
+                                 or e["idea"] is not None and any(o["idea"] == e["idea"] and o["id"] in untried and LEVELS.index(o["difficulty"]) < level for o in exercises))
+                options.append(((too_hard, later, level if too_hard else place, e["status"] == "solved", level, place), e, c))
+    if not options:
+        return None
+    _, e, c = min(options, key=lambda o: o[0])
+    why = {
+        "struggling": "Your last submission on this did not pass. Try again, or read a hint first.",
+        "due_for_review": f"You last solved this alone on {c['facts']['last_practised']}. See whether it is still there.",
+        "assisted": "You got there with help. Now see whether you can do it alone.",
+        "never_practised": "New for you.",
+        "independent": "You solved a related one alone. This one asks for something more.",
+    }[c["status"]]
+    return {"exercise": e, "status": c["status"], "why": why}
+
+
+def coverage(name=None):
+    """What each analysed repository offers by topic, what is still thin, and which code no topic claims."""
+    found, exercises = [], library()
+    for repo in [store.repo(name)] if name else store.repos():
+        concept_map = repo["concept_map"]
+        if not concept_map:
+            continue
+        try:
+            files = store.code_files(repo["path"], concept_map["commit"])
+        except (store.UserError, OSError):
+            files = []  # the repository moved; its library still works
+        mine, claimed, topics = [e for e in exercises if e["repo"] == repo["name"]], set(), []
+        for t in concept_map.get("topics") or [{"id": None, "name": "All concepts", "domain": "Not sorted into topics", "explored": None, "paths": []}]:
+            concepts = [c for c in concept_map["concepts"] if c.get("topic") == t["id"]]
+            inside = {f for f in files if any(f == p.rstrip("/") or f.startswith(p.rstrip("/") + "/") for p in t["paths"])}
+            claimed |= inside
+            topics.append({**t, "code_files": len(inside), "files_cited": len({s["file"] for c in concepts for s in c["sources"]}), "concepts": [
+                {**c, "exercises": [e for e in mine if e["concepts"][0] == c["id"]],
+                 "also_in": [{"id": e["id"], "title": e["title"]} for e in mine if c["id"] in e["concepts"][1:]]} for c in concepts]})
+        unclaimed = Counter("/".join(f.split("/")[:-1][:2]) or "." for f in files if f not in claimed)
+        found.append({"repo": repo["name"], "commit": concept_map["commit"], "code_files": len(files), "topics": topics,
+                      "unclaimed": dict(unclaimed.most_common()) if concept_map.get("topics") else {}})
+    return found
 
 
 def assign(exercise_id, reason, now=None):
@@ -129,8 +201,10 @@ def assign(exercise_id, reason, now=None):
     subs = [s for s in submissions() if s["exercise_id"] == exercise_id]
     write = "Write and publish a new exercise for one of the recommendations instead."
     if any(s["accepted"] for s in subs):
-        if not any(c["status"] in ("due_for_review", "assisted") for c in evidence(now) if c["concept"] in ex["concepts"]):
-            raise store.UserError(f"{exercise_id} is already solved and none of its concepts is due for review. {write}")
+        if not any(c["status"] in REPEAT for c in evidence(now) if (c["repo"], c["concept"]) == (ex["provenance"]["repo"], ex["concepts"][0])):
+            raise store.UserError(f"{exercise_id} is already solved and its concept is not due for review. {write}")
+    if subs and subs[-1]["helped"] and now - subs[-1]["created"] < DAY:
+        raise store.UserError(f"{exercise_id} was solved or tried with help within the last day, so it would only test memory. {write}")
     if subs and not subs[-1]["accepted"] and now - subs[-1]["created"] < DAY:
         raise store.UserError(f"{exercise_id} was failed within the last day, and the user knows that. {write} An easier variation that isolates the failed rule fits well.")
     return {"assigned": exercise_id, "answered_session": store.answer_session(exercise_id, reason)}

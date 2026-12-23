@@ -17,11 +17,17 @@ PROMPT = (
     "or write and publish a new one. You are done when the publish or assign result says answered_session is true. "
     "Never modify the user's repositories. Put working files in the current directory."
 )
+EXTEND = (
+    "Extend the CodeProbe exercise library of the repository {repo}. First read the CodeProbe guide (`{cli} guide`, or the get_guide tool) "
+    "and follow its section 'Extending a library'. Work through topics that are unexplored or have concepts without an exercise. "
+    "Publish only exercises that teach something the library does not have yet; stop when you find no more, and say what you left out. "
+    "Never modify the user's repositories. Put working files in the current directory."
+)
 _running = {}
 
 
-def prompt():
-    return PROMPT.format(cli=f"{sys.executable} -m codeprobe")
+def prompt(text=PROMPT, **values):
+    return text.format(cli=f"{sys.executable} -m codeprobe", **values)
 
 
 def config():

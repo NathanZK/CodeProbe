@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "work-table-with-leases",
   "title": "Who Holds This Job?",
-  "difficulty": "easy",
+  "difficulty": "medium",
   "concepts": [
     "lease-with-ownership-token"
   ],
@@ -97,7 +97,7 @@
       },
       {
         "name": "a job whose worker went silent is handed out again",
-        "explanation": "The first claim expired at 10 without a renewal, so the job was available at 12.",
+        "explanation": "The first claim expired at 10 without a renewal, so the job was available at 12. The new token replaces the old one.",
         "init": [
           10
         ],
@@ -187,7 +187,8 @@
               2
             ]
           }
-        ]
+        ],
+        "explanation": "`fail` gives the job back at once, without waiting for the end of the lease."
       }
     ],
     "hidden": [
@@ -1288,11 +1289,201 @@
             ]
           }
         ]
+      },
+      {
+        "name": "a worker reports a failure after its time",
+        "feedback": "Expiry alone does not take the job away from its worker. Nobody else had claimed it.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          },
+          {
+            "call": "renew",
+            "args": [
+              "feb",
+              2,
+              12
+            ],
+            "expect": true
+          },
+          {
+            "call": "fail",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              13
+            ],
+            "expect": [
+              "jan",
+              3
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a claim for one job leaves the other late worker alone",
+        "feedback": "A late worker lost its job although nobody else had claimed it.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              10
+            ],
+            "expect": [
+              "jan",
+              3
+            ]
+          },
+          {
+            "call": "complete",
+            "args": [
+              "feb",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              11
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "tokens go on after a job is completed",
+        "feedback": "A token was given out twice.",
+        "init": [
+          10
+        ],
+        "steps": [
+          {
+            "call": "add",
+            "args": [
+              "jan"
+            ],
+            "expect": true
+          },
+          {
+            "call": "add",
+            "args": [
+              "feb"
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              0
+            ],
+            "expect": [
+              "jan",
+              1
+            ]
+          },
+          {
+            "call": "complete",
+            "args": [
+              "jan",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "claim",
+            "args": [
+              1
+            ],
+            "expect": [
+              "feb",
+              2
+            ]
+          }
+        ]
       }
     ]
   },
   "reference_solution": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}  # job -> [token, expires_at, done], in the order added\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n",
-  "explanation": "Two questions look alike but need different data. *May someone else take this job?* depends on the expiry. *May this caller still change it?* depends only on whether its token is the one stored on the job. A new claim replaces the stored token, so it locks out the previous worker without having to reach it. `complete` and `fail` clear the token, so a repeated or late report is refused as well.\n\nExpiry is only a guess that the worker died. If the guess is wrong and nobody took the job, accepting the late result saves the work.\n\nIn ChessProbe, `DerivedProcessingCoordinator.claimDerivedProcessing` stamps an archive's row with a random `workerToken` and a 30-minute `leaseExpiresAt`. `renewDerivedProcessingLease`, `completeDerivedProcessing` and `failDerivedProcessing` change the row only if it is still being processed under the same token, and do not look at the expiry. `GameImportService.claimLockedJob` makes the same token check for import jobs, and `completeLeasedArtifact` puts it in the `WHERE` clause of the update. The real code also needs row locks or a single conditional `UPDATE`, because workers run at the same time. It also limits retries of continuation artifacts, and reopens an archive when new games are added to it.",
+  "takeaway": "A lease answers \"may someone else start?\", and a token answers \"may this one still write?\". You need both, because a worker that seems dead may only be slow. The new token locks out the old worker without having to reach it. This is a fencing token; look for it where jobs, leader elections or distributed locks have a time limit.",
+  "explanation": "The tempting solution stores only the time at which the claim expires:\n\n1. Worker 1 claims jan and then hangs.\n2. The lease ends, and worker 2 claims jan.\n3. Worker 1 wakes up and reports `complete`. The job is finished, although worker 2 is in the middle of it.\n\nTwo questions look alike and need different data:\n\n- **May someone else take this job?** That depends on the time.\n- **May this caller still change it?** That depends only on whether its token is the one stored on the job.\n\nA new claim replaces the stored token, so it locks out the previous worker. `complete` and `fail` clear the token, so a repeated or late report is refused as well.\n\nExpiry is only a guess that the worker died. If nobody took the job, the guess did no harm, and accepting the late result saves the work.\n\nJobs keep their place in the list. A job that failed or expired is found again before newer ones, without any sorting.\n\n**Still missing for production:** workers claim at the same time. Finding a job and writing the token must be one step, for example an `UPDATE` with the condition in its `WHERE`. And the results that a worker writes elsewhere should check the token too. Otherwise the old worker is kept out of this table only.",
   "wrong_solutions": [
     {
       "why": "Checks that the job is claimed but not by whom, so a replaced worker can finish it",
@@ -1321,6 +1512,18 @@
     {
       "why": "Hands out waiting jobs first and takes over expired ones only when none are waiting",
       "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for job, entry in sorted(self.jobs.items(), key=lambda item: item[1][0] is not None):\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n"
+    },
+    {
+      "why": "Refuses a late failure report",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}  # job -> [token, expires_at, done], in the order added\n        self.last_token = 0\n        self.now = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        self.now = now\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        self.now = now\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None or self.now >= entry[1]:\n            return False\n        entry[0] = None\n        return True\n"
+    },
+    {
+      "why": "Each claim first takes all expired jobs away from their workers, not only the one it hands out",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease = lease\n        self.jobs = {}  # job -> [token, expires_at, done], in the order added\n        self.last_token = 0\n\n    def add(self, job):\n        if job in self.jobs:\n            return False\n        self.jobs[job] = [None, None, False]\n        return True\n\n    def claim(self, now):\n        for entry in self.jobs.values():\n            if entry[0] is not None and entry[1] <= now:\n                entry[0] = None\n        for job, entry in self.jobs.items():\n            token, expires_at, done = entry\n            if done or (token is not None and now < expires_at):\n                continue\n            self.last_token += 1\n            entry[0], entry[1] = self.last_token, now + self.lease\n            return [job, self.last_token]\n        return None\n\n    def _held(self, job, token):\n        entry = self.jobs.get(job)\n        return entry if entry is not None and entry[0] == token else None\n\n    def renew(self, job, token, now):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[1] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0], entry[2] = None, True\n        return True\n\n    def fail(self, job, token):\n        entry = self._held(job, token)\n        if entry is None:\n            return False\n        entry[0] = None\n        return True\n"
+    },
+    {
+      "why": "Takes the next token from the jobs that are still open, so tokens are used again after a completion",
+      "code": "class WorkTable:\n    def __init__(self, lease):\n        self.lease, self.known, self.jobs = lease, set(), {}\n\n    def add(self, job):\n        if job in self.known:\n            return False\n        self.known.add(job)\n        self.jobs[job] = {\"token\": 0, \"held\": False, \"until\": 0}\n        return True\n\n    def claim(self, now):\n        for job, entry in self.jobs.items():\n            if not entry[\"held\"] or entry[\"until\"] <= now:\n                token = max(e[\"token\"] for e in self.jobs.values()) + 1\n                entry.update(token=token, held=True, until=now + self.lease)\n                return [job, token]\n        return None\n\n    def _holds(self, job, token):\n        return job in self.jobs and self.jobs[job][\"held\"] and self.jobs[job][\"token\"] == token\n\n    def renew(self, job, token, now):\n        if not self._holds(job, token):\n            return False\n        self.jobs[job][\"until\"] = now + self.lease\n        return True\n\n    def complete(self, job, token):\n        if not self._holds(job, token):\n            return False\n        del self.jobs[job]\n        return True\n\n    def fail(self, job, token):\n        if not self._holds(job, token):\n            return False\n        self.jobs[job][\"held\"] = False\n        return True\n"
     }
   ],
   "generated_by": "Claude Code",
@@ -1349,6 +1552,6 @@
         "note": "Same check as a conditional UPDATE"
       }
     ],
-    "abstraction": "Keeps the expiring claim, takeover and the token check on every later write. Database rows, transactions, row locks, retry limits and reopening are gone; numbered tokens replace random UUIDs, and the table picks the next job itself."
+    "abstraction": "Keeps the expiring claim, takeover and the token check on every later write. Database rows, transactions, row locks, retry limits and reopening are gone; numbered tokens replace random UUIDs, and the table picks the next job itself.\n\nIn ChessProbe, `DerivedProcessingCoordinator.claimDerivedProcessing` stamps an archive's row with a random `workerToken` and a 30-minute `leaseExpiresAt`. `renewDerivedProcessingLease`, `completeDerivedProcessing` and `failDerivedProcessing` change the row only if it is still being processed under the same token, and do not look at the expiry. `GameImportService.claimLockedJob` makes the same token check for import jobs, and `completeLeasedArtifact` puts it in the `WHERE` clause of the update. The real code also needs row locks or a single conditional `UPDATE`, because workers run at the same time. It also limits retries of continuation artifacts, and reopens an archive when new games are added to it."
   }
 }
