@@ -29,7 +29,8 @@
           "symbol": "completeLeasedArtifact",
           "note": "UPDATE ... WHERE leaseToken = :leaseToken"
         }
-      ]
+      ],
+      "idea": "Handing out work"
     },
     {
       "id": "bounded-retry-accounting",
@@ -54,7 +55,8 @@
           "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
           "symbol": "recoverEligiblePositions"
         }
-      ]
+      ],
+      "idea": "Trying again"
     },
     {
       "id": "reopen-completed-work",
@@ -74,14 +76,17 @@
           "symbol": "recordArchive",
           "note": "Reopens only when new games were added"
         }
-      ]
+      ],
+      "idea": "Handing out work"
     },
     {
       "id": "generation-guarded-cache",
       "name": "Generation-guarded cache fill",
       "summary": "Each account has a generation counter that invalidation bumps; an index built under an older generation is returned but not cached. Without the guard a build that began before an import finishes after the invalidation and caches stale positions indefinitely.",
       "importance": 3,
-      "prerequisites": [],
+      "prerequisites": [
+        "stale-async-response-guards"
+      ],
       "sources": [
         {
           "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/PositionSimilarityCache.kt",
@@ -97,7 +102,8 @@
           "symbol": "invalidateSimilarityCachesAfterCommit",
           "note": "Invalidation waits for the commit"
         }
-      ]
+      ],
+      "idea": "Reading data that changes"
     },
     {
       "id": "versioned-consistent-read",
@@ -115,7 +121,8 @@
           "symbol": "finish",
           "note": "Records the outcome before the job leaves the queue"
         }
-      ]
+      ],
+      "idea": "Reading data that changes"
     },
     {
       "id": "serial-queue-per-key",
@@ -136,7 +143,8 @@
           "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/SimilarityConcurrencyManager.kt",
           "symbol": "withPermitOrFallback"
         }
-      ]
+      ],
+      "idea": "Handing out work"
     },
     {
       "id": "idempotent-insert-and-adopt",
@@ -165,7 +173,8 @@
           "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
           "symbol": "ensureDerivedProcessingRecord"
         }
-      ]
+      ],
+      "idea": "One winner"
     },
     {
       "id": "cancel-complete-arbitration",
@@ -182,7 +191,8 @@
           "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
           "symbol": "completeJob"
         }
-      ]
+      ],
+      "idea": "One winner"
     },
     {
       "id": "paced-retry-with-backoff",
@@ -199,7 +209,8 @@
           "file": "backend/src/main/kotlin/com/chessprobe/service/ChessComClient.kt",
           "symbol": "calculateBackoffMs"
         }
-      ]
+      ],
+      "idea": "Trying again"
     },
     {
       "id": "engine-watchdog-recovery",
@@ -216,7 +227,8 @@
           "file": "backend/src/main/kotlin/com/chessprobe/service/StockfishService.kt",
           "symbol": "handleCandidateFailure"
         }
-      ]
+      ],
+      "idea": "Trying again"
     },
     {
       "id": "checkpoint-interval-progress",
@@ -233,7 +245,9 @@
           "file": "backend/src/main/kotlin/com/chessprobe/service/PracticedPositionProgressService.kt",
           "symbol": "row"
         }
-      ]
+      ],
+      "idea": "Dates and time zones",
+      "no_exercise": "Specific to this product; little to transfer."
     },
     {
       "id": "bm25-inverted-index",
@@ -250,7 +264,9 @@
           "file": "backend/src/main/kotlin/com/chessprobe/similarity/PositionInvertedIndex.kt",
           "symbol": "PositionInvertedIndex"
         }
-      ]
+      ],
+      "idea": "Search and ranking",
+      "no_exercise": "A known formula to look up, not a decision to work out."
     },
     {
       "id": "relaxed-mutual-neighbours",
@@ -263,7 +279,8 @@
           "file": "backend/src/main/kotlin/com/chessprobe/similarity/clustering/RelaxedMnnGraphBuilder.kt",
           "symbol": "isEligibleEdge"
         }
-      ]
+      ],
+      "idea": "Things that depend on each other"
     },
     {
       "id": "stale-async-response-guards",
@@ -277,23 +294,23 @@
           "symbol": "useJobPolling",
           "note": "Suppresses poll results after cancellation or job replacement."
         }
-      ]
+      ],
+      "idea": "Late and out-of-order messages"
     },
     {
       "id": "cancelled-job-lifecycle",
       "name": "Cancelled background job lifecycle",
       "summary": "Cancellation is recorded immediately and respected by poll cleanup so a late status response cannot revive a cancelled discovery job.",
       "importance": 3,
-      "prerequisites": [
-        "stale-async-response-guards"
-      ],
+      "prerequisites": [],
       "sources": [
         {
           "file": "frontend/src/hooks/useClusterLibrary.ts",
           "symbol": "useBuildActions",
           "note": "Starts and cancels recurring discovery."
         }
-      ]
+      ],
+      "idea": "One winner"
     }
   ]
 }

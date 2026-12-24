@@ -1,0 +1,1808 @@
+{
+ "schema_version": 2,
+ "id": "keep-the-start-and-the-end",
+ "title": "Keep the Start and the End",
+ "difficulty": "easy",
+ "concepts": [
+  "bounded-output"
+ ],
+ "learning_objectives": [
+  "Keep memory limited while data keeps coming",
+  "Handle the change from \"everything fits\" to \"something is missing\""
+ ],
+ "statement": "A program prints without end. The person who looks for the fault needs the first lines, where it began, and the last ones, where it stopped. The middle can go.\n\nImplement `Log(first, last)`:\n\n- `write(text)` adds text at the end.\n- `read()` returns what is kept. As long as at most `first + last` characters were written, that is everything, unchanged. After that it is the first `first` characters, then `[N left out]`, then the last `last` characters. `N` is the number of characters that are missing.\n\nA program can write far more than fits into memory. So the object may never keep more than about `first + last` characters, plus the text of the current call.",
+ "constraints": [
+  "0 <= first, last <= 10 000",
+  "At most 100 000 calls of `write`, together up to 1 000 000 000 characters",
+  "One text has at most 5 000 000 characters and may be empty"
+ ],
+ "requirements": [
+  {
+   "id": "complete",
+   "text": "Everything is returned unchanged while it fits"
+  },
+  {
+   "id": "ends",
+   "text": "Afterwards exactly the first and the last characters are kept"
+  },
+  {
+   "id": "count",
+   "text": "The number of missing characters is exact"
+  },
+  {
+   "id": "memory",
+   "text": "Memory does not grow with the amount of text"
+  },
+  {
+   "id": "reading",
+   "text": "Reading changes nothing, and writing goes on afterwards"
+  }
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Log"
+ },
+ "support_code": "class Digits(str):\n    \"\"\"A text with n characters: 01234567890123...\"\"\"\n\n    def __new__(cls, n):\n        return super().__new__(cls, (\"0123456789\" * (n // 10 + 1))[:n])\n",
+ "starter_code": "class Log:\n\n    def __init__(self, first: int, last: int):\n        ...\n\n    def write(self, text: str) -> None:\n        \"\"\"Add text at the end.\"\"\"\n        ...\n\n    def read(self) -> str:\n        \"\"\"Return what is kept, with the number of missing characters.\"\"\"\n        ...\n",
+ "hints": [
+  "A new text can belong to the start, to the end, or to both. How do you split it?",
+  "What is `text[-0:]` in Python?",
+  "Fill the start first. Everything else goes to the end, which is cut after every write. Count all characters."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "everything fits",
+    "explanation": "Five characters fit into 3 + 2, so nothing is missing.",
+    "init": [
+     3,
+     2
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "ab"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "cde"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "abcde"
+     }
+    ]
+   },
+   {
+    "name": "the middle is missing",
+    "explanation": "Eight characters were written and five are kept.",
+    "init": [
+     3,
+     2
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "abcd"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "efgh"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "abc[3 left out]gh"
+     }
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "one more than fits",
+    "covers": [
+     "ends",
+     "count",
+     "complete"
+    ],
+    "feedback": "The change between complete and shortened is off by one.",
+    "edge": true,
+    "init": [
+     3,
+     2
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "abcdef"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "abc[1 left out]ef"
+     }
+    ]
+   },
+   {
+    "name": "exactly full",
+    "covers": [
+     "complete"
+    ],
+    "edge": true,
+    "init": [
+     2,
+     2
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "a"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "bcd"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "abcd"
+     }
+    ]
+   },
+   {
+    "name": "one character at a time",
+    "covers": [
+     "ends",
+     "count"
+    ],
+    "feedback": "Small pieces give another result than one large text.",
+    "init": [
+     2,
+     3
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "1"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "2"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "3"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "4"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "5"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "6"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "7"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "12[2 left out]567"
+     }
+    ]
+   },
+   {
+    "name": "no end",
+    "covers": [
+     "ends",
+     "count"
+    ],
+    "feedback": "With `last` = 0 nothing is kept at the end.",
+    "edge": true,
+    "init": [
+     2,
+     0
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "abcd"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "ab[2 left out]"
+     },
+     {
+      "call": "write",
+      "args": [
+       "ef"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "ab[4 left out]"
+     }
+    ]
+   },
+   {
+    "name": "no start",
+    "covers": [
+     "ends"
+    ],
+    "edge": true,
+    "init": [
+     0,
+     2
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "abc"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "[1 left out]bc"
+     }
+    ]
+   },
+   {
+    "name": "nothing at all",
+    "covers": [
+     "complete",
+     "count"
+    ],
+    "edge": true,
+    "init": [
+     0,
+     0
+    ],
+    "steps": [
+     {
+      "call": "read",
+      "args": [],
+      "expect": ""
+     },
+     {
+      "call": "write",
+      "args": [
+       ""
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": ""
+     },
+     {
+      "call": "write",
+      "args": [
+       "x"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "[1 left out]"
+     }
+    ]
+   },
+   {
+    "name": "reading in between",
+    "covers": [
+     "reading"
+    ],
+    "feedback": "A read changed what comes later.",
+    "init": [
+     1,
+     2
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "abcd"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "a[1 left out]cd"
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "a[1 left out]cd"
+     },
+     {
+      "call": "write",
+      "args": [
+       "e"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "a[2 left out]de"
+     }
+    ]
+   },
+   {
+    "name": "a short text after a long one",
+    "covers": [
+     "ends"
+    ],
+    "feedback": "The end must be made of several writes.",
+    "init": [
+     1,
+     4
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       "abcdefgh"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "i"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       "j"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "a[5 left out]ghij"
+     }
+    ]
+   },
+   {
+    "name": "a very chatty program",
+    "covers": [
+     "memory",
+     "count"
+    ],
+    "feedback": "The whole output was kept in memory.",
+    "edge": true,
+    "init": [
+     5,
+     5
+    ],
+    "steps": [
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       {
+        "$new": "Digits",
+        "args": [
+         5000000
+        ]
+       }
+      ]
+     },
+     {
+      "call": "read",
+      "args": [],
+      "expect": "01234[599999990 left out]56789"
+     }
+    ]
+   }
+  ]
+ },
+ "reference_solution": "class Log:\n    def __init__(self, first: int, last: int):\n        self.first, self.last = first, last\n        self.start, self.end, self.size = \"\", \"\", 0\n\n    def write(self, text: str) -> None:\n        \"\"\"Add text at the end.\"\"\"\n        self.size += len(text)\n        room = self.first - len(self.start)\n        self.start += text[:room]\n        self.end += text[room:]\n        if len(self.end) > self.last:\n            self.end = self.end[len(self.end) - self.last:]\n\n    def read(self) -> str:\n        \"\"\"Return what is kept, with the number of missing characters.\"\"\"\n        missing = self.size - len(self.start) - len(self.end)\n        if missing:\n            return f\"{self.start}[{missing} left out]{self.end}\"\n        return self.start + self.end\n",
+ "takeaway": "Output without a limit needs a limit at the moment it arrives, not when somebody reads it. Keep both ends and say how much is missing, so that nobody takes a shortened text for the whole one. This fits logs, answers of other programs, error messages and previews.",
+ "explanation": "It is easy to collect everything and shorten it when somebody reads. The result is right, but a program that prints for an hour fills the memory first. The limit has to work in `write`.\n\nEach text is split at one place: what still fits goes to the start, and everything else to the end. Then the end is cut to its last `last` characters. Written as `end[-last:]` this fails for `last = 0`, because `-0` is `0` and the slice returns everything.\n\nOne counter for all characters gives the number of missing ones. It can be computed at any time, so `read` changes nothing.\n\n**Another way** is a ring buffer for the end. It avoids copying the end on each call, which matters when `last` is large and the texts are tiny.\n\n**Still missing for production:** the cut can go through the middle of a line or of a multi-byte character, if you count bytes.",
+ "wrong_solutions": [
+  {
+   "why": "Keeps everything and cuts when reading",
+   "breaks": [
+    "memory"
+   ],
+   "code": "class Log:\n    def __init__(self, first: int, last: int):\n        self.first, self.last = first, last\n        self.start, self.end, self.size = \"\", \"\", 0\n\n    def write(self, text: str) -> None:\n        \"\"\"Add text at the end.\"\"\"\n        self.size += len(text)\n        self.parts = getattr(self, \"parts\", [])\n        self.parts.append(text + \"\")\n        self.text = getattr(self, \"text\", \"\") + text\n\n    def read(self) -> str:\n        \"\"\"Return what is kept, with the number of missing characters.\"\"\"\n        text = getattr(self, \"text\", \"\")\n        missing = len(text) - self.first - self.last\n        if missing <= 0:\n            return text\n        return f\"{text[:self.first]}[{missing} left out]{text[len(text) - self.last:]}\"\n"
+  },
+  {
+   "why": "Cuts the end with a negative index, which keeps everything for 0",
+   "breaks": [
+    "ends"
+   ],
+   "code": "class Log:\n    def __init__(self, first: int, last: int):\n        self.first, self.last = first, last\n        self.start, self.end, self.size = \"\", \"\", 0\n\n    def write(self, text: str) -> None:\n        \"\"\"Add text at the end.\"\"\"\n        self.size += len(text)\n        room = self.first - len(self.start)\n        self.start += text[:room]\n        self.end += text[room:]\n        self.end = self.end[-self.last:]\n\n    def read(self) -> str:\n        \"\"\"Return what is kept, with the number of missing characters.\"\"\"\n        missing = self.size - len(self.start) - len(self.end)\n        if missing:\n            return f\"{self.start}[{missing} left out]{self.end}\"\n        return self.start + self.end\n"
+  },
+  {
+   "why": "Counts only what was cut in the last call",
+   "breaks": [
+    "count"
+   ],
+   "code": "class Log:\n    def __init__(self, first: int, last: int):\n        self.first, self.last = first, last\n        self.start, self.end, self.size = \"\", \"\", 0\n\n    def write(self, text: str) -> None:\n        \"\"\"Add text at the end.\"\"\"\n        self.size = len(self.start) + len(self.end) + len(text)\n        room = self.first - len(self.start)\n        self.start += text[:room]\n        self.end += text[room:]\n        if len(self.end) > self.last:\n            self.end = self.end[len(self.end) - self.last:]\n\n    def read(self) -> str:\n        \"\"\"Return what is kept, with the number of missing characters.\"\"\"\n        missing = self.size - len(self.start) - len(self.end)\n        if missing:\n            return f\"{self.start}[{missing} left out]{self.end}\"\n        return self.start + self.end\n"
+  },
+  {
+   "why": "Keeps only the end of the last text",
+   "breaks": [
+    "ends"
+   ],
+   "code": "class Log:\n    def __init__(self, first: int, last: int):\n        self.first, self.last = first, last\n        self.start, self.end, self.size = \"\", \"\", 0\n\n    def write(self, text: str) -> None:\n        \"\"\"Add text at the end.\"\"\"\n        self.size += len(text)\n        room = self.first - len(self.start)\n        self.start += text[:room]\n        self.end = text[room:] or self.end\n        if len(self.end) > self.last:\n            self.end = self.end[len(self.end) - self.last:]\n\n    def read(self) -> str:\n        \"\"\"Return what is kept, with the number of missing characters.\"\"\"\n        missing = self.size - len(self.start) - len(self.end)\n        if missing:\n            return f\"{self.start}[{missing} left out]{self.end}\"\n        return self.start + self.end\n"
+  },
+  {
+   "why": "Forgets the text after reading",
+   "breaks": [
+    "reading"
+   ],
+   "code": "class Log:\n    def __init__(self, first: int, last: int):\n        self.first, self.last = first, last\n        self.start, self.end, self.size = \"\", \"\", 0\n\n    def write(self, text: str) -> None:\n        \"\"\"Add text at the end.\"\"\"\n        self.size += len(text)\n        room = self.first - len(self.start)\n        self.start += text[:room]\n        self.end += text[room:]\n        if len(self.end) > self.last:\n            self.end = self.end[len(self.end) - self.last:]\n\n    def read(self) -> str:\n        \"\"\"Return what is kept, with the number of missing characters.\"\"\"\n        missing = self.size - len(self.start) - len(self.end)\n        if missing:\n            shown = f\"{self.start}[{missing} left out]{self.end}\"\n            self.end, self.size = \"\", len(self.start)\n            return shown\n        return self.start + self.end\n"
+  },
+  {
+   "why": "Shows the note as soon as the end is in use",
+   "breaks": [
+    "complete"
+   ],
+   "code": "class Log:\n    def __init__(self, first: int, last: int):\n        self.first, self.last = first, last\n        self.start, self.end, self.size = \"\", \"\", 0\n\n    def write(self, text: str) -> None:\n        \"\"\"Add text at the end.\"\"\"\n        self.size += len(text)\n        room = self.first - len(self.start)\n        self.start += text[:room]\n        self.end += text[room:]\n        if len(self.end) > self.last:\n            self.end = self.end[len(self.end) - self.last:]\n\n    def read(self) -> str:\n        \"\"\"Return what is kept, with the number of missing characters.\"\"\"\n        missing = self.size - len(self.start) - len(self.end)\n        if self.end:\n            return f\"{self.start}[{missing} left out]{self.end}\"\n        return self.start + self.end\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/shim.py",
+    "symbol": "Captured",
+    "note": "print() output of a submission, capped so that it cannot exhaust memory"
+   }
+  ],
+  "abstraction": "Keeps the limit at the moment of writing. `Captured` keeps only the start; keeping the end and counting what is missing are additions."
+ }
+}

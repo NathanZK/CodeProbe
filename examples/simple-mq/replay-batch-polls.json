@@ -3,7 +3,6 @@
   "id": "replay-batch-polls",
   "title": "Who Gets Which Message?",
   "difficulty": "easy",
-  "variant_of": "messages-return-after-lease",
   "concepts": [
     "visibility-timeout"
   ],
@@ -61,7 +60,8 @@
             "a",
             "b"
           ]
-        ]
+        ],
+        "explanation": "All three are available, but the poll asks for two. The ones added first are taken."
       },
       {
         "name": "a received message is hidden, then comes back",
@@ -96,7 +96,8 @@
           [
             "a"
           ]
-        ]
+        ],
+        "explanation": "Received at 0, a is hidden until 5. At 4 it is still hidden, at 5 it is available again."
       }
     ],
     "hidden": [
@@ -505,11 +506,101 @@
             "d"
           ]
         ]
+      },
+      {
+        "name": "names that are not in alphabetical order",
+        "feedback": "The poll did not receive the messages that were enqueued earliest.",
+        "args": [
+          [
+            [
+              "m9",
+              0
+            ],
+            [
+              "m2",
+              0
+            ],
+            [
+              "m5",
+              0
+            ]
+          ],
+          5,
+          [
+            [
+              0,
+              2
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "m9",
+            "m2"
+          ],
+          [
+            "m5"
+          ]
+        ]
+      },
+      {
+        "name": "returning messages whose names are not in alphabetical order",
+        "feedback": "After its timeout, a message was no longer where it had been in the queue.",
+        "args": [
+          [
+            [
+              "z",
+              0
+            ],
+            [
+              "a",
+              0
+            ],
+            [
+              "m",
+              3
+            ]
+          ],
+          2,
+          [
+            [
+              0,
+              1
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              4,
+              3
+            ]
+          ]
+        ],
+        "expect": [
+          [
+            "z"
+          ],
+          [
+            "z"
+          ],
+          [
+            "z",
+            "a",
+            "m"
+          ]
+        ]
       }
     ]
   },
   "reference_solution": "def replay_polls(messages, timeout, polls):\n    queue = [list(message) for message in messages]\n    received = []\n    for now, count in polls:\n        batch = []\n        for message in queue:\n            if len(batch) == count:\n                break\n            if message[1] <= now:\n                message[1] = now + timeout\n                batch.append(message[0])\n        received.append(batch)\n    return received\n",
-  "explanation": "Two facts about a message do two different jobs. `visible_at` only decides **whether** a message may be received; the enqueue position only decides **which comes first**. So the list is never reordered: each poll walks it from the front, passes over hidden messages without stopping, and updates the deadline of exactly those it takes. Walking once also means that no message can be received twice by one poll, even with a timeout of zero.\n\nIn the repository, `findLockAndUpdateMessageAtomic` in `MessageRepository.kt` makes the same separation in SQL: `WHERE visible_at <= :now` filters, `ORDER BY created_at ASC` orders, and the `UPDATE` sets only `visible_at` and `delivery_count`, never `created_at`. It takes one message per call (`LIMIT 1`), not a batch. It also handles what this exercise leaves out: `FOR UPDATE SKIP LOCKED` keeps two concurrent consumers off the same row, and messages that reach `max_deliveries` are no longer delivered.",
+  "takeaway": "Keep two questions apart: which items may be taken now, and which of them comes first. The first is a filter and the second an order, and neither should change the other's data. In SQL that is WHERE and ORDER BY. Schedulers, print queues and retry lists go wrong when \"not now\" silently turns into \"at the end\".",
+  "explanation": "The tempting solution takes messages from the front and puts them back at the end when they are hidden:\n\n1. a and b are in the queue. A poll takes a, and a goes to the end: b, a.\n2. Later both are available. The next poll takes b first, although a was added first.\n\nTwo facts about a message do two different jobs. `visible_at` decides only **whether** it can be received. Its place in the list decides only **which comes first**. So the list is never reordered.\n\nEach poll walks through the list from the front, passes over hidden messages without stopping, and changes the time of exactly those that it takes. Stopping at the first hidden message is the other usual mistake: it blocks everything behind it.\n\nWalking once also means that no poll receives a message twice, even with a timeout of 0.\n\n**Another way:** two heaps, one for available messages sorted by place, and one for hidden ones sorted by time. That is faster when millions of messages are hidden, and it is more code to get right.\n\n**Still missing for production:** two workers poll at the same time. In SQL, `FOR UPDATE SKIP LOCKED` gives each of them different rows.",
+  "variant_of": "messages-return-after-lease",
   "wrong_solutions": [
     {
       "why": "Stops at the first hidden message, so it blocks everything behind it",
@@ -534,6 +625,14 @@
     {
       "why": "Keeps a message hidden at the exact instant it should become available",
       "code": "def replay_polls(messages, timeout, polls):\n    queue = [list(m) for m in messages]\n    received = []\n    for now, count in polls:\n        taken = [m for m in queue if m[1] < now][:count]\n        for m in taken:\n            m[1] = now + timeout\n        received.append([m[0] for m in taken])\n    return received\n"
+    },
+    {
+      "why": "Hands messages out in the order of their names; in all current cases that is the order in which they were enqueued",
+      "code": "def replay_polls(messages, timeout, polls):\n    visible_at = dict(messages)\n    received = []\n    for now, count in polls:\n        batch = sorted(m for m, at in visible_at.items() if at <= now)[:count]\n        for message in batch:\n            visible_at[message] = now + timeout\n        received.append(batch)\n    return received\n"
+    },
+    {
+      "why": "Keeps available messages in a heap of names instead of places",
+      "code": "import heapq\n\n\ndef replay_polls(messages, timeout, polls):\n    hidden = [(at, name) for name, at in messages]\n    heapq.heapify(hidden)\n    ready, received = [], []\n    for now, count in polls:\n        while hidden and hidden[0][0] <= now:\n            heapq.heappush(ready, heapq.heappop(hidden)[1])\n        batch = [heapq.heappop(ready) for _ in range(min(count, len(ready)))]\n        for name in batch:\n            heapq.heappush(hidden, (now + timeout, name))\n        received.append(batch)\n    return received\n"
     }
   ],
   "generated_by": "Claude Code (claude-opus-5-5)",
@@ -547,6 +646,6 @@
         "note": "Filters on visible_at, orders by created_at, and updates only the delivered row's visible_at and delivery_count"
       }
     ],
-    "abstraction": "Keeps the rule that visibility decides eligibility while enqueue time decides order. Polls take several messages instead of one; row locking, delivery limits, acknowledgement and dead-lettering are gone."
+    "abstraction": "Keeps the rule that visibility decides eligibility while enqueue time decides order. Polls take several messages instead of one; row locking, delivery limits, acknowledgement and dead-lettering are gone.\n\nIn the repository, `findLockAndUpdateMessageAtomic` in `MessageRepository.kt` makes the same separation in SQL: `WHERE visible_at <= :now` filters, `ORDER BY created_at ASC` orders, and the `UPDATE` sets only `visible_at` and `delivery_count`, never `created_at`. It takes one message per call (`LIMIT 1`), not a batch. It also handles what this exercise leaves out: `FOR UPDATE SKIP LOCKED` keeps two concurrent consumers off the same row, and messages that reach `max_deliveries` are no longer delivered."
   }
 }

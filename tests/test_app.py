@@ -113,6 +113,17 @@ def test_source_notes_open_with_the_solution(app, lease):
     assert store.help_used() == []
 
 
+def processes():
+    return subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout.splitlines()
+
+
+def descendants(pid):
+    pairs, found = [tuple(map(int, line.split())) for line in processes()], {pid}
+    while more := {child for child, parent in pairs if parent in found} - found:
+        found |= more
+    return found - {pid}
+
+
 def test_killed_while_grading(app):
     """kill -9 during a submission: the attempt is kept as interrupted and the sandbox does not linger."""
     import threading
@@ -120,12 +131,15 @@ def test_killed_while_grading(app):
     t = threading.Thread(target=lambda: pytest.raises(Exception, app.call, "/api/exercises/lease-is-free/submit", {"code": slow}))
     t.start()
     time.sleep(0.7)
+    running = descendants(app.proc.pid)
+    assert running, "the submission is not running yet"
     app.stop(signal.SIGKILL)
     t.join()
     app.start()
     assert app.call("/api/exercises/lease-is-free/attempts")[1][0]["status"] == "interrupted"
     time.sleep(6)
-    assert "codeprobe" not in subprocess.run(["pgrep", "-fl", "RLIMIT_CPU"], capture_output=True, text=True).stdout
+    alive = {int(line.split()[0]) for line in processes()}
+    assert not running & alive
 
 
 @pytest.mark.parametrize("headers", [{"Origin": "https://evil.example"}, {"Host": "evil.example"}, {"Origin": "null"}])
@@ -281,7 +295,7 @@ def test_mcp_server(lease):
         tool("get_brief"), "garbage", {"id": 3, "method": "no/such"}, tool("nonsense"), tool("validate_exercise"), tool("validate_exercise", exercise=broken),
         tool("publish_exercise", exercise=lease, reason="gap"), tool("get_history"), tool("export_exercise", id="ghost"))
     assert [r["id"] for r in replies] == [1, 2, "get_brief", None, 3, "nonsense", "validate_exercise", "validate_exercise", "publish_exercise", "get_history", "export_exercise"]
-    assert len(replies[1]["result"]["tools"]) == 10
+    assert len(replies[1]["result"]["tools"]) == 11
     assert "demo" in replies[2]["result"]["content"][0]["text"]
     assert "error" in replies[3] and replies[4]["error"]["code"] == -32601
     assert replies[5]["result"]["isError"] and replies[6]["result"]["isError"] and replies[10]["result"]["isError"]

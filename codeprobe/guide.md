@@ -12,6 +12,7 @@ Every operation exists twice. Use whichever you have:
 | Attempts and results | `codeprobe history [exercise-id]` | `get_history` |
 | Commits of a repository, or one with its diff | `codeprobe commits <repo> [--path FILE] [--show HASH]` | `get_commits` |
 | JSON schemas | `codeprobe schema exercise` / `concepts` | `get_schema` |
+| The library by topic, with the concept map | `codeprobe coverage [repo]` | `get_coverage` |
 | Save a concept map | `codeprobe concepts map.json` | `save_concepts` |
 | Check an exercise | `codeprobe validate ex.json` | `validate_exercise` |
 | Publish an exercise | `codeprobe publish ex.json --reason "..."` | `publish_exercise` |
@@ -39,9 +40,37 @@ Familiarity is not ability: code the user wrote or merged proves nothing. Only `
 
 Read the real code, not just the README. A concept is a mechanism this repository depends on, with the failure it prevents:
 "visibility timeout: a dequeued message comes back if its consumer dies", not "queues". Then read the commits: a fix for a race,
-a stale read or a lost update proves that the failure really happened here, and tests and design documents say which rules matter. Expect 5 to 15. Give each one its
+a stale read or a lost update proves that the failure really happened here, and tests and design documents say which rules matter. Give each one its
 sources (file and symbol), an importance from 1 to 3, and its prerequisites within the map. List every place that uses it,
-because frequency counts. When you update a map, keep the ids of concepts that still exist.
+because frequency counts. Name the general `idea` behind it in a few plain words ("One winner", "Doing it once"). The user browses by idea, across
+repositories, so reuse a name from `coverage` when one fits. If a concept makes no good exercise, say why in `no_exercise`. When you update a map, start from the one in `coverage` and keep the ids of concepts that still exist.
+
+First list the **topics**: the areas of the repository, grouped by engineering `domain`, with the `paths` they live in. Include the areas you
+did not read, with `explored: "no"`; that is how the user and the next agent see what is missing. `coverage` counts the code files under each
+topic and lists the code that no topic claims. For one practice session, exploring one or two topics is enough.
+
+There is no target number of concepts. For each topic look at the code, its tests, its constraints and migrations, its comments about past
+incidents, and what it does when something fails. For every candidate decide which of these it is:
+
+| Candidate | What to do |
+|---|---|
+| A different failure, invariant or decision | a new concept |
+| The same mechanism in another place or language | another source of the existing concept |
+| The same mechanism with a rule that changes the solution | the same concept; later an exercise with `variant_of` and `adds` |
+| The same rule with other names or numbers | nothing |
+
+The test: would someone who solved the first one still have to work something out? If not, it is not new.
+
+## Extending a library
+
+When the user asks for more exercises instead of a practice session:
+
+1. Read `coverage`. Work on topics that are not explored, then on concepts without an exercise, most important first.
+2. Explore a topic, save the map, then write exercises for it. Validate each one, repair it, publish it, and go on to the next.
+   A map you save adds to the saved one; `concepts --replace` also drops what is missing from it.
+3. A second exercise on a concept needs `variant_of` and `adds`: the behaviour it requires that the first does not. CodeProbe refuses it otherwise.
+4. Skip concepts that make no good exercise, such as a formula, a configuration or a framework feature. Say why in the concept's `no_exercise`.
+5. Stop when what is left would repeat what is there. Report what you published, what you dropped and why, and what is still unexplored.
 
 ## What makes a good exercise
 
@@ -50,13 +79,17 @@ because frequency counts. When you update a map, keep the ids of concepts that s
 - **Self-contained.** The statement never requires knowing the repository. Drop the framework, database and network; keep the
   rule that makes the problem hard.
 - **An implementation task.** The user writes a function or class from scratch, in 10 to 60 lines. No quizzes or reviews.
+  Or a debugging task, `"task": "fix"`: the starter is a complete program with one realistic fault. It passes the public cases and fails a hidden one.
+  Describe the symptom as a user would report it, never the place or the cause.
 - **Worth the time.** At least 10 minutes of thought for easy, 20 for medium. One comparison or one formula is not an exercise: put the
   rule into the behaviour around it. Not "is this message visible?", but "a queue where unacknowledged messages come back".
 - **Precise.** Every behaviour that a hidden case checks is stated in the statement or constraints, including ties, limits,
   boundary instants (`<` or `<=`), ordering and which exception is raised. Hidden cases test care, not guessing.
   This includes returned values: if a case expects token `1`, the statement says that tokens are 1, 2, 3 in order.
   It also includes repetition: say what happens when the same call comes twice, or before anything else has happened.
-- **Honest in difficulty.** easy: one rule. medium: interacting rules. hard: interleavings, or several invariants at once.
+- **Honest in difficulty.** easy: one idea, 10 to 20 minutes. medium: two ideas that interact, or one with an edge that is not obvious, 20 to 40.
+  hard: several interacting rules, overlapping calls that can interrupt each other in several places, or an algorithm that is not obvious.
+- **On a path.** Give an idea an easy exercise before its hard one. A concept with only a hard exercise is closed to most learners.
 - **Varied.** For a variation, set `variant_of` and change what must be reasoned about, not names and numbers.
 
 Do not name the trap in the statement, the title or the learning objectives. Concept ids, source files and symbols are also visible
@@ -67,7 +100,24 @@ misses a finished change" is an exercise; "keep the result only if its version e
 Before you validate, read your statement as the user will. If each sentence turns into one line of the solution ("insert, then read, then
 raise if the owner differs"), there is nothing to work out: widen it to the behaviour around that rule, such as retries, overlap or
 recovery, and describe only outcomes.
-Starter code has signatures and docstrings only. Hints go from a question to nearly the approach, never code.
+If calls overlap or a process can die, say who runs what: how many instances exist, what they share, and what is lost in a crash. Then test exactly
+that. Memory in an object that the statement calls one of several processes must not be enough to pass: in at least one race, let one of the calls be the
+other process, by calling the shared store directly with `on`. In three of our exercises a lock inside the object passed every case.
+Each public case has an `explanation`: which rule makes the result what it is. Do not repeat the result.
+Except for a debugging task, starter code has signatures and docstrings only. Hints go from a question to nearly the approach, never code.
+
+## Requirements, cases and mistakes
+
+Write the `requirements` before the cases: every rule a solution must obey, as something a caller can observe. Then:
+
+- each hidden case names the requirements it `covers`;
+- each wrong solution names the ones it `breaks`, and a hidden case covering each of them must reject it;
+- every requirement needs both. A rule that you cannot break in a plausible way is not a rule of this exercise.
+
+The number of cases says nothing by itself. For each requirement go through this list and add what applies: the normal case; the exact boundary and
+both sides of it; empty, missing and zero inputs; the same call twice; calls in another order; a call in every state, also after the end;
+failure half-way, then a retry; two keys that must not affect each other; the caller changing a list it passed in or got back; overlapping
+calls; inputs that a shortcut gets right by luck, such as sorted ones.
 
 ## Tests are data
 
@@ -137,20 +187,36 @@ which a lock inside the instance cannot protect) and include that as a wrong sol
 
 ## What validation checks
 
-1. The schema; unique case names; no hidden case that repeats a public one.
+1. The schema, format version 2; every requirement is covered and broken; unique case names; no hidden case that repeats a public one.
 2. Provenance: repository, commit, files and symbols exist; concepts are in the concept map. `symbol` must occur literally in the file.
 3. `reference_solution` passes every case, twice, and is not trivial (at least 10 statements, without `def` and `class` lines).
 4. `starter_code` loads and does not pass.
 5. Every wrong solution loads, passes at least one case, and is rejected by a hidden case. Write the mistakes a good engineer would
    really make. They are what proves that the tests test something.
-6. Every statement of the reference (except returns) is needed: CodeProbe removes them one at a time, and some case must fail. A report about
+6. Every statement of the reference (except `return`, `break` and `continue`) is needed: CodeProbe removes them one at a time, and some case must fail. A report about
    this means a missing case (often the empty or initial state, or calling something twice), an unstated rule, or redundant code.
    Each method is also called first on a new object, which must not hit state that was never set up.
-   Warnings name boundaries that no case hits exactly. Add those cases too.
+   It also moves boundaries, swaps operators, changes constants, fixes conditions to true or false and drops locks. Below 80 % rejected the
+   exercise is refused. Above it, `mutation.survivors` lists what no case noticed: add a case, or make sure the change makes no difference.
 7. Concurrent exercises: a race case exists, and some wrong solution is caught only by race cases.
 
-Passing validation does not make an exercise good. Before publishing, solve it once from the statement alone, and check that
-no hidden case surprises you. Also try to write a solution that is wrong but passes; if you can, add a case.
+### After solving
+
+- `takeaway`: two or three sentences that still help in another codebase. The rule, and how to recognise a place that needs it. Not a summary of the exercise.
+- `explanation`: first the tempting solution and the exact sequence in which it fails, step by step. Then why the solution works, another design and
+  its price, and what production still needs. Run the failing sequence before you describe it; a wrong claim here teaches something false.
+- How the repository does it goes into `provenance.abstraction`, not here. Someone who never saw the repository must be able to follow the explanation.
+
+### Before you publish
+
+Validation shows that an exercise is consistent, not that it is good. In CodeProbe's own library, 33 of 36 valid exercises had a demonstrable defect.
+You know the solution, so you cannot judge your own text. If you can start a subagent, start two that have not seen the source; otherwise play both roles
+after writing everything else:
+
+1. **A reader** gets only what the user sees. It lists every open question and every sentence it read twice, then solves the exercise. Each question is a
+   gap in the text, and each failure is either a real mistake or your fault.
+2. **An attacker** gets everything. It writes the wrong solutions a hurried engineer would write, and a correct one with another design. A wrong one that
+   passes needs a new case and goes into `wrong_solutions`. A correct one that fails means a case checks something the statement does not say.
 
 ## A complete exercise
 
@@ -158,7 +224,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
 
 ```json
 {
- "schema_version": 1,
+ "schema_version": 2,
  "id": "shared-retry-budget",
  "title": "Spend the Retry Budget",
  "difficulty": "medium",
@@ -175,6 +241,11 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
   "`now` never decreases from one call to the next",
   "At most 1000 calls per case"
  ],
+ "requirements": [
+  {"id": "limit", "text": "Granted costs within any window never exceed the limit"},
+  {"id": "expiry", "text": "A grant stops counting exactly one window after it was made"},
+  {"id": "refusal-is-free", "text": "A refused or invalid call changes nothing"}
+ ],
  "entry": {
   "kind": "class",
   "name": "RetryBudget"
@@ -189,6 +260,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
   "public": [
    {
     "name": "spends up to the limit",
+    "explanation": "The first two costs add up to exactly the limit of 3, so nothing is left for the third.",
     "init": [
      3,
      10
@@ -222,6 +294,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "old grants stop counting",
+    "explanation": "The grant made at 0 still counts at 5. At 11 more than one window has passed, so it no longer does.",
     "init": [
      2,
      10
@@ -257,6 +330,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
   "hidden": [
    {
     "name": "the exact instant a grant expires",
+    "covers": ["expiry"],
     "edge": true,
     "feedback": "The boundary of the window is off.",
     "init": [
@@ -292,6 +366,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "grants expire one by one",
+    "covers": ["limit", "expiry"],
     "feedback": "More was granted within one window than the limit allows.",
     "init": [
      2,
@@ -342,6 +417,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "refused retries cost nothing",
+    "covers": ["refusal-is-free"],
     "feedback": "A refusal used up budget.",
     "init": [
      2,
@@ -384,6 +460,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "an invalid cost changes nothing",
+    "covers": ["refusal-is-free"],
     "edge": true,
     "init": [
      1,
@@ -426,6 +503,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "a cost above the limit is never granted",
+    "covers": ["limit"],
     "edge": true,
     "init": [
      3,
@@ -461,18 +539,22 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
   ]
  },
  "reference_solution": "from collections import deque\n\n\nclass RetryBudget:\n    def __init__(self, limit, window):\n        self.limit, self.window = limit, window\n        self.spent = deque()\n\n    def try_spend(self, now, cost):\n        if cost < 1:\n            raise ValueError(\"cost must be positive\")\n        while self.spent and self.spent[0][0] <= now - self.window:\n            self.spent.popleft()\n        if sum(c for _, c in self.spent) + cost > self.limit:\n            return False\n        self.spent.append((now, cost))\n        return True\n",
- "explanation": "Grants leave the window in the order they arrived, so a queue of `(time, cost)` is enough: drop what expired, compare, record. Only a grant changes state.\n\nIn the repository, `RetryPolicy.acquire` in `src/Retry.kt` does this with a ring buffer. (Say how the real code does it, and what it handles that the exercise leaves out.)",
+ "takeaway": "A limit per period needs the times of the events, not only a counter. A counter that is reset at fixed times allows twice the limit around each reset. Look for this wherever a quota has a period: logins, mails, API calls.",
+ "explanation": "Tempting: a counter that starts again every `window` seconds. With limit 2 and window 10, two grants at 9 and two at 10 all pass, so four are granted within one second.\n\nGrants leave the window in the order they arrived, so a queue of `(time, cost)` is enough: drop what expired, compare, record. Only a grant changes state.\n\nAnother way: a token bucket needs two numbers instead of a queue, but it limits an average rate, not every window.\n\nStill missing for production: several processes that share one budget, and a clock that can jump.",
  "wrong_solutions": [
   {
    "why": "Counts a grant one instant too long",
+   "breaks": ["expiry"],
    "code": "from collections import deque\n\n\nclass RetryBudget:\n    def __init__(self, limit, window):\n        self.limit, self.window = limit, window\n        self.spent = deque()\n\n    def try_spend(self, now, cost):\n        if cost < 1:\n            raise ValueError(\"cost must be positive\")\n        while self.spent and self.spent[0][0] < now - self.window:\n            self.spent.popleft()\n        if sum(c for _, c in self.spent) + cost > self.limit:\n            return False\n        self.spent.append((now, cost))\n        return True\n"
   },
   {
    "why": "Uses a fixed window that resets all at once, so two bursts fit around the reset",
+   "breaks": ["limit"],
    "code": "class RetryBudget:\n    def __init__(self, limit, window):\n        self.limit, self.window = limit, window\n        self.start, self.used = 0, 0\n\n    def try_spend(self, now, cost):\n        if cost < 1:\n            raise ValueError\n        if now >= self.start + self.window:\n            self.start, self.used = now, 0\n        if self.used + cost > self.limit:\n            return False\n        self.used += cost\n        return True\n"
   },
   {
    "why": "Records the cost before deciding, so refusals use up budget",
+   "breaks": ["refusal-is-free"],
    "code": "from collections import deque\n\n\nclass RetryBudget:\n    def __init__(self, limit, window):\n        self.limit, self.window = limit, window\n        self.spent = deque()\n\n    def try_spend(self, now, cost):\n        if cost < 1:\n            raise ValueError(\"cost must be positive\")\n        while self.spent and self.spent[0][0] <= now - self.window:\n            self.spent.popleft()\n        self.spent.append((now, cost))\n        return sum(c for _, c in self.spent) <= self.limit\n"
   }
  ],
@@ -487,7 +569,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
     "note": "acquire() refuses when the window is spent"
    }
   ],
-  "abstraction": "Keeps the sliding window and the rule that refusals are free. The circuit breaker, metrics and thread safety are gone."
+  "abstraction": "Keeps the sliding window and the rule that refusals are free. The circuit breaker, metrics and thread safety are gone. In the repository, `RetryPolicy.acquire` does this with a ring buffer."
  }
 }
 ```

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "bounded-queue-slot-accounting",
   "title": "Keep the Queue's Count Honest",
-  "difficulty": "medium",
+  "difficulty": "hard",
   "concepts": [
     "bounded-capacity",
     "counter-consistency",
@@ -12,13 +12,14 @@
     "Keep a capacity limit under concurrent callers that share only a store",
     "Keep a counter equal to the data it counts across duplicates and failures"
   ],
-  "statement": "A message queue keeps its messages in a shared store, together with a separate **message count** that is used to decide whether the queue is full. Implement `Broker`, which adds and acknowledges messages.\n\n`Broker(store, capacity)` uses a `support.QueueStore`. Read its code: every method is `async`, and each call is atomic on its own, but other work may run between any two calls. There are no transactions.\n\n- `await send(message_id)`: if the queue is full (the count has reached `capacity`), store nothing and return `False`. Otherwise store the message and return `True`.\n- `await ack(message_id)`: remove the message. Return `True` if **this call** removed it, and `False` if it was not there (never sent, or already removed by someone else).\n\n`store.insert` can raise `support.StoreError`. The message is then not stored; `send` must let the exception propagate, and the failed message must not use up any capacity.\n\nMany brokers run in separate processes against the same store. Your `Broker` is only one of them, so nothing held in its own memory is seen by the others. Other brokers follow the same rules, and in some tests their individual store calls are run directly, alongside yours.\n\nAt all times the store must hold no more than `capacity` messages, even for a moment. Whenever no call is in progress, the count must equal the number of stored messages.",
+  "statement": "A message queue keeps its messages in a shared store, together with a separate **message count** that is used to decide whether the queue is full. Implement `Broker`, which adds and acknowledges messages.\n\n`Broker(store, capacity)` uses a `support.QueueStore`. Read its code: every method is `async`, and each call is atomic on its own, but other work may run between any two calls. There are no transactions.\n\n- `await send(message_id)`: if the queue is full (the count has reached `capacity`), store nothing and return `False`. Otherwise store the message and return `True`.\n- `await ack(message_id)`: remove the message. Return `True` if **this call** removed it, and `False` if it was not there (never sent, or already removed by someone else).\n\n`store.insert` can raise `support.StoreError`. The message is then not stored; `send` must let the exception propagate, and the failed message must not use up any capacity.\n\nMany brokers run in separate processes against the same store. Your `Broker` is only one of them, so nothing held in its own memory is seen by the others. Other brokers follow the same rules, and in some tests their individual store calls are run directly, alongside yours.\n\nYour calls are never cancelled, and no process dies in the middle of one.\n\nAt all times the store must hold no more than `capacity` messages, even for a moment. Whenever no call is in progress, the count must equal the number of stored messages.",
   "constraints": [
     "1 <= capacity <= 1000",
     "message_id is a non-empty string; the same id is never sent twice",
     "A send that runs at the same time as an ack of a full queue may return either True or False",
     "Do not catch and hide StoreError"
   ],
+  "concurrent": true,
   "entry": {
     "kind": "class",
     "name": "Broker"
@@ -71,7 +72,8 @@
             "call": "drift",
             "expect": 0
           }
-        ]
+        ],
+        "explanation": "The queue has one slot. The second send is refused and changes nothing."
       },
       {
         "name": "acknowledging frees a slot",
@@ -109,7 +111,8 @@
             "call": "drift",
             "expect": 0
           }
-        ]
+        ],
+        "explanation": "The ack removes m1 and gives its slot back."
       },
       {
         "name": "two sends compete for the last slot",
@@ -157,7 +160,8 @@
             "call": "drift",
             "expect": 0
           }
-        ]
+        ],
+        "explanation": "In every order of the store calls exactly one send gets the slot."
       }
     ],
     "hidden": [
@@ -504,12 +508,114 @@
             "expect": 0
           }
         ]
+      },
+      {
+        "name": "a failed insert next to a successful send",
+        "feedback": "The slot of the failed message was given back by writing an old number, and the other broker's change got lost.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "args": [
+              [
+                "bad"
+              ]
+            ],
+            "$as": "db"
+          },
+          5
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "send",
+                "args": [
+                  "bad"
+                ]
+              },
+              "b": {
+                "call": "send",
+                "args": [
+                  "m1"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "raises": "StoreError"
+                },
+                "b": true
+              }
+            ]
+          },
+          {
+            "call": "drift",
+            "args": [],
+            "on": "db",
+            "expect": 0
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "on": "db",
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "another broker frees a slot",
+        "feedback": "The queue has room again. Only the store knows that.",
+        "init": [
+          {
+            "$new": "QueueStore",
+            "$as": "db"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": false
+          },
+          {
+            "call": "delete",
+            "args": [
+              "m1"
+            ],
+            "on": "db"
+          },
+          {
+            "call": "add_to_count",
+            "args": [
+              -1
+            ],
+            "on": "db"
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": true
+          }
+        ]
       }
     ]
   },
-  "concurrent": true,
   "reference_solution": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store = store\n        self.capacity = capacity\n\n    async def send(self, message_id):\n        if not await self.store.increment_if_below(self.capacity):\n            return False\n        try:\n            await self.store.insert(message_id)\n        except StoreError:\n            await self.store.add_to_count(-1)\n            raise\n        return True\n\n    async def ack(self, message_id):\n        if not await self.store.delete(message_id):\n            return False\n        await self.store.add_to_count(-1)\n        return True\n",
-  "explanation": "**Send** reserves a slot with one conditional increment, then inserts, and gives the slot back if the insert fails. **Ack** lets the delete itself say who removed the message, and only then applies a relative decrement. Delete comes before decrement so a new message can never be stored while the old one is still there.\n\nIn `simple-mq`, `QueueService.enqueueMessage` does the reservation with `QueueRepository.incrementMessageCountIfNotFull`, and `@Transactional` provides the rollback you wrote by hand. `QueueService.deleteMessage` is worth a second look: it reads the queue, then saves `currentMessageCount - 1` as an absolute value. An enqueue committing in between can be overwritten. `requeueMessage` has the same pattern, plus a separate capacity check.",
+  "takeaway": "Never read a shared number, calculate, and write the result back: someone else may have changed it in between. Use one step that carries the condition (\"add 1 if below the limit\") and one that is relative (\"subtract 1\"). First reserve, then act, and give the reservation back if it fails. Tickets, stock, connection pools and quotas all work like this.",
+  "explanation": "The tempting solution asks for the count, compares, and stores:\n\n1. The count is 4 of 5. Brokers A and B both read 4.\n2. Both decide that there is room.\n3. Both insert. The queue holds 6 messages.\n\nChecking and taking the slot must be **one step**: `increment_if_below`. Whoever gets `True` owns a slot and may insert. If the insert fails, the slot is given back with a *relative* change, `add_to_count(-1)`. Writing an absolute number (`set_count(count - 1)`) would undo what other brokers did since the count was read.\n\nFor `ack`, the delete itself says who removed the message. Only that call lowers the count, so two acks of one message lower it once.\n\nThe order matters both times. `send` reserves **before** it stores, and `ack` deletes **before** it frees the slot. So the count may be too high for a moment, never too low, and the store never holds too much.\n\n**Still missing for production:** if a process dies between reserving and storing, nobody gives the slot back, and the queue gets a little smaller for ever. A database transaction around both steps solves this; without one, count the messages now and then and correct the number.",
   "wrong_solutions": [
     {
       "why": "Checks the count, then increments in a second call",
@@ -530,6 +636,14 @@
     {
       "why": "Writes back an absolute count when acknowledging",
       "code": "from support import StoreError\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.s, self.c = store, capacity\n    async def send(self, m):\n        if not await self.s.increment_if_below(self.c):\n            return False\n        try:\n            await self.s.insert(m)\n        except StoreError:\n            await self.s.add_to_count(-1)\n            raise\n        return True\n    async def ack(self, m):\n        if not await self.s.delete(m):\n            return False\n        n = await self.s.get_count()\n        await self.s.set_count(n - 1)\n        return True\n"
+    },
+    {
+      "why": "Gives the slot back by reading and writing the count",
+      "code": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store = store\n        self.capacity = capacity\n\n    async def send(self, message_id):\n        if not await self.store.increment_if_below(self.capacity):\n            return False\n        try:\n            await self.store.insert(message_id)\n        except StoreError:\n            await self.store.set_count(await self.store.get_count() - 1)\n            raise\n        return True\n\n    async def ack(self, message_id):\n        if not await self.store.delete(message_id):\n            return False\n        await self.store.add_to_count(-1)\n        return True\n"
+    },
+    {
+      "why": "Remembers in memory that the queue is full",
+      "code": "from support import StoreError\nclass Broker:\n    def __init__(self, store, capacity): self.store, self.capacity, self.full = store, capacity, False\n    async def send(self, m):\n        if self.full: return False          # saves a trip to the store\n        if not await self.store.increment_if_below(self.capacity):\n            self.full = True\n            return False\n        try: await self.store.insert(m)\n        except StoreError:\n            await self.store.add_to_count(-1)\n            raise\n        return True\n    async def ack(self, m):\n        if not await self.store.delete(m): return False\n        await self.store.add_to_count(-1)\n        self.full = False\n        return True\n"
     }
   ],
   "generated_by": "Claude Code (claude-sonnet-5-5)",
@@ -552,6 +666,6 @@
         "symbol": "incrementMessageCountIfNotFull"
       }
     ],
-    "abstraction": "Keeps the capacity counter beside the messages; SQL and transactions are replaced by a store with atomic single calls."
+    "abstraction": "Keeps the capacity counter beside the messages; SQL and transactions are replaced by a store with atomic single calls.\n\nIn `simple-mq`, `QueueService.enqueueMessage` does the reservation with `QueueRepository.incrementMessageCountIfNotFull`, and `@Transactional` provides the rollback you wrote by hand. `QueueService.deleteMessage` is worth a second look: it reads the queue, then saves `currentMessageCount - 1` as an absolute value. An enqueue committing in between can be overwritten. `requeueMessage` has the same pattern, plus a separate capacity check."
   }
 }

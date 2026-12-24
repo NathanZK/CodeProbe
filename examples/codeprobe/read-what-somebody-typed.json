@@ -1,0 +1,778 @@
+{
+ "schema_version": 2,
+ "id": "read-what-somebody-typed",
+ "title": "Read What Somebody Typed",
+ "difficulty": "medium",
+ "concepts": [
+  "literal-parser"
+ ],
+ "learning_objectives": [
+  "Read nested text with one function per kind of value",
+  "Report the place where the input stops making sense"
+ ],
+ "statement": "Users of a test tool type their own inputs, such as `[3, \"a b\", [true, null]]`. The tool must turn this into values without ever running it as code. If something is wrong, it says where.\n\nImplement `read(text)`. It returns `[\"value\", v]`, or `[\"error\", position]`.\n\nThe text is exactly one value:\n\n- a whole number: digits, with an optional `-` directly before them. Leading zeros are allowed.\n- a text in double quotes. Inside, `\\\"` is a quote and `\\\\` is a backslash. A backslash before anything else is an error. All other characters stand for themselves.\n- `true`, `false` or `null`, which become `True`, `False` and `None`.\n- a list: values between `[` and `]`, separated by commas. It may be empty. A comma after the last value is not allowed.\n\nSpaces are allowed before and after each value, comma and bracket, but not inside a number or word.\n\nThe position of an error is the index of the first character that cannot be right, whatever comes after it. So everything before this character could still have become a valid text. If the text only ends too early, it is the length of the text. For a word such as `trie` it is the index of the first wrong letter, 2.",
+ "constraints": [
+  "0 to 100 000 characters",
+  "Lists are nested at most 100 levels deep",
+  "Do not use `eval`, `ast` or `json`: their positions are different",
+  "A number has at most 1000 digits"
+ ],
+ "requirements": [
+  {
+   "id": "values",
+   "text": "Numbers, texts, words and nested lists are read correctly"
+  },
+  {
+   "id": "escapes",
+   "text": "Quotes and backslashes in texts are handled"
+  },
+  {
+   "id": "spaces",
+   "text": "Spaces are allowed between the parts, and nowhere else"
+  },
+  {
+   "id": "position",
+   "text": "The error position is the first character that cannot be right"
+  },
+  {
+   "id": "whole",
+   "text": "The text is exactly one value; the rest is an error"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "read"
+ },
+ "starter_code": "def read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    ...\n",
+ "hints": [
+  "The first character of a value tells you its kind. What does each kind need to know about the text after it?",
+  "A list contains values, and a value can be a list. Which two functions call each other?",
+  "Keep one position that only moves forward. When something is not as expected, stop: the position is the answer."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "a nested list",
+    "explanation": "The spaces do not matter.",
+    "args": [
+     "[3, \"a b\" ,[true,null]]"
+    ],
+    "expect": [
+     "value",
+     [
+      3,
+      "a b",
+      [
+       true,
+       null
+      ]
+     ]
+    ]
+   },
+   {
+    "name": "a missing comma",
+    "explanation": "At index 3 only a comma, a space or a bracket could follow. There is a 2.",
+    "args": [
+     "[1 2]"
+    ],
+    "expect": [
+     "error",
+     3
+    ]
+   },
+   {
+    "name": "the end is missing",
+    "explanation": "The text could go on, so the position is its length.",
+    "args": [
+     "[1, 2"
+    ],
+    "expect": [
+     "error",
+     5
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "a wrong word",
+    "covers": [
+     "position",
+     "values"
+    ],
+    "feedback": "The first letter that differs is the error, not the start of the word.",
+    "args": [
+     "[true, trie]"
+    ],
+    "expect": [
+     "error",
+     9
+    ]
+   },
+   {
+    "name": "a word that ends too early",
+    "covers": [
+     "position"
+    ],
+    "edge": true,
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       "[nul"
+      ],
+      "expect": [
+       "error",
+       4
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       "[nul]"
+      ],
+      "expect": [
+       "error",
+       4
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a word that goes on",
+    "covers": [
+     "whole",
+     "position"
+    ],
+    "feedback": "After `true` no further letter can follow.",
+    "edge": true,
+    "args": [
+     "trueish"
+    ],
+    "expect": [
+     "error",
+     4
+    ]
+   },
+   {
+    "name": "a comma before the end",
+    "covers": [
+     "position"
+    ],
+    "edge": true,
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       "[1, ]"
+      ],
+      "expect": [
+       "error",
+       4
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       "[,1]"
+      ],
+      "expect": [
+       "error",
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "name": "quotes and backslashes",
+    "covers": [
+     "escapes"
+    ],
+    "feedback": "A backslash or quote was read wrongly.",
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       "\"a\\\\\""
+      ],
+      "expect": [
+       "value",
+       "a\\"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       "[\"say \\\"hi\\\"\", 1]"
+      ],
+      "expect": [
+       "value",
+       [
+        "say \"hi\"",
+        1
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a wrong backslash",
+    "covers": [
+     "escapes",
+     "position"
+    ],
+    "feedback": "The character after the backslash is the wrong one.",
+    "args": [
+     "\"a\\nb\""
+    ],
+    "expect": [
+     "error",
+     3
+    ]
+   },
+   {
+    "name": "a text that never ends",
+    "covers": [
+     "position",
+     "escapes"
+    ],
+    "edge": true,
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       "\"abc"
+      ],
+      "expect": [
+       "error",
+       4
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       "\"abc\\"
+      ],
+      "expect": [
+       "error",
+       5
+      ]
+     }
+    ]
+   },
+   {
+    "name": "brackets and commas inside a text",
+    "covers": [
+     "escapes",
+     "values"
+    ],
+    "args": [
+     "[\"], [\", \"a,b\"]"
+    ],
+    "expect": [
+     "value",
+     [
+      "], [",
+      "a,b"
+     ]
+    ]
+   },
+   {
+    "name": "negative numbers and zeros",
+    "covers": [
+     "values"
+    ],
+    "args": [
+     "[-5, 007, -0, 120]"
+    ],
+    "expect": [
+     "value",
+     [
+      -5,
+      7,
+      0,
+      120
+     ]
+    ]
+   },
+   {
+    "name": "a minus without a number",
+    "covers": [
+     "position",
+     "spaces"
+    ],
+    "edge": true,
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       "- 5"
+      ],
+      "expect": [
+       "error",
+       1
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       "-"
+      ],
+      "expect": [
+       "error",
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "name": "two values",
+    "covers": [
+     "whole"
+    ],
+    "feedback": "Only one value is allowed.",
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       "1 2"
+      ],
+      "expect": [
+       "error",
+       2
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       "[1]]"
+      ],
+      "expect": [
+       "error",
+       3
+      ]
+     }
+    ]
+   },
+   {
+    "name": "nothing",
+    "covers": [
+     "whole",
+     "position"
+    ],
+    "edge": true,
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       ""
+      ],
+      "expect": [
+       "error",
+       0
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       "   "
+      ],
+      "expect": [
+       "error",
+       3
+      ]
+     }
+    ]
+   },
+   {
+    "name": "empty lists",
+    "covers": [
+     "values",
+     "spaces"
+    ],
+    "edge": true,
+    "args": [
+     " [ [ ] , [] ] "
+    ],
+    "expect": [
+     "value",
+     [
+      [],
+      []
+     ]
+    ]
+   },
+   {
+    "name": "a decimal number",
+    "covers": [
+     "position"
+    ],
+    "edge": true,
+    "args": [
+     "[1.5]"
+    ],
+    "expect": [
+     "error",
+     2
+    ]
+   },
+   {
+    "name": "other digits",
+    "covers": [
+     "values",
+     "position"
+    ],
+    "feedback": "Digits of other scripts are not digits here.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       "[²]"
+      ],
+      "expect": [
+       "error",
+       1
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       "1٣"
+      ],
+      "expect": [
+       "error",
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "name": "other white space",
+    "covers": [
+     "spaces"
+    ],
+    "edge": true,
+    "args": [
+     "[1,\t2]"
+    ],
+    "expect": [
+     "error",
+     3
+    ]
+   },
+   {
+    "name": "spaces inside a text",
+    "covers": [
+     "spaces"
+    ],
+    "args": [
+     "\"  a \""
+    ],
+    "expect": [
+     "value",
+     "  a "
+    ]
+   },
+   {
+    "name": "deeply nested",
+    "covers": [
+     "values"
+    ],
+    "args": [
+     "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+    ],
+    "expect": [
+     "value",
+     [
+      [
+       [
+        [
+         [
+          [
+           [
+            [
+             [
+              [
+               [
+                [
+                 [
+                  [
+                   [
+                    [
+                     [
+                      [
+                       [
+                        [
+                         [
+                          [
+                           [
+                            [
+                             [
+                              [
+                               [
+                                [
+                                 [
+                                  [
+                                   [
+                                    [
+                                     [
+                                      [
+                                       [
+                                        [
+                                         [
+                                          [
+                                           [
+                                            [
+                                             [
+                                              [
+                                               [
+                                                [
+                                                 [
+                                                  [
+                                                   [
+                                                    [
+                                                     [
+                                                      [
+                                                       [
+                                                        [
+                                                         [
+                                                          [
+                                                           [
+                                                            [
+                                                             [
+                                                              [
+                                                               [
+                                                                [
+                                                                 [
+                                                                  [
+                                                                   [
+                                                                    [
+                                                                     [
+                                                                      [
+                                                                       [
+                                                                        [
+                                                                         [
+                                                                          [
+                                                                           [
+                                                                            [
+                                                                             [
+                                                                              [
+                                                                               [
+                                                                                [
+                                                                                 [
+                                                                                  [
+                                                                                   [
+                                                                                    [
+                                                                                     [
+                                                                                      [
+                                                                                       [
+                                                                                        [
+                                                                                         [
+                                                                                          [
+                                                                                           [
+                                                                                            [
+                                                                                             [
+                                                                                              [
+                                                                                               [
+                                                                                                [
+                                                                                                 [
+                                                                                                  [
+                                                                                                   [
+                                                                                                    [
+                                                                                                     [
+                                                                                                      [
+                                                                                                       [
+                                                                                                        [
+                                                                                                         1
+                                                                                                        ]
+                                                                                                       ]
+                                                                                                      ]
+                                                                                                     ]
+                                                                                                    ]
+                                                                                                   ]
+                                                                                                  ]
+                                                                                                 ]
+                                                                                                ]
+                                                                                               ]
+                                                                                              ]
+                                                                                             ]
+                                                                                            ]
+                                                                                           ]
+                                                                                          ]
+                                                                                         ]
+                                                                                        ]
+                                                                                       ]
+                                                                                      ]
+                                                                                     ]
+                                                                                    ]
+                                                                                   ]
+                                                                                  ]
+                                                                                 ]
+                                                                                ]
+                                                                               ]
+                                                                              ]
+                                                                             ]
+                                                                            ]
+                                                                           ]
+                                                                          ]
+                                                                         ]
+                                                                        ]
+                                                                       ]
+                                                                      ]
+                                                                     ]
+                                                                    ]
+                                                                   ]
+                                                                  ]
+                                                                 ]
+                                                                ]
+                                                               ]
+                                                              ]
+                                                             ]
+                                                            ]
+                                                           ]
+                                                          ]
+                                                         ]
+                                                        ]
+                                                       ]
+                                                      ]
+                                                     ]
+                                                    ]
+                                                   ]
+                                                  ]
+                                                 ]
+                                                ]
+                                               ]
+                                              ]
+                                             ]
+                                            ]
+                                           ]
+                                          ]
+                                         ]
+                                        ]
+                                       ]
+                                      ]
+                                     ]
+                                    ]
+                                   ]
+                                  ]
+                                 ]
+                                ]
+                               ]
+                              ]
+                             ]
+                            ]
+                           ]
+                          ]
+                         ]
+                        ]
+                       ]
+                      ]
+                     ]
+                    ]
+                   ]
+                  ]
+                 ]
+                ]
+               ]
+              ]
+             ]
+            ]
+           ]
+          ]
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   },
+   {
+    "name": "line end inside a text",
+    "covers": [
+     "values"
+    ],
+    "args": [
+     "\"a\n\tb\""
+    ],
+    "expect": [
+     "value",
+     "a\n\tb"
+    ]
+   }
+  ]
+ },
+ "reference_solution": "class _Wrong(Exception):\n    pass\n\n\ndef read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    at = 0\n\n    def skip():\n        nonlocal at\n        while text[at:at + 1] == \" \":\n            at += 1\n\n    def expect(word):\n        nonlocal at\n        for letter in word:\n            if text[at:at + 1] != letter:\n                raise _Wrong\n            at += 1\n\n    def value():\n        nonlocal at\n        skip()\n        here = text[at:at + 1]\n        for word, meaning in ((\"true\", True), (\"false\", False), (\"null\", None)):\n            if here == word[0]:\n                expect(word)\n                return meaning\n        if here == '\"':\n            return string()\n        if here == \"[\":\n            return items()\n        start = at\n        if here == \"-\":\n            at += 1\n        digits = at\n        while text[at:at + 1] in tuple(\"0123456789\"):\n            at += 1\n        if at == digits:\n            raise _Wrong\n        return int(text[start:at])\n\n    def string():\n        nonlocal at\n        at += 1\n        parts = []\n        while text[at:at + 1] != '\"':\n            if text[at:at + 1] == \"\\\\\":\n                at += 1\n                if text[at:at + 1] not in ('\"', \"\\\\\"):\n                    raise _Wrong\n            if at >= len(text):\n                raise _Wrong\n            parts.append(text[at])\n            at += 1\n        at += 1\n        return \"\".join(parts)\n\n    def items():\n        nonlocal at\n        at += 1\n        found = []\n        skip()\n        if text[at:at + 1] == \"]\":\n            at += 1\n            return found\n        while True:\n            found.append(value())\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n            expect(\",\")\n\n    try:\n        result = value()\n        skip()\n        if at < len(text):\n            raise _Wrong\n    except _Wrong:\n        return [\"error\", at]\n    return [\"value\", result]\n",
+ "takeaway": "To read nested input, write one function for each kind of value and let them call each other. One position moves forward and never back. Then the error position comes for free: it is where you stand. This technique is called recursive descent. It suits filters, formulas, templates and small configuration languages, and it never needs `eval`.",
+ "explanation": "Splitting at commas works for `[1, 2]` and fails as soon as a list or a text contains a comma: `[\"a,b\"]` becomes `\"a` and `b\"`. Text inside brackets has a structure, and splitting does not see it.\n\nReading from left to right does. `value` looks at one character and knows what follows. `items` calls `value` for each entry, and `value` calls `items` for a list. The call stack remembers how deep we are.\n\nAll functions share one position, and it moves only over characters that are fine. So when something is unexpected, the position is already the first wrong character. That works for `trie` only if words are compared letter by letter.\n\n`isdigit()` is a small trap: `\"²\".isdigit()` is true, and `int(\"²\")` fails. When a rule says \"digits\", list them.\n\n**Another way** is to split the text into tokens first and then read those. That is worthwhile for bigger languages, but the tokens must remember their positions.\n\n**Why not `eval`?** It would run whatever the user typed. `[3, open(\"secret\").read()]` is a value too.",
+ "wrong_solutions": [
+  {
+   "why": "Splits a list at its commas",
+   "breaks": [
+    "values",
+    "position"
+   ],
+   "code": "def read(text):\n    def value(t, base):\n        lead = len(t) - len(t.lstrip(\" \"))\n        t, base = t.strip(\" \"), base + lead\n        if t in (\"true\", \"false\", \"null\"):\n            return {\"true\": True, \"false\": False, \"null\": None}[t]\n        if t[:1] == \"[\" and t[-1:] == \"]\":\n            inside, found, at = t[1:-1], [], base + 1\n            for part in inside.split(\",\") if inside.strip(\" \") else []:\n                found.append(value(part, at))\n                at += len(part) + 1\n            return found\n        if t[:1] == '\"' and t[-1:] == '\"' and len(t) > 1:\n            return t[1:-1].replace('\\\\\\\\\"', '\"')\n        try:\n            return int(t)\n        except ValueError:\n            raise IndexError(base) from None\n    try:\n        return [\"value\", value(text, 0)]\n    except IndexError as e:\n        return [\"error\", e.args[0]]\n"
+  },
+  {
+   "why": "Reports the start of the value in which the error is",
+   "breaks": [
+    "position"
+   ],
+   "code": "class _Wrong(Exception):\n    pass\n\n\ndef read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    at = 0\n\n    def skip():\n        nonlocal at\n        while text[at:at + 1] == \" \":\n            at += 1\n\n    def expect(word):\n        nonlocal at\n        for letter in word:\n            if text[at:at + 1] != letter:\n                raise _Wrong\n            at += 1\n\n    def value():\n        nonlocal at\n        skip()\n        here = text[at:at + 1]\n        began = at\n        for word, meaning in ((\"true\", True), (\"false\", False), (\"null\", None)):\n            if here == word[0]:\n                if text[at:at + len(word)] != word:\n                    at = began\n                    raise _Wrong\n                expect(word)\n                return meaning\n        if here == '\"':\n            return string()\n        if here == \"[\":\n            return items()\n        start = at\n        if here == \"-\":\n            at += 1\n        digits = at\n        while text[at:at + 1] in tuple(\"0123456789\"):\n            at += 1\n        if at == digits:\n            raise _Wrong\n        return int(text[start:at])\n\n    def string():\n        nonlocal at\n        at += 1\n        parts = []\n        while text[at:at + 1] != '\"':\n            if text[at:at + 1] == \"\\\\\":\n                at += 1\n                if text[at:at + 1] not in ('\"', \"\\\\\"):\n                    raise _Wrong\n            if at >= len(text):\n                raise _Wrong\n            parts.append(text[at])\n            at += 1\n        at += 1\n        return \"\".join(parts)\n\n    def items():\n        nonlocal at\n        at += 1\n        found = []\n        skip()\n        if text[at:at + 1] == \"]\":\n            at += 1\n            return found\n        while True:\n            found.append(value())\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n            expect(\",\")\n\n    try:\n        result = value()\n        skip()\n        if at < len(text):\n            raise _Wrong\n    except _Wrong:\n        return [\"error\", at]\n    return [\"value\", result]\n"
+  },
+  {
+   "why": "Allows a comma after the last value",
+   "breaks": [
+    "position"
+   ],
+   "code": "class _Wrong(Exception):\n    pass\n\n\ndef read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    at = 0\n\n    def skip():\n        nonlocal at\n        while text[at:at + 1] == \" \":\n            at += 1\n\n    def expect(word):\n        nonlocal at\n        for letter in word:\n            if text[at:at + 1] != letter:\n                raise _Wrong\n            at += 1\n\n    def value():\n        nonlocal at\n        skip()\n        here = text[at:at + 1]\n        for word, meaning in ((\"true\", True), (\"false\", False), (\"null\", None)):\n            if here == word[0]:\n                expect(word)\n                return meaning\n        if here == '\"':\n            return string()\n        if here == \"[\":\n            return items()\n        start = at\n        if here == \"-\":\n            at += 1\n        digits = at\n        while text[at:at + 1] in tuple(\"0123456789\"):\n            at += 1\n        if at == digits:\n            raise _Wrong\n        return int(text[start:at])\n\n    def string():\n        nonlocal at\n        at += 1\n        parts = []\n        while text[at:at + 1] != '\"':\n            if text[at:at + 1] == \"\\\\\":\n                at += 1\n                if text[at:at + 1] not in ('\"', \"\\\\\"):\n                    raise _Wrong\n            if at >= len(text):\n                raise _Wrong\n            parts.append(text[at])\n            at += 1\n        at += 1\n        return \"\".join(parts)\n\n    def items():\n        nonlocal at\n        at += 1\n        found = []\n        skip()\n        if text[at:at + 1] == \"]\":\n            at += 1\n            return found\n        while True:\n            found.append(value())\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n            expect(\",\")\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n\n    try:\n        result = value()\n        skip()\n        if at < len(text):\n            raise _Wrong\n    except _Wrong:\n        return [\"error\", at]\n    return [\"value\", result]\n"
+  },
+  {
+   "why": "Ignores what comes after the value",
+   "breaks": [
+    "whole"
+   ],
+   "code": "class _Wrong(Exception):\n    pass\n\n\ndef read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    at = 0\n\n    def skip():\n        nonlocal at\n        while text[at:at + 1] == \" \":\n            at += 1\n\n    def expect(word):\n        nonlocal at\n        for letter in word:\n            if text[at:at + 1] != letter:\n                raise _Wrong\n            at += 1\n\n    def value():\n        nonlocal at\n        skip()\n        here = text[at:at + 1]\n        for word, meaning in ((\"true\", True), (\"false\", False), (\"null\", None)):\n            if here == word[0]:\n                expect(word)\n                return meaning\n        if here == '\"':\n            return string()\n        if here == \"[\":\n            return items()\n        start = at\n        if here == \"-\":\n            at += 1\n        digits = at\n        while text[at:at + 1] in tuple(\"0123456789\"):\n            at += 1\n        if at == digits:\n            raise _Wrong\n        return int(text[start:at])\n\n    def string():\n        nonlocal at\n        at += 1\n        parts = []\n        while text[at:at + 1] != '\"':\n            if text[at:at + 1] == \"\\\\\":\n                at += 1\n                if text[at:at + 1] not in ('\"', \"\\\\\"):\n                    raise _Wrong\n            if at >= len(text):\n                raise _Wrong\n            parts.append(text[at])\n            at += 1\n        at += 1\n        return \"\".join(parts)\n\n    def items():\n        nonlocal at\n        at += 1\n        found = []\n        skip()\n        if text[at:at + 1] == \"]\":\n            at += 1\n            return found\n        while True:\n            found.append(value())\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n            expect(\",\")\n\n    try:\n        result = value()\n        skip()\n    except _Wrong:\n        return [\"error\", at]\n    return [\"value\", result]\n"
+  },
+  {
+   "why": "Takes any character after a backslash",
+   "breaks": [
+    "escapes"
+   ],
+   "code": "class _Wrong(Exception):\n    pass\n\n\ndef read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    at = 0\n\n    def skip():\n        nonlocal at\n        while text[at:at + 1] == \" \":\n            at += 1\n\n    def expect(word):\n        nonlocal at\n        for letter in word:\n            if text[at:at + 1] != letter:\n                raise _Wrong\n            at += 1\n\n    def value():\n        nonlocal at\n        skip()\n        here = text[at:at + 1]\n        for word, meaning in ((\"true\", True), (\"false\", False), (\"null\", None)):\n            if here == word[0]:\n                expect(word)\n                return meaning\n        if here == '\"':\n            return string()\n        if here == \"[\":\n            return items()\n        start = at\n        if here == \"-\":\n            at += 1\n        digits = at\n        while text[at:at + 1] in tuple(\"0123456789\"):\n            at += 1\n        if at == digits:\n            raise _Wrong\n        return int(text[start:at])\n\n    def string():\n        nonlocal at\n        at += 1\n        parts = []\n        while text[at:at + 1] != '\"':\n            if text[at:at + 1] == \"\\\\\":\n                at += 1\n            if at >= len(text):\n                raise _Wrong\n            parts.append(text[at])\n            at += 1\n        at += 1\n        return \"\".join(parts)\n\n    def items():\n        nonlocal at\n        at += 1\n        found = []\n        skip()\n        if text[at:at + 1] == \"]\":\n            at += 1\n            return found\n        while True:\n            found.append(value())\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n            expect(\",\")\n\n    try:\n        result = value()\n        skip()\n        if at < len(text):\n            raise _Wrong\n    except _Wrong:\n        return [\"error\", at]\n    return [\"value\", result]\n"
+  },
+  {
+   "why": "Uses isdigit and strip, which accept other digits and spaces",
+   "breaks": [
+    "values",
+    "spaces"
+   ],
+   "code": "class _Wrong(Exception):\n    pass\n\n\ndef read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    at = 0\n\n    def skip():\n        nonlocal at\n        while text[at:at + 1].isspace():\n            at += 1\n\n    def expect(word):\n        nonlocal at\n        for letter in word:\n            if text[at:at + 1] != letter:\n                raise _Wrong\n            at += 1\n\n    def value():\n        nonlocal at\n        skip()\n        here = text[at:at + 1]\n        for word, meaning in ((\"true\", True), (\"false\", False), (\"null\", None)):\n            if here == word[0]:\n                expect(word)\n                return meaning\n        if here == '\"':\n            return string()\n        if here == \"[\":\n            return items()\n        start = at\n        if here == \"-\":\n            at += 1\n        digits = at\n        while text[at:at + 1].isdigit():\n            at += 1\n        if at == digits:\n            raise _Wrong\n        return int(\"\".join(c if c in \"-0123456789\" else \"0\" for c in text[start:at]))\n\n    def string():\n        nonlocal at\n        at += 1\n        parts = []\n        while text[at:at + 1] != '\"':\n            if text[at:at + 1] == \"\\\\\":\n                at += 1\n                if text[at:at + 1] not in ('\"', \"\\\\\"):\n                    raise _Wrong\n            if at >= len(text):\n                raise _Wrong\n            parts.append(text[at])\n            at += 1\n        at += 1\n        return \"\".join(parts)\n\n    def items():\n        nonlocal at\n        at += 1\n        found = []\n        skip()\n        if text[at:at + 1] == \"]\":\n            at += 1\n            return found\n        while True:\n            found.append(value())\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n            expect(\",\")\n\n    try:\n        result = value()\n        skip()\n        if at < len(text):\n            raise _Wrong\n    except _Wrong:\n        return [\"error\", at]\n    return [\"value\", result]\n"
+  },
+  {
+   "why": "Allows spaces after a minus",
+   "breaks": [
+    "spaces"
+   ],
+   "code": "class _Wrong(Exception):\n    pass\n\n\ndef read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    at = 0\n\n    def skip():\n        nonlocal at\n        while text[at:at + 1] == \" \":\n            at += 1\n\n    def expect(word):\n        nonlocal at\n        for letter in word:\n            if text[at:at + 1] != letter:\n                raise _Wrong\n            at += 1\n\n    def value():\n        nonlocal at\n        skip()\n        here = text[at:at + 1]\n        for word, meaning in ((\"true\", True), (\"false\", False), (\"null\", None)):\n            if here == word[0]:\n                expect(word)\n                return meaning\n        if here == '\"':\n            return string()\n        if here == \"[\":\n            return items()\n        start = at\n        if here == \"-\":\n            at += 1\n            skip()\n        digits = at\n        while text[at:at + 1] in tuple(\"0123456789\"):\n            at += 1\n        if at == digits:\n            raise _Wrong\n        return int(text[start:at].replace(\" \", \"\"))\n\n    def string():\n        nonlocal at\n        at += 1\n        parts = []\n        while text[at:at + 1] != '\"':\n            if text[at:at + 1] == \"\\\\\":\n                at += 1\n                if text[at:at + 1] not in ('\"', \"\\\\\"):\n                    raise _Wrong\n            if at >= len(text):\n                raise _Wrong\n            parts.append(text[at])\n            at += 1\n        at += 1\n        return \"\".join(parts)\n\n    def items():\n        nonlocal at\n        at += 1\n        found = []\n        skip()\n        if text[at:at + 1] == \"]\":\n            at += 1\n            return found\n        while True:\n            found.append(value())\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n            expect(\",\")\n\n    try:\n        result = value()\n        skip()\n        if at < len(text):\n            raise _Wrong\n    except _Wrong:\n        return [\"error\", at]\n    return [\"value\", result]\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/testcases.py",
+    "symbol": "parse",
+    "note": "typed test cases are parsed and never evaluated; errors name the line"
+   },
+   {
+    "file": "codeprobe/testcases.py",
+    "symbol": "value",
+    "note": "turns one syntax node into a value and refuses everything else"
+   }
+  ],
+  "abstraction": "Keeps the idea that typed input is read as data, with a useful error place. The repository uses the parser of Python (`ast`) and an allow list of nodes; here the parser is written by hand."
+ }
+}

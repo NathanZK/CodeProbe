@@ -1,15 +1,26 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CodeProbe exercise, interchange format version 1",
+  "title": "CodeProbe exercise, interchange format versions 1 and 2",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "id", "title", "difficulty", "concepts", "learning_objectives", "statement", "constraints", "entry", "starter_code", "hints", "tests", "reference_solution", "explanation", "wrong_solutions", "provenance"],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"enum": [1, 2], "description": "Write 2. Version 1 has no requirements and is accepted for older files."},
     "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 80, "description": "Stable slug; also the file name."},
     "title": {"type": "string", "minLength": 3, "maxLength": 100},
     "difficulty": {"enum": ["easy", "medium", "hard"]},
     "variant_of": {"type": "string", "description": "Id of the exercise this is a harder, easier or sideways variation of."},
+    "adds": {"type": "string", "minLength": 20, "description": "With variant_of: the behaviour this one requires and the other does not."},
+    "task": {"enum": ["write", "fix"], "default": "write", "description": "fix: the starter is a complete program with a realistic fault. It passes the public cases and fails a hidden one; the statement reports a symptom, never the place."},
+    "takeaway": {"type": "string", "minLength": 60, "maxLength": 700, "description": "Shown after solving, without words from the repository: the general rule in one sentence, then how to recognise it in other systems."},
+    "requirements": {
+      "type": "array", "minItems": 2, "maxItems": 12,
+      "description": "Every rule a solution must obey, one per entry, as an observable behaviour. Hidden cases name the ones they cover, wrong solutions the ones they break. Shown when a case that covers it fails, and with the solution.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "text"],
+        "properties": {"id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"}, "text": {"type": "string", "minLength": 15}}
+      }
+    },
     "concepts": {"type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true, "items": {"type": "string"}, "description": "Concept ids from the repository's concept map. First one is the main concept."},
     "learning_objectives": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 10}},
     "statement": {"type": "string", "minLength": 200, "description": "Markdown. Self-contained: no knowledge of the source repository needed."},
@@ -37,17 +48,18 @@
       }
     },
     "reference_solution": {"type": "string", "minLength": 10},
-    "explanation": {"type": "string", "minLength": 100, "description": "Markdown shown with the reference solution: why it works, and how the source repository does it."},
+    "explanation": {"type": "string", "minLength": 100, "description": "Markdown shown with the reference solution: what the tempting solution gets wrong, shown with a small sequence; why this one works; the alternatives and their price; what is still missing for production. The repository belongs into provenance.abstraction."},
     "wrong_solutions": {
       "type": "array",
       "minItems": 2,
-      "maxItems": 8,
+      "maxItems": 20,
       "description": "Plausible mistakes. Each must pass some case and fail a hidden one.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["why", "code"],
-        "properties": {"why": {"type": "string", "minLength": 10}, "code": {"type": "string", "minLength": 10}}
+        "properties": {"why": {"type": "string", "minLength": 10}, "code": {"type": "string", "minLength": 10},
+                       "breaks": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}, "description": "Requirement ids. A hidden case covering each must fail."}}
       }
     },
     "time_limit_s": {"type": "number", "minimum": 1, "maximum": 10, "default": 2, "description": "CPU seconds per case."},
@@ -65,6 +77,8 @@
       }
     }
   },
+  "if": {"properties": {"schema_version": {"const": 2}}},
+  "then": {"required": ["requirements", "takeaway"], "dependentRequired": {"variant_of": ["adds"]}},
   "$defs": {
     "source": {
       "type": "object",
@@ -89,9 +103,10 @@
       "description": "Short form for functions: {name, args, expect|raises|expect_any}. Long form: {name, init?, steps}.",
       "properties": {
         "name": {"type": "string", "minLength": 3, "maxLength": 120, "description": "Says what behaviour is checked. Shown even for hidden cases, so do not put inputs in it."},
-        "explanation": {"type": "string", "description": "Shown with public cases."},
+        "explanation": {"type": "string", "description": "Shown with public cases; required there in version 2. Why the result is what it is, step by step where there is state."},
         "feedback": {"type": "string", "description": "Shown when the case fails, also when hidden. Describe the symptom, not the fix."},
         "edge": {"type": "boolean", "description": "Marks an edge case."},
+        "covers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}, "description": "Requirement ids this case checks. Needed on hidden cases."},
         "args": {"type": "array"},
         "expect": {},
         "raises": {"type": "string"},

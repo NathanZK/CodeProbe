@@ -139,7 +139,9 @@ def test_a_concept_in_use_cannot_disappear(lease, repo):
     smaller = copy.deepcopy(store.repo("demo")["concept_map"])
     smaller["concepts"] = [smaller["concepts"][1] | {"prerequisites": []}]
     with pytest.raises(store.UserError, match="cannot be dropped"):
-        exercises.save_concepts(smaller)
+        exercises.save_concepts(smaller, replace=True)
+    assert exercises.save_concepts(smaller)["kept_concepts"] == ["lease-expiry"], "saving a map only adds"
+    assert len(store.repo("demo")["concept_map"]["concepts"]) == 2
 
 
 def cli(*args, ok=True, stdin=None):

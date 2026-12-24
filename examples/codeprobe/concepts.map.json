@@ -1,0 +1,295 @@
+{
+ "repo": "CodeProbe",
+ "commit": "661bfa536c86c4a0c3983bea22763031ddf915fd",
+ "topics": [
+  {
+   "id": "judging",
+   "name": "Judging a solution",
+   "domain": "Testing",
+   "explored": "partly",
+   "paths": [
+    "codeprobe/sandbox.py",
+    "codeprobe/shim.py",
+    "codeprobe/exercises.py"
+   ],
+   "note": "Read: comparing values, orders of overlapping calls, virtual time, output limits, choice of wrong solutions."
+  },
+  {
+   "id": "storage",
+   "name": "Library and history",
+   "domain": "Storage",
+   "explored": "partly",
+   "paths": [
+    "codeprobe/store.py"
+   ],
+   "note": "Read: files that are replaced as a whole. The queries of the history were not used."
+  },
+  {
+   "id": "learning",
+   "name": "What to practise next",
+   "domain": "Learning",
+   "explored": "partly",
+   "paths": [
+    "codeprobe/learning.py"
+   ],
+   "note": "Read: spaced review and the assignment of files to topics."
+  },
+  {
+   "id": "typed-cases",
+   "name": "Test cases typed by the learner",
+   "domain": "Input",
+   "explored": "partly",
+   "paths": [
+    "codeprobe/testcases.py"
+   ],
+   "note": "Read: the parser for values."
+  },
+  {
+   "id": "web-server",
+   "name": "Local web server",
+   "domain": "Web",
+   "explored": "partly",
+   "paths": [
+    "codeprobe/server.py"
+   ],
+   "note": "Read: serving files from one folder only."
+  },
+  {
+   "id": "agents",
+   "name": "Coding agents",
+   "domain": "Integration",
+   "explored": "no",
+   "paths": [
+    "codeprobe/agent.py",
+    "codeprobe/mcp.py",
+    "codeprobe/cli.py",
+    "integrations"
+   ],
+   "note": "Not read for concepts."
+  },
+  {
+   "id": "screens",
+   "name": "Web page",
+   "domain": "Screens",
+   "explored": "no",
+   "paths": [
+    "codeprobe/static"
+   ],
+   "note": "Not read for concepts."
+  }
+ ],
+ "concepts": [
+  {
+   "id": "virtual-time",
+   "name": "Time in tests is virtual",
+   "idea": "Clocks and timers",
+   "topic": "judging",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Sleeps and timeouts run on simulated time that jumps to the next timer, so tests are exact and take no time.",
+   "sources": [
+    {
+     "file": "codeprobe/shim.py",
+     "symbol": "VirtualLoop",
+     "note": "an event loop whose time jumps to the next timer"
+    },
+    {
+     "file": "codeprobe/shim.py",
+     "symbol": "next_timer",
+     "note": "drops cancelled timers, then jumps to the first one that is due"
+    }
+   ]
+  },
+  {
+   "id": "additive-import",
+   "name": "An import adds and never replaces",
+   "idea": "All or nothing",
+   "topic": "storage",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Exercises from files are checked one by one. A taken id keeps its published version, because the history refers to that text.",
+   "sources": [
+    {
+     "file": "codeprobe/exercises.py",
+     "symbol": "import_inbox",
+     "note": "every file gets its own report; a failing one does not stop the rest"
+    },
+    {
+     "file": "codeprobe/exercises.py",
+     "symbol": "publish",
+     "note": "an id that is taken by a different exercise is refused"
+    }
+   ]
+  },
+  {
+   "id": "structural-comparison",
+   "name": "Answers are compared by kind and content",
+   "idea": "Reading and comparing data",
+   "topic": "judging",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Expected and actual values are compared recursively. Booleans are not numbers, whole numbers are exact and floats have a tolerance; Python equality alone would accept wrong answers.",
+   "sources": [
+    {
+     "file": "codeprobe/sandbox.py",
+     "symbol": "equal",
+     "note": "JSON equality in which True is not 1 and floats have a tolerance"
+    }
+   ]
+  },
+  {
+   "id": "bounded-output",
+   "name": "Output of a program is kept only up to a limit",
+   "idea": "Limited capacity",
+   "topic": "judging",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "The output of an untrusted program is cut while it arrives. Collecting it first would let the program fill the memory.",
+   "sources": [
+    {
+     "file": "codeprobe/shim.py",
+     "symbol": "Captured",
+     "note": "print() output of a submission, capped so that it cannot exhaust memory"
+    }
+   ]
+  },
+  {
+   "id": "atomic-file-write",
+   "name": "A file is replaced in one step",
+   "idea": "All or nothing",
+   "topic": "storage",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Exercises are written to a temporary file and moved into place, so that a crash never leaves half a file.",
+   "sources": [
+    {
+     "file": "codeprobe/store.py",
+     "symbol": "write_atomic",
+     "note": "writes to a temporary file next to the target and then replaces it"
+    }
+   ]
+  },
+  {
+   "id": "literal-parser",
+   "name": "Typed input is read and never run",
+   "idea": "Reading and comparing data",
+   "topic": "typed-cases",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Users type test cases as Python-like text. It is parsed, only plain values are allowed, and errors name the place.",
+   "sources": [
+    {
+     "file": "codeprobe/testcases.py",
+     "symbol": "parse",
+     "note": "typed test cases are parsed and never evaluated; errors name the line"
+    },
+    {
+     "file": "codeprobe/testcases.py",
+     "symbol": "value",
+     "note": "turns one syntax node into a value and refuses everything else"
+    }
+   ]
+  },
+  {
+   "id": "path-containment",
+   "name": "Files are served only from one folder",
+   "idea": "Input you cannot trust",
+   "topic": "web-server",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "A request names a file below one folder. The path is resolved first and compared by its parts, so `..` and similar names cannot reach other files.",
+   "sources": [
+    {
+     "file": "codeprobe/server.py",
+     "symbol": "is_relative_to",
+     "note": "static() resolves the path first and then compares it with the folder"
+    }
+   ]
+  },
+  {
+   "id": "test-set-selection",
+   "name": "Planted faults show which tests are needed",
+   "idea": "Searching all possibilities",
+   "topic": "judging",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "Each wrong solution is run against all cases, and the report lists which cases caught it. A mistake that no case catches means that a case is missing.",
+   "sources": [
+    {
+     "file": "codeprobe/exercises.py",
+     "symbol": "caught",
+     "note": "validation records which cases reject each planted wrong solution"
+    }
+   ]
+  },
+  {
+   "id": "systematic-exploration",
+   "name": "Every order of overlapping calls is tried",
+   "idea": "Searching all possibilities",
+   "topic": "judging",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "A case with overlapping calls is replayed under every order of its waiting points. The next order is derived from the last one, because the program can only be started again.",
+   "sources": [
+    {
+     "file": "codeprobe/sandbox.py",
+     "symbol": "choose",
+     "note": "run_case replays a case with a prefix of choices and moves on to the next one"
+    }
+   ]
+  },
+  {
+   "id": "spaced-review",
+   "name": "What to review follows from the history",
+   "idea": "Dates and time zones",
+   "topic": "learning",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Whether a concept is failing, unproven or due is computed from the attempts. The gap between reviews doubles with each separate day of unaided success.",
+   "sources": [
+    {
+     "file": "codeprobe/learning.py",
+     "symbol": "evidence",
+     "note": "status per concept from the submissions; review gaps double with every separate day"
+    },
+    {
+     "file": "codeprobe/learning.py",
+     "symbol": "submissions",
+     "note": "marks a submission as helped if help was used in the 24 hours before"
+    }
+   ]
+  },
+  {
+   "id": "most-specific-prefix",
+   "name": "Code is assigned to the topic that claims its path",
+   "idea": "Search and ranking",
+   "topic": "learning",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "Topics claim folders of a repository. Files are matched by whole path parts, and what nobody claims is reported.",
+   "sources": [
+    {
+     "file": "codeprobe/learning.py",
+     "symbol": "coverage",
+     "note": "topics claim paths; code that no topic claims is counted by its first two folders"
+    }
+   ]
+  },
+  {
+   "id": "deadlock-detection",
+   "name": "Tasks that can never continue are recognised",
+   "idea": "Things that depend on each other",
+   "topic": "judging",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "When every task waits for another one, the run is reported as a deadlock instead of a timeout.",
+   "sources": [
+    {
+     "file": "codeprobe/sandbox.py",
+     "symbol": "deadlock",
+     "note": "run_race reports a deadlock when no task can continue and no timer is left"
+    }
+   ]
+  }
+ ]
+}

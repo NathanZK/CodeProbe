@@ -18,7 +18,7 @@ exercise accepted its reference solution, 12/12.
 
 ## Automated tests
 
-`uv run pytest -q`: **140 passed in 113 s**. They use the real sandbox, SQLite, git, HTTP server and processes. The Python suite does not
+`uv run pytest -q`: **210 passed** on 2026-12-24, in four parts at the same time. `test_no_process_survives` looks at the whole computer, so it ran alone afterwards. They use the real sandbox, SQLite, git, HTTP server and processes. The Python suite does not
 cover the browser code.
 
 | Area | Covered |
@@ -111,7 +111,7 @@ a channel through error line numbers, and unclear thread errors. Not fixed: the 
 
 ## Not verified
 
-- Any repository other than `simple-mq` and ChessProbe, and any agent other than these two.
+- Any repository other than `simple-mq`, ChessProbe, CodeProbe itself and one large private one, and any agent other than these two.
 - Whether exercises stay good and varied over weeks. A day of sessions cannot show that.
 - The installed `SKILL.md` path, and the adapters with a bare `claude` or `codex` on the `PATH` (full paths were used).
 - macOS versions other than this one. Other systems are not supported.

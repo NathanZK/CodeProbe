@@ -1,0 +1,702 @@
+{
+ "schema_version": 2,
+ "id": "try-every-choice",
+ "title": "Try Every Choice",
+ "difficulty": "medium",
+ "concepts": [
+  "systematic-exploration"
+ ],
+ "learning_objectives": [
+  "Visit every path of a decision tree without storing the tree",
+  "Continue a search from the last path alone"
+ ],
+ "statement": "Some faults appear only with an unlucky combination of decisions: which task runs first, which answer comes late. A test tool wants to try **all** combinations.\n\nThe program under test cannot be copied or rewound. You can only run it from the beginning. Whenever something is to be decided, it asks how to go on:\n\n- `program.run(choose)` runs it once and returns `\"ok\"` or `\"fault\"`. During the run it calls `choose(n)`, where `n` is at least 1, and your function answers with a number from `0` to `n - 1`. The same answers always lead to the same run. How many questions there are, and the `n` of each, may depend on the earlier answers.\n\nImplement `explore(program, limit)`. It runs the program until every possible run was tried once, or a fault was found, or `limit` runs were made. It returns a dictionary:\n\n- `\"runs\"`: how many runs were made. No run may happen twice.\n- `\"fault\"`: the answers of the run with the fault, as a list, or `None`.\n- `\"complete\"`: `True` only if every possible run was tried, without a fault.\n\nRuns are tried in order: first the one where every answer is 0. When two runs differ, the one with the smaller answer at the first difference comes first.",
+ "constraints": [
+  "1 <= limit <= 10 000",
+  "A run asks at most 200 questions, and there can be far more possible runs than fit into memory"
+ ],
+ "requirements": [
+  {
+   "id": "all",
+   "text": "Every possible run is tried, also if the questions depend on earlier answers"
+  },
+  {
+   "id": "once",
+   "text": "No run happens twice"
+  },
+  {
+   "id": "order",
+   "text": "Runs are tried in the stated order, and the search stops at the first fault"
+  },
+  {
+   "id": "limit",
+   "text": "Never more runs than allowed, and `complete` is true only if nothing was left"
+  },
+  {
+   "id": "fault",
+   "text": "The answers of the faulty run are returned completely"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "explore"
+ },
+ "support_code": "class Program:\n    \"\"\"A program under test. A list is a question with one entry for each answer; None is a good end.\"\"\"\n\n    def __init__(self, tree, questions=0):\n        self.tree, self.questions, self.runs = tree, questions, []\n\n    def run(self, choose):\n        answers, here = [], self.tree\n        self.runs.append(answers)\n        while isinstance(here, list) or len(answers) < self.questions:\n            n = len(here) if isinstance(here, list) else 2\n            answer = choose(n)\n            if type(answer) is not int or not 0 <= answer < n:\n                raise ValueError(f\"{answer!r} is not an answer from 0 to {n - 1}\")\n            answers.append(answer)\n            here = here[answer] if isinstance(here, list) else None\n        return here or \"ok\"\n\n    def log(self):\n        return self.runs\n",
+ "starter_code": "def explore(program, limit: int) -> dict:\n    \"\"\"Try the possible runs in order. Return runs, fault and complete.\"\"\"\n    ...\n",
+ "hints": [
+  "Write down the runs of a program with two questions of 2 and 3 answers, in order. How does one line follow from the one before?",
+  "It is like counting: the last digit goes up, and a digit that is at its end is dropped. What do you need to know about each question of the last run?",
+  "Note answer and `n` for each question. Remove answers from the end while they are the last possible one, add 1 to the one that remains, and answer 0 after it."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "two questions",
+    "explanation": "Four runs are possible and none has a fault.",
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          [
+           null,
+           null
+          ],
+          [
+           null,
+           null
+          ]
+         ]
+        ],
+        "$as": "p"
+       },
+       100
+      ],
+      "expect": {
+       "runs": 4,
+       "fault": null,
+       "complete": true
+      }
+     },
+     {
+      "call": "log",
+      "args": [],
+      "on": "p",
+      "expect": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        0
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a fault",
+    "explanation": "The runs [0] and [1, 0] are fine. The third one has the fault.",
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          null,
+          [
+           null,
+           "fault"
+          ],
+          null
+         ]
+        ],
+        "$as": "p"
+       },
+       100
+      ],
+      "expect": {
+       "runs": 3,
+       "fault": [
+        1,
+        1
+       ],
+       "complete": false
+      }
+     }
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "a program without questions",
+    "covers": [
+     "all",
+     "limit"
+    ],
+    "feedback": "There is exactly one run.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         null
+        ],
+        "$as": "p"
+       },
+       5
+      ],
+      "expect": {
+       "runs": 1,
+       "fault": null,
+       "complete": true
+      }
+     },
+     {
+      "call": "log",
+      "args": [],
+      "on": "p",
+      "expect": [
+       []
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a fault without questions",
+    "covers": [
+     "fault"
+    ],
+    "edge": true,
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         "fault"
+        ],
+        "$as": "p"
+       },
+       5
+      ],
+      "expect": {
+       "runs": 1,
+       "fault": [],
+       "complete": false
+      }
+     }
+    ]
+   },
+   {
+    "name": "the questions depend on the answers",
+    "covers": [
+     "all",
+     "once",
+     "order"
+    ],
+    "feedback": "A later question had another number of answers than in the run before.",
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          [
+           null,
+           null,
+           null
+          ],
+          null,
+          [
+           [
+            null,
+            null
+           ],
+           null
+          ]
+         ]
+        ],
+        "$as": "p"
+       },
+       100
+      ],
+      "expect": {
+       "runs": 7,
+       "fault": null,
+       "complete": true
+      }
+     },
+     {
+      "call": "log",
+      "args": [],
+      "on": "p",
+      "expect": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        2
+       ],
+       [
+        1
+       ],
+       [
+        2,
+        0,
+        0
+       ],
+       [
+        2,
+        0,
+        1
+       ],
+       [
+        2,
+        1
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "questions with only one answer",
+    "covers": [
+     "all",
+     "once"
+    ],
+    "edge": true,
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          [
+           [
+            null
+           ],
+           [
+            null,
+            null
+           ]
+          ]
+         ]
+        ],
+        "$as": "p"
+       },
+       100
+      ],
+      "expect": {
+       "runs": 3,
+       "fault": null,
+       "complete": true
+      }
+     },
+     {
+      "call": "log",
+      "args": [],
+      "on": "p",
+      "expect": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        1,
+        1
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "the last possible run has the fault",
+    "covers": [
+     "order",
+     "fault"
+    ],
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          [
+           null,
+           null
+          ],
+          [
+           null,
+           [
+            null,
+            "fault"
+           ]
+          ]
+         ]
+        ],
+        "$as": "p"
+       },
+       100
+      ],
+      "expect": {
+       "runs": 5,
+       "fault": [
+        1,
+        1,
+        1
+       ],
+       "complete": false
+      }
+     }
+    ]
+   },
+   {
+    "name": "the fault comes after a new question",
+    "covers": [
+     "fault"
+    ],
+    "feedback": "The last answer was not planned, but it belongs to the run.",
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          null,
+          [
+           "fault",
+           null
+          ]
+         ]
+        ],
+        "$as": "p"
+       },
+       100
+      ],
+      "expect": {
+       "runs": 2,
+       "fault": [
+        1,
+        0
+       ],
+       "complete": false
+      }
+     }
+    ]
+   },
+   {
+    "name": "two faults",
+    "covers": [
+     "order"
+    ],
+    "feedback": "The search has to stop at the first one.",
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          [
+           null,
+           "fault"
+          ],
+          "fault"
+         ]
+        ],
+        "$as": "p"
+       },
+       100
+      ],
+      "expect": {
+       "runs": 2,
+       "fault": [
+        0,
+        1
+       ],
+       "complete": false
+      }
+     },
+     {
+      "call": "log",
+      "args": [],
+      "on": "p",
+      "expect": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "the limit is reached in the middle",
+    "covers": [
+     "limit"
+    ],
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          [
+           null,
+           null
+          ],
+          [
+           null,
+           null
+          ]
+         ]
+        ],
+        "$as": "p"
+       },
+       3
+      ],
+      "expect": {
+       "runs": 3,
+       "fault": null,
+       "complete": false
+      }
+     },
+     {
+      "call": "log",
+      "args": [],
+      "on": "p",
+      "expect": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        0
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "the limit is exactly the number of runs",
+    "covers": [
+     "limit"
+    ],
+    "feedback": "Everything was tried, so it is complete.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          [
+           null,
+           null
+          ],
+          [
+           null,
+           null
+          ]
+         ]
+        ],
+        "$as": "p"
+       },
+       4
+      ],
+      "expect": {
+       "runs": 4,
+       "fault": null,
+       "complete": true
+      }
+     }
+    ]
+   },
+   {
+    "name": "a tree that does not fit into memory",
+    "covers": [
+     "limit",
+     "all"
+    ],
+    "feedback": "The possible runs must not be listed in advance.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         null,
+         60
+        ],
+        "$as": "p"
+       },
+       300
+      ],
+      "expect": {
+       "runs": 300,
+       "fault": null,
+       "complete": false
+      }
+     }
+    ]
+   },
+   {
+    "name": "the fault is the last allowed run",
+    "covers": [
+     "limit",
+     "fault"
+    ],
+    "steps": [
+     {
+      "call": "explore",
+      "args": [
+       {
+        "$new": "Program",
+        "args": [
+         [
+          null,
+          "fault"
+         ]
+        ],
+        "$as": "p"
+       },
+       2
+      ],
+      "expect": {
+       "runs": 2,
+       "fault": [
+        1
+       ],
+       "complete": false
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "reference_solution": "def explore(program, limit: int) -> dict:\n    \"\"\"Try the possible runs in order. Return runs, fault and complete.\"\"\"\n    plan, runs = [], 0\n    while runs < limit:\n        taken = []\n\n        def choose(n):\n            answer = plan[len(taken)] if len(taken) < len(plan) else 0\n            taken.append((answer, n))\n            return answer\n\n        outcome = program.run(choose)\n        runs += 1\n        if outcome == \"fault\":\n            return {\"runs\": runs, \"fault\": [answer for answer, _ in taken], \"complete\": False}\n        while taken and taken[-1][0] + 1 == taken[-1][1]:\n            taken.pop()\n        if not taken:\n            return {\"runs\": runs, \"fault\": None, \"complete\": True}\n        plan = [answer for answer, _ in taken]\n        plan[-1] += 1\n    return {\"runs\": runs, \"fault\": None, \"complete\": False}\n",
+ "takeaway": "You can search all combinations without storing them: the last path, with the number of options at each step, tells you the next one. This is depth-first search for a program that can only be started again. It works for the order of concurrent tasks, for configurations and for games.",
+ "explanation": "One idea is to build a list of all combinations first, for example with nested loops. Two things break it: the number of questions is not known before a run, and 60 questions with two answers have more combinations than any memory can hold.\n\nThe next run follows from the last one, as in counting:\n\n1. The last run answered `[0, 1]`, and both questions had 2 answers.\n2. The last answer cannot go up, so it is dropped: `[0]`.\n3. The one before it goes up: `[1]`.\n4. The next run answers 1, and then 0 for every question that is new.\n\nA changed answer can lead to quite different questions. That is why everything behind it is forgotten, including the numbers of answers.\n\nIf nothing is left after dropping, every run was tried. Check this before the limit; otherwise a search that just fits is called incomplete.\n\n**The price:** the search spends its whole budget near the first runs. In a large tree a fault that needs a different *first* answer is never reached. Good tools therefore also try random runs.",
+ "wrong_solutions": [
+  {
+   "why": "Assumes that every run has the same questions as the first",
+   "breaks": [
+    "all"
+   ],
+   "code": "def explore(program, limit: int) -> dict:\n    \"\"\"Try the possible runs in order. Return runs, fault and complete.\"\"\"\n    plan, runs = [], 0\n    while runs < limit:\n        taken = []\n\n        def choose(n):\n            answer = plan[len(taken)] if len(taken) < len(plan) else 0\n            taken.append((answer, n))\n            return answer\n\n        outcome = program.run(choose)\n        runs += 1\n        if outcome == \"fault\":\n            return {\"runs\": runs, \"fault\": [answer for answer, _ in taken], \"complete\": False}\n        if runs == 1:\n            sizes = [n for _, n in taken]\n        taken = [(a, sizes[i] if i < len(sizes) else n) for i, (a, n) in enumerate(taken)]\n        while taken and taken[-1][0] + 1 >= taken[-1][1]:\n            taken.pop()\n        if not taken:\n            return {\"runs\": runs, \"fault\": None, \"complete\": True}\n        plan = [answer for answer, _ in taken]\n        plan[-1] += 1\n    return {\"runs\": runs, \"fault\": None, \"complete\": False}\n"
+  },
+  {
+   "why": "Changes the first question fastest",
+   "breaks": [
+    "order"
+   ],
+   "code": "def explore(program, limit: int) -> dict:\n    \"\"\"Try the possible runs in order. Return runs, fault and complete.\"\"\"\n    plan, runs = [], 0\n    while runs < limit:\n        taken = []\n\n        def choose(n):\n            answer = plan[len(taken)] if len(taken) < len(plan) else 0\n            taken.append((answer, n))\n            return answer\n\n        outcome = program.run(choose)\n        runs += 1\n        if outcome == \"fault\":\n            return {\"runs\": runs, \"fault\": [answer for answer, _ in taken], \"complete\": False}\n        i = 0\n        while i < len(taken) and taken[i][0] + 1 == taken[i][1]:\n            taken[i] = (0, taken[i][1])\n            i += 1\n        if i == len(taken):\n            return {\"runs\": runs, \"fault\": None, \"complete\": True}\n        plan = [answer for answer, _ in taken]\n        plan[i] += 1\n    return {\"runs\": runs, \"fault\": None, \"complete\": False}\n"
+  },
+  {
+   "why": "Goes on after a fault and reports the last one",
+   "breaks": [
+    "order"
+   ],
+   "code": "def explore(program, limit: int) -> dict:\n    \"\"\"Try the possible runs in order. Return runs, fault and complete.\"\"\"\n    plan, runs, fault = [], 0, None\n    while runs < limit:\n        taken = []\n\n        def choose(n):\n            answer = plan[len(taken)] if len(taken) < len(plan) else 0\n            taken.append((answer, n))\n            return answer\n\n        outcome = program.run(choose)\n        runs += 1\n        if outcome == \"fault\":\n            fault = [answer for answer, _ in taken]\n        while taken and taken[-1][0] + 1 == taken[-1][1]:\n            taken.pop()\n        if not taken:\n            return {\"runs\": runs, \"fault\": fault, \"complete\": fault is None}\n        plan = [answer for answer, _ in taken]\n        plan[-1] += 1\n    return {\"runs\": runs, \"fault\": None, \"complete\": False}\n"
+  },
+  {
+   "why": "Says complete whenever no fault was found",
+   "breaks": [
+    "limit"
+   ],
+   "code": "def explore(program, limit: int) -> dict:\n    \"\"\"Try the possible runs in order. Return runs, fault and complete.\"\"\"\n    plan, runs = [], 0\n    while runs < limit:\n        taken = []\n\n        def choose(n):\n            answer = plan[len(taken)] if len(taken) < len(plan) else 0\n            taken.append((answer, n))\n            return answer\n\n        outcome = program.run(choose)\n        runs += 1\n        if outcome == \"fault\":\n            return {\"runs\": runs, \"fault\": [answer for answer, _ in taken], \"complete\": False}\n        while taken and taken[-1][0] + 1 == taken[-1][1]:\n            taken.pop()\n        if not taken:\n            return {\"runs\": runs, \"fault\": None, \"complete\": True}\n        plan = [answer for answer, _ in taken]\n        plan[-1] += 1\n    return {\"runs\": runs, \"fault\": None, \"complete\": True}\n"
+  },
+  {
+   "why": "Reports incomplete when the limit is exactly enough",
+   "breaks": [
+    "limit"
+   ],
+   "code": "def explore(program, limit: int) -> dict:\n    \"\"\"Try the possible runs in order. Return runs, fault and complete.\"\"\"\n    plan, runs = [], 0\n    while runs < limit:\n        taken = []\n\n        def choose(n):\n            answer = plan[len(taken)] if len(taken) < len(plan) else 0\n            taken.append((answer, n))\n            return answer\n\n        outcome = program.run(choose)\n        runs += 1\n        if outcome == \"fault\":\n            return {\"runs\": runs, \"fault\": [answer for answer, _ in taken], \"complete\": False}\n        while taken and taken[-1][0] + 1 == taken[-1][1]:\n            taken.pop()\n        if not taken:\n            return {\"runs\": runs, \"fault\": None, \"complete\": runs < limit}\n        plan = [answer for answer, _ in taken]\n        plan[-1] += 1\n    return {\"runs\": runs, \"fault\": None, \"complete\": False}\n"
+  },
+  {
+   "why": "Returns only the planned answers, without the zeros after them",
+   "breaks": [
+    "fault"
+   ],
+   "code": "def explore(program, limit: int) -> dict:\n    \"\"\"Try the possible runs in order. Return runs, fault and complete.\"\"\"\n    plan, runs = [], 0\n    while runs < limit:\n        taken = []\n\n        def choose(n):\n            answer = plan[len(taken)] if len(taken) < len(plan) else 0\n            taken.append((answer, n))\n            return answer\n\n        outcome = program.run(choose)\n        runs += 1\n        if outcome == \"fault\":\n            return {\"runs\": runs, \"fault\": plan, \"complete\": False}\n        while taken and taken[-1][0] + 1 == taken[-1][1]:\n            taken.pop()\n        if not taken:\n            return {\"runs\": runs, \"fault\": None, \"complete\": True}\n        plan = [answer for answer, _ in taken]\n        plan[-1] += 1\n    return {\"runs\": runs, \"fault\": None, \"complete\": False}\n"
+  },
+  {
+   "why": "Tries random runs",
+   "breaks": [
+    "once",
+    "all",
+    "order"
+   ],
+   "code": "import random\n\n\ndef explore(program, limit):\n    rng, seen = random.Random(1), 0\n    while seen < limit:\n        taken = []\n\n        def choose(n):\n            taken.append(rng.randrange(n))\n            return taken[-1]\n\n        seen += 1\n        if program.run(choose) == \"fault\":\n            return {\"runs\": seen, \"fault\": taken, \"complete\": False}\n        if not taken:\n            return {\"runs\": seen, \"fault\": None, \"complete\": True}\n    return {\"runs\": seen, \"fault\": None, \"complete\": False}\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/sandbox.py",
+    "symbol": "choose",
+    "note": "run_case replays a case with a prefix of choices and moves on to the next one"
+   }
+  ],
+  "abstraction": "Keeps the search in `run_case`: run again from the start with a planned prefix, then move to the next one. The real choices are which waiting task continues. The random sampling that follows an incomplete search is left out."
+ }
+}

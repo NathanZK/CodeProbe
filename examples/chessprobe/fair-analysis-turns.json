@@ -10,7 +10,7 @@
     "Keep work in order for each owner while different owners make progress side by side",
     "Share limited capacity so that nobody's large workload delays everyone else"
   ],
-  "statement": "A chess site analyses games in the background. A **job** belongs to an account, has a key and covers a number of positions; each position takes one engine search. One player may ask for a single game while another asks for their whole history, and both should see progress.\n\nImplement `AnalysisTurns(engines)`, which decides what is searched next. It runs nothing itself: workers ask it for a search and report back when that search ends.\n\n- **`submit(account, key, positions)`** adds a job and returns `True`. If the account already has an unfinished job with that key, it changes nothing and returns `False`. Different accounts may use the same key.\n- **`start()`** begins one search and returns `[account, key, position]`, or returns `None` if no search may begin now. Positions of a job are numbered from 0.\n- **`finish(account, ok)`** reports that the account's running search has ended, and returns `None`. If the account has no running search, it raises `ValueError` and changes nothing.\n- **`keys(account)`** returns the keys of the account's unfinished jobs, in the order they were submitted; an empty list if there are none.\n\nThese rules always hold:\n\n1. **Accounts are serial.** An account has at most one search running. Its jobs run one after another in the order submitted, and the positions of a job in ascending order.\n2. **Visitors get an engine.** The site has `engines` engines, and background searches always leave one of them free. If there is only one engine, background work may use it.\n3. **The longest wait goes first.** An account is *waiting* while it has unfinished jobs and no running search. When a search may begin, it goes to the account whose current wait began earliest. How many jobs or positions an account has makes no difference.\n4. **Failure stays small.** A job is finished when the search of its last position has ended, or as soon as one of its searches ends with `ok` false. The rest of a failed job is never searched. The account's other jobs are not affected.\n\nA key can be submitted again once its job is finished; that is a new job.",
+  "statement": "A chess site analyses games in the background. A **job** belongs to an account, has a key and covers a number of positions; each position takes one engine search. One player may ask for a single game while another asks for their whole history, and both should see progress.\n\nImplement `AnalysisTurns(engines)`, which decides what is searched next, so that nobody waits for all the work of somebody else. It runs nothing itself: workers ask it for a search and report back when that search ends.\n\n- **`submit(account, key, positions)`** adds a job and returns `True`. If the account already has an unfinished job with that key, it changes nothing and returns `False`. Different accounts may use the same key.\n- **`start()`** begins one search and returns `[account, key, position]`, or returns `None` if no search may begin now. Positions of a job are numbered from 0.\n- **`finish(account, ok)`** reports that the account's running search has ended, and returns `None`. If the account has no running search, it raises `ValueError` and changes nothing.\n- **`keys(account)`** returns the keys of the account's unfinished jobs, in the order they were submitted; an empty list if there are none.\n\nThese rules always hold:\n\n1. **Accounts are serial.** An account has at most one search running. Its jobs run one after another in the order submitted, and the positions of a job in ascending order.\n2. **Visitors get an engine.** The site has `engines` engines. At most `engines - 1` searches run at once, so that one engine stays free for visitors, who are not part of this class. If there is only one engine, one search may run.\n3. **The longest wait goes first.** An account is *waiting* while it has unfinished jobs and no running search. When a search may begin, it goes to the account whose current wait began earliest. How many jobs or positions an account has makes no difference.\n4. **Failure stays small.** A job is finished when the search of its last position has ended, or as soon as one of its searches ends with `ok` false. The rest of a failed job is never searched. The account's other jobs are not affected.\n\nA key can be submitted again once its job is finished; that is a new job.",
   "constraints": [
     "1 <= engines <= 100",
     "1 <= positions <= 10^6",
@@ -130,7 +130,8 @@
             "args": [],
             "expect": null
           }
-        ]
+        ],
+        "explanation": "ann has only one search at a time, so the second `start` finds nothing. g2 begins after the last position of g1."
       },
       {
         "name": "a short job is not stuck behind a long one",
@@ -202,7 +203,8 @@
               1
             ]
           }
-        ]
+        ],
+        "explanation": "With 2 engines one search may run. ann's search ends and she waits again, but bob has been waiting longer."
       },
       {
         "name": "a key that is still queued is shared",
@@ -255,7 +257,8 @@
               "g1"
             ]
           }
-        ]
+        ],
+        "explanation": "ann's g1 is still waiting, so it is not added twice. bob's g1 is a different job."
       }
     ],
     "hidden": [
@@ -1560,11 +1563,190 @@
             ]
           }
         ]
+      },
+      {
+        "name": "more work during a search does not move the account forward",
+        "feedback": "The wait of an account that is searching begins when its search ends, not when it submits more.",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g1",
+              0
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g2",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g1",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "bob",
+              "g1",
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a refused report does not free an engine",
+        "feedback": "After a report for an account without a search, too many searches ran at once.",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              2
+            ],
+            "expect": true
+          },
+          {
+            "call": "submit",
+            "args": [
+              "bob",
+              "g",
+              1
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "bob",
+              true
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a job that failed halfway is submitted again",
+        "feedback": "A new job did not start at its first position.",
+        "init": [
+          2
+        ],
+        "steps": [
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              true
+            ]
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              1
+            ]
+          },
+          {
+            "call": "finish",
+            "args": [
+              "ann",
+              false
+            ]
+          },
+          {
+            "call": "submit",
+            "args": [
+              "ann",
+              "g",
+              3
+            ],
+            "expect": true
+          },
+          {
+            "call": "start",
+            "args": [],
+            "expect": [
+              "ann",
+              "g",
+              0
+            ]
+          }
+        ]
       }
     ]
   },
   "reference_solution": "from collections import deque\n\n\nclass AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}  # account -> deque of [key, positions, finished]\n        self.waiting = deque()\n        self.searching = set()\n\n    def submit(self, account, key, positions):\n        if key in self.keys(account):\n            return False\n        queue = self.jobs.setdefault(account, deque())\n        if not queue:\n            self.waiting.append(account)\n        queue.append([key, positions, 0])\n        return True\n\n    def start(self):\n        if not self.waiting or len(self.searching) >= self.limit:\n            return None\n        account = self.waiting.popleft()\n        self.searching.add(account)\n        key, _, finished = self.jobs[account][0]\n        return [account, key, finished]\n\n    def finish(self, account, ok):\n        if account not in self.searching:\n            raise ValueError(\"no search is running for this account\")\n        self.searching.remove(account)\n        queue = self.jobs[account]\n        job = queue[0]\n        job[2] += 1\n        if not ok or job[2] == job[1]:\n            queue.popleft()\n        if queue:\n            self.waiting.append(account)\n\n    def keys(self, account):\n        return [job[0] for job in self.jobs.get(account, ())]\n",
-  "explanation": "There are two kinds of queue. Each account has a queue of its own jobs, which gives the order inside the account. One more queue holds the waiting accounts, each at most once, which gives the order between accounts.\n\nAn account enters the waiting queue only when a wait begins: on the first job of an idle account, or when a search ends and work remains. It leaves when its search starts. So an account with a running search cannot be chosen again, and an account with a thousand positions goes to the back after each one. The current job stays at the front of its account's queue while its last search runs, so `keys` and the duplicate check still see it.\n\nIn ChessProbe, `AccountAnalysisQueue` does this with threads. `submit` starts a `drain` loop only when the account's queue was empty, so each account has one loop and its jobs are serial. The analysis services call `withPermit` once per position. It takes a turn on `jobSlots`, a fair `Semaphore` with one permit fewer than the engine pool, and at least one. Without fairness, the job that just finished a position could take the permit straight back. `finish` removes a job only after its outcome is recorded.\n\nThe rule for failures is simplified. In the repository a job that throws leaves the queue and the next one runs, but a game analysis logs a single failed position and goes on. The exercise also leaves out giving up after a maximum wait, recording outcomes in the database, and repeating a read when the queue changed while it ran.",
+  "takeaway": "Fairness needs two queues: the work of each customer in its own order, and the customers themselves, each of them at most once. Take one small piece, then send the customer to the back. This round robin keeps one big customer from blocking the small ones in job systems, printers, networks and support desks. The pieces must be small, or it does not help.",
+  "explanation": "The tempting solution is one queue for all jobs:\n\n1. ann submits 5000 positions.\n2. bob submits one.\n3. bob waits for hours.\n\nTaking turns needs two kinds of queue. Each account has a queue of **its own jobs**; that gives the order inside the account. One more queue holds the **waiting accounts**, each at most once; that gives the order between accounts.\n\nAn account joins the waiting queue only at the moment when a wait begins: when an idle account gets its first job, or when a search ends and work remains. It leaves when its search starts. Three rules follow without extra checks:\n\n- An account with a running search is not in the queue, so it cannot get a second one.\n- An account with a thousand positions goes to the back after each of them.\n- Submitting more work does not improve the place.\n\nThe current job stays at the front of its account's queue while its last search runs. That is why `keys` and the check for duplicates still see it.\n\n**Another way** is to note for each account when its wait began, and to look for the earliest. That is fine for a few accounts.\n\n**Still missing for production:** a worker that dies never calls `finish`, and its account is stuck. Searches need a time limit, or a lease as in \"Who Holds This Job?\".",
   "wrong_solutions": [
     {
       "why": "Keeps serving the same account until its work is done, so a long job blocks the others",
@@ -1585,6 +1767,18 @@
     {
       "why": "Removes a job when its last search starts, so it is missing from keys and can be submitted twice",
       "code": "from collections import deque\n\n\nclass AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}\n        self.waiting = deque()\n        self.searching = {}\n\n    def submit(self, account, key, positions):\n        if key in self.keys(account):\n            return False\n        queue = self.jobs.setdefault(account, deque())\n        if not queue and account not in self.searching:\n            self.waiting.append(account)\n        queue.append([key, positions, 0])\n        return True\n\n    def start(self):\n        if not self.waiting or len(self.searching) >= self.limit:\n            return None\n        account = self.waiting.popleft()\n        job = self.jobs[account][0]\n        self.searching[account] = job\n        job[2] += 1\n        if job[2] == job[1]:\n            self.jobs[account].popleft()\n        return [account, job[0], job[2] - 1]\n\n    def finish(self, account, ok):\n        if account not in self.searching:\n            raise ValueError\n        job = self.searching.pop(account)\n        queue = self.jobs[account]\n        if not ok and queue and queue[0] is job:\n            queue.popleft()\n        if queue:\n            self.waiting.append(account)\n\n    def keys(self, account):\n        return [job[0] for job in self.jobs.get(account, ())]\n"
+    },
+    {
+      "why": "The wait begins when work is submitted, also during a search",
+      "code": "class AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs, self.since, self.running, self.tick = {}, {}, set(), 0\n    def stamp(self, account):\n        self.tick += 1\n        self.since.setdefault(account, self.tick)\n    def submit(self, account, key, positions):\n        jobs = self.jobs.setdefault(account, [])\n        if key in self.keys(account): return False\n        jobs.append([key, positions, 0])\n        self.stamp(account)\n        return True\n    def start(self):\n        waiting = [a for a in self.since if a not in self.running]\n        if not waiting or len(self.running) >= self.limit: return None\n        account = min(waiting, key=self.since.get)\n        del self.since[account]\n        self.running.add(account)\n        job = self.jobs[account][0]\n        return [account, job[0], job[2]]\n    def finish(self, account, ok):\n        if account not in self.running: raise ValueError\n        self.running.remove(account)\n        job = self.jobs[account][0]\n        job[2] += 1\n        if not ok or job[2] == job[1]: self.jobs[account].pop(0)\n        if self.jobs[account]: self.stamp(account)\n    def keys(self, account):\n        return [j[0] for j in self.jobs.get(account, [])]\n"
+    },
+    {
+      "why": "Lowers the number of running searches before it checks the account, so a refused report frees an engine",
+      "code": "from collections import deque\n\n\nclass AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}\n        self.waiting = deque()\n        self.current = set()\n        self.running = 0\n        self.progress = {}  # (account, key) -> next position\n\n    def submit(self, account, key, positions):\n        queue = self.jobs.setdefault(account, [])\n        if any(k == key for k, _ in queue):\n            return False\n        if not queue:\n            self.waiting.append(account)\n        queue.append((key, positions))\n        return True\n\n    def start(self):\n        if not self.waiting or self.running >= self.limit:\n            return None\n        account = self.waiting.popleft()\n        self.current.add(account)\n        self.running += 1\n        key = self.jobs[account][0][0]\n        return [account, key, self.progress.get((account, key), 0)]\n\n    def finish(self, account, ok):\n        self.running -= 1\n        if account not in self.current:\n            raise ValueError(\"nothing is running\")\n        self.current.remove(account)\n        queue = self.jobs[account]\n        key, positions = queue[0]\n        done = self.progress.pop((account, key), 0) + 1\n        if ok and done < positions:\n            self.progress[account, key] = done\n        else:\n            queue.pop(0)\n        if queue:\n            self.waiting.append(account)\n\n    def keys(self, account):\n        return [key for key, _ in self.jobs.get(account, [])]\n"
+    },
+    {
+      "why": "Keeps the position of a failed job, so a new job with its key starts in the middle",
+      "code": "from collections import deque\n\n\nclass AnalysisTurns:\n    def __init__(self, engines):\n        self.limit = max(1, engines - 1)\n        self.jobs = {}\n        self.waiting = deque()\n        self.current = set()\n        self.running = 0\n        self.progress = {}  # (account, key) -> next position\n\n    def submit(self, account, key, positions):\n        queue = self.jobs.setdefault(account, [])\n        if any(k == key for k, _ in queue):\n            return False\n        if not queue:\n            self.waiting.append(account)\n        queue.append((key, positions))\n        return True\n\n    def start(self):\n        if not self.waiting or self.running >= self.limit:\n            return None\n        account = self.waiting.popleft()\n        self.current.add(account)\n        self.running += 1\n        key = self.jobs[account][0][0]\n        return [account, key, self.progress.get((account, key), 0)]\n\n    def finish(self, account, ok):\n        if account not in self.current:\n            raise ValueError(\"nothing is running\")\n        self.running -= 1\n        self.current.remove(account)\n        queue = self.jobs[account]\n        key, positions = queue[0]\n        if not ok:\n            queue.pop(0)\n        else:\n            done = self.progress.pop((account, key), 0) + 1\n            if done == positions:\n                queue.pop(0)\n            else:\n                self.progress[account, key] = done\n        if queue:\n            self.waiting.append(account)\n\n    def keys(self, account):\n        return [key for key, _ in self.jobs.get(account, [])]\n"
     }
   ],
   "generated_by": "Claude Code",
@@ -1613,6 +1807,6 @@
         "note": "Serial per account, independent accounts, and a failed job does not stop the next"
       }
     ],
-    "abstraction": "Keeps serial jobs per account, shared keys, fair turns per position and the engine reserved for interactive use. Threads, timeouts, the database and versioned reads are gone; explicit start and finish calls replace the workers."
+    "abstraction": "Keeps serial jobs per account, shared keys, fair turns per position and the engine reserved for interactive use. Threads, timeouts, the database and versioned reads are gone; explicit start and finish calls replace the workers.\n\nIn ChessProbe, `AccountAnalysisQueue` does this with threads. `submit` starts a `drain` loop only when the account's queue was empty, so each account has one loop and its jobs are serial. The analysis services call `withPermit` once per position. It takes a turn on `jobSlots`, a fair `Semaphore` with one permit fewer than the engine pool, and at least one. Without fairness, the job that just finished a position could take the permit straight back. `finish` removes a job only after its outcome is recorded.\n\nThe rule for failures is simplified. In the repository a job that throws leaves the queue and the next one runs, but a game analysis logs a single failed position and goes on. The exercise also leaves out giving up after a maximum wait, recording outcomes in the database, and repeating a read when the queue changed while it ran."
   }
 }

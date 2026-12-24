@@ -19,7 +19,8 @@ One Python package, one runtime dependency (`jsonschema`), SQLite, JSON files. T
 | `sandbox.py` | starts the sandbox, explores interleavings, compares, limits |
 | `shim.py` | runs inside the sandbox |
 | `exercises.py` | schema, provenance, validation, publishing, inbox |
-| `learning.py` | evidence, ranking, brief |
+| `mutation.py` | small changes to a reference solution that the cases must reject |
+| `learning.py` | evidence, ranking, brief, coverage by topic |
 | `store.py` | repositories, exercises, attempts, sessions |
 | `server.py`, `static/` | web app |
 | `cli.py`, `mcp.py` | the two faces of the agent contract |
@@ -52,6 +53,29 @@ runs outside, so Codex works with `--sandbox read-only`. It is about 100 lines o
 
 **The app enforces what matters; the guide explains the rest.** A guide alone did not stop a weaker agent from publishing a one-line exercise
 or assigning a solved one. Both are now refused by code.
+
+**The learner browses by idea.** Topics say where code lives, which helps an agent that looks for gaps. "One winner" turns up in checkout, background jobs and move analysis;
+a learner wants those together. So each concept names its idea in plain words, freely, and the same words are reused across repositories.
+
+**A next exercise without an agent.** `next_up` ranks published exercises with the same evidence the agent gets: failed first, then due for review, then solved with help, then new.
+New ones start easy; medium needs two easy ones solved alone, hard needs two medium ones. An exercise solved with help comes back after a day, not at once: a pass right after reading the solution shows memory. The thresholds are a guess. The agent stays the better chooser, because it can write what is missing.
+
+**Only the first concept of an exercise is judged.** A failure does not say which of several tagged concepts was the problem.
+
+**A race returns what it returned.** Results of overlapping calls are copied when each call ends. Before, an object that changed later could turn a wrong answer into a right one.
+
+**Topics are labels on the concept map, not a curriculum.** A topic has a domain, folders, a note and whether it was explored. Coverage is computed
+from that and the repository each time, so nothing has to be kept in step. The order of practice still follows from evidence and prerequisites.
+
+**Tests are traced to rules.** In exercise format 2 every rule has a name, hidden cases say which rules they cover, and wrong solutions which they break.
+Validation refuses a rule without a case and a mistake that the cases of its rule accept. A minimum number of cases alone says little.
+
+**Importing only adds.** Publishing several files never changes an exercise that is already there, and files are created in one step that fails if the name exists. Your history refers to
+the text you solved. Replacing takes an explicit `--replace` for one exercise. A concept map that is saved again adds to the saved one, for the same reason. An import does not answer an open practice session.
+
+**Mutation testing at publishing.** At least 80 % of the small changes must be rejected, and removing any statement except an early exit must be noticed. The limit is not 100 % because
+some changes make no difference; good earlier exercises were as low as 82 %. It finds weak cases, not rules that nobody wrote down, and not
+other wrong designs: of 36 exercises that had passed it, attackers found a defect in 33. So the guide asks for an attacker and a blind reader before publishing.
 
 ## Security model
 

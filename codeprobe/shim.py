@@ -77,6 +77,14 @@ def describe(exc):
     return {"types": names, "message": message, "line": line}
 
 
+def snapshot(value):
+    """The value as it is now: other tasks may still change the object before the host sees it."""
+    try:
+        return json.loads(json.dumps(value))
+    except (TypeError, ValueError, RecursionError):
+        return value  # send() reports it
+
+
 class VirtualLoop(asyncio.SelectorEventLoop):
     """An event loop on virtual time: sleeps and timeouts are exact and instant."""
 
@@ -183,7 +191,7 @@ class World:
                 result = getattr(target, step["call"])(*args)
                 if inspect.isawaitable(result):
                     result = await result
-                self.done[name] = {"value": result}
+                self.done[name] = {"value": snapshot(result)}
             except BaseException as e:
                 self.done[name] = {"raised": describe(e)}
 

@@ -4,11 +4,14 @@ import os
 import re
 import sqlite3
 import subprocess
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
 DAY = 86_400
+CODE = re.compile(r"\.(c|cc|cpp|cs|ex|go|java|jsx?|cjs|mjs|kts?|php|py|rb|rs|scala|sql|swift|tsx?|vue)$")
+TEST = re.compile(r"(^|/)(tests?|__tests__|specs?|e2e|fixtures?)/|(^|/)test_|[._-](test|spec)s?\.|Tests?\.\w+$")
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS repos (name TEXT PRIMARY KEY, path TEXT NOT NULL, added REAL NOT NULL, concepts TEXT);
@@ -19,6 +22,7 @@ CREATE INDEX IF NOT EXISTS attempts_by_exercise ON attempts (exercise_id, create
 CREATE TABLE IF NOT EXISTS help (exercise_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('hint', 'solution')), n INTEGER, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
   id INTEGER PRIMARY KEY, created REAL NOT NULL, status TEXT NOT NULL, detail TEXT, exercise_id TEXT, reason TEXT);
+CREATE TABLE IF NOT EXISTS mutation (exercise_id TEXT PRIMARY KEY, rejected INTEGER NOT NULL, total INTEGER NOT NULL);
 """
 
 
@@ -44,11 +48,17 @@ def db():
         con.close()
 
 
-def write_atomic(path, text):
+def write_atomic(path, text, replace=True):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(text)
-    tmp.replace(path)
+    if replace:
+        tmp.replace(path)
+        return
+    try:
+        os.link(tmp, path)  # fails if the file exists, also if somebody else created it just now
+    finally:
+        tmp.unlink()
 
 
 # --- repositories ---------------------------------------------------------------------------
@@ -107,6 +117,12 @@ def commits(name, path=None, show=None):
     return git(root, "log", "-400", "--no-merges", "--format=%h %as %s", "--", *([path] if path else [])).splitlines()
 
 
+def code_files(root, commit):
+    """Source files at a commit, without tests."""
+    paths = git(root, "ls-tree", "-r", "--name-only", "-z", commit).split("\0")
+    return [p for p in paths if CODE.search(p) and not TEST.search(p)]
+
+
 def save_concepts(concept_map):
     with db() as con:
         con.execute("UPDATE repos SET concepts = ? WHERE name = ?", (json.dumps(concept_map), concept_map["repo"]))
@@ -129,6 +145,16 @@ def exercise(exercise_id):
 
 def exercises():
     return [json.loads(p.read_text()) for p in sorted((home() / "exercises").glob("[!.]*.json"), key=lambda p: p.stat().st_mtime)]
+
+
+def save_mutation(exercise_id, rejected, total):
+    with db() as con:
+        con.execute("INSERT OR REPLACE INTO mutation VALUES (?, ?, ?)", (exercise_id, rejected, total))
+
+
+def mutation_scores():
+    with db() as con:
+        return {r["exercise_id"]: [r["rejected"], r["total"]] for r in con.execute("SELECT * FROM mutation")}
 
 
 # --- attempts -------------------------------------------------------------------------------

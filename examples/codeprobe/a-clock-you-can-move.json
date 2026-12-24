@@ -1,0 +1,976 @@
+{
+ "schema_version": 2,
+ "id": "a-clock-you-can-move",
+ "title": "A Clock You Can Move",
+ "difficulty": "medium",
+ "concepts": [
+  "virtual-time"
+ ],
+ "learning_objectives": [
+  "Keep events in the order in which they are due",
+  "Handle events that create new events"
+ ],
+ "statement": "A test for \"remind the user after 30 days\" cannot wait for 30 days. So the program gets a clock that only moves when the test says so.\n\nImplement `Clock()`. Time starts at 0.\n\n- `after(delay, name, repeat)` sets an alarm that rings `delay` seconds from now. If `repeat` is not `None`, it rings again every `repeat` seconds after that, until it is cancelled. It returns the number of the alarm: 1, 2, 3, ...\n- `cancel(number)` stops an alarm. It returns `True` if the alarm would have rung again, and `False` otherwise.\n- `move(seconds)` moves the time forward. It returns all alarms that rang on the way, as `[time, name]`, in the order in which they rang. An alarm that is due exactly at the new time rings.\n- `next()` returns the time at which the next alarm rings, or `None`.\n\nAlarms ring in the order of their times. If several are due at the same time, the one that was set first rings first. When a repeating alarm rings, that sets it again, at that moment.",
+ "constraints": [
+  "`delay` is a whole number, 0 or more. `repeat` is `None` or at least 1",
+  "`seconds` is 0 or more. An alarm with `delay` 0 rings in the next `move`, also in `move(0)`",
+  "At most 10 000 alarms; at most 100 000 rings in one case"
+ ],
+ "requirements": [
+  {
+   "id": "order",
+   "text": "Alarms ring in the order of their times, also across repeating ones"
+  },
+  {
+   "id": "ties",
+   "text": "At the same time, the one that was set first rings first; ringing sets a repeating alarm again"
+  },
+  {
+   "id": "boundary",
+   "text": "An alarm due exactly at the new time rings, and each due alarm rings once"
+  },
+  {
+   "id": "repeat",
+   "text": "A repeating alarm keeps its rhythm, however far the clock moves at once"
+  },
+  {
+   "id": "cancel",
+   "text": "A cancelled alarm never rings, and `cancel` says whether there was something to stop"
+  }
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Clock"
+ },
+ "starter_code": "class Clock:\n\n    def __init__(self):\n        ...\n\n    def after(self, delay: int, name: str, repeat: 'int | None') -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        ...\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        ...\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        ...\n\n    def next(self) -> 'int | None':\n        \"\"\"Return the time of the next ring.\"\"\"\n        ...\n",
+ "hints": [
+  "When the clock jumps by an hour, what time is it for an alarm that rings in the middle of that hour?",
+  "A repeating alarm rings five times in one jump. How do its rings mix with those of the others?",
+  "Always take the earliest alarm, let it ring, and set it again if it repeats. A second number, counted up with each setting, decides ties."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "two alarms",
+    "explanation": "\"tea\" is due earlier, although it was set later.",
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       10,
+       "bread",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "after",
+      "args": [
+       4,
+       "tea",
+       null
+      ],
+      "expect": 2
+     },
+     {
+      "call": "move",
+      "args": [
+       10
+      ],
+      "expect": [
+       [
+        4,
+        "tea"
+       ],
+       [
+        10,
+        "bread"
+       ]
+      ]
+     },
+     {
+      "call": "next",
+      "args": [],
+      "expect": null
+     }
+    ]
+   },
+   {
+    "name": "a repeating alarm",
+    "explanation": "It rings at 3, 6 and 9. The other one is in between.",
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       3,
+       "tick",
+       3
+      ],
+      "expect": 1
+     },
+     {
+      "call": "after",
+      "args": [
+       7,
+       "once",
+       null
+      ],
+      "expect": 2
+     },
+     {
+      "call": "move",
+      "args": [
+       9
+      ],
+      "expect": [
+       [
+        3,
+        "tick"
+       ],
+       [
+        6,
+        "tick"
+       ],
+       [
+        7,
+        "once"
+       ],
+       [
+        9,
+        "tick"
+       ]
+      ]
+     },
+     {
+      "call": "next",
+      "args": [],
+      "expect": 12
+     }
+    ]
+   },
+   {
+    "name": "an alarm that is cancelled",
+    "explanation": "It never rang. The second time there is nothing left to stop.",
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       5,
+       "a",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": true
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": false
+     },
+     {
+      "call": "move",
+      "args": [
+       10
+      ],
+      "expect": []
+     }
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "the same time",
+    "covers": [
+     "ties"
+    ],
+    "feedback": "The order of setting decides, not the name.",
+    "edge": true,
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       5,
+       "z",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "after",
+      "args": [
+       5,
+       "a",
+       null
+      ],
+      "expect": 2
+     },
+     {
+      "call": "move",
+      "args": [
+       5
+      ],
+      "expect": [
+       [
+        5,
+        "z"
+       ],
+       [
+        5,
+        "a"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a repeating alarm meets a later one",
+    "covers": [
+     "ties",
+     "order"
+    ],
+    "feedback": "At time 6 the repeating alarm was set again at 4, which is after the other one was set.",
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       2,
+       "tick",
+       2
+      ],
+      "expect": 1
+     },
+     {
+      "call": "after",
+      "args": [
+       6,
+       "x",
+       null
+      ],
+      "expect": 2
+     },
+     {
+      "call": "move",
+      "args": [
+       6
+      ],
+      "expect": [
+       [
+        2,
+        "tick"
+       ],
+       [
+        4,
+        "tick"
+       ],
+       [
+        6,
+        "x"
+       ],
+       [
+        6,
+        "tick"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "two repeating alarms",
+    "covers": [
+     "order",
+     "repeat",
+     "ties"
+    ],
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       2,
+       "a",
+       2
+      ],
+      "expect": 1
+     },
+     {
+      "call": "after",
+      "args": [
+       3,
+       "b",
+       3
+      ],
+      "expect": 2
+     },
+     {
+      "call": "move",
+      "args": [
+       6
+      ],
+      "expect": [
+       [
+        2,
+        "a"
+       ],
+       [
+        3,
+        "b"
+       ],
+       [
+        4,
+        "a"
+       ],
+       [
+        6,
+        "b"
+       ],
+       [
+        6,
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "move",
+      "args": [
+       6
+      ],
+      "expect": [
+       [
+        8,
+        "a"
+       ],
+       [
+        9,
+        "b"
+       ],
+       [
+        10,
+        "a"
+       ],
+       [
+        12,
+        "b"
+       ],
+       [
+        12,
+        "a"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "one second too early",
+    "covers": [
+     "boundary"
+    ],
+    "edge": true,
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       5,
+       "a",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "move",
+      "args": [
+       4
+      ],
+      "expect": []
+     },
+     {
+      "call": "next",
+      "args": [],
+      "expect": 5
+     },
+     {
+      "call": "move",
+      "args": [
+       1
+      ],
+      "expect": [
+       [
+        5,
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "move",
+      "args": [
+       1
+      ],
+      "expect": []
+     }
+    ]
+   },
+   {
+    "name": "without delay",
+    "covers": [
+     "boundary"
+    ],
+    "edge": true,
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       0,
+       "now",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "next",
+      "args": [],
+      "expect": 0
+     },
+     {
+      "call": "move",
+      "args": [
+       0
+      ],
+      "expect": [
+       [
+        0,
+        "now"
+       ]
+      ]
+     },
+     {
+      "call": "move",
+      "args": [
+       0
+      ],
+      "expect": []
+     }
+    ]
+   },
+   {
+    "name": "setting an alarm later",
+    "covers": [
+     "order",
+     "repeat"
+    ],
+    "feedback": "The delay counts from the current time.",
+    "init": [],
+    "steps": [
+     {
+      "call": "move",
+      "args": [
+       100
+      ],
+      "expect": []
+     },
+     {
+      "call": "after",
+      "args": [
+       5,
+       "a",
+       10
+      ],
+      "expect": 1
+     },
+     {
+      "call": "next",
+      "args": [],
+      "expect": 105
+     },
+     {
+      "call": "move",
+      "args": [
+       20
+      ],
+      "expect": [
+       [
+        105,
+        "a"
+       ],
+       [
+        115,
+        "a"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "the rhythm stays",
+    "covers": [
+     "repeat"
+    ],
+    "feedback": "The next ring counts from the last ring, not from the end of the jump.",
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       1,
+       "a",
+       10
+      ],
+      "expect": 1
+     },
+     {
+      "call": "move",
+      "args": [
+       5
+      ],
+      "expect": [
+       [
+        1,
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "move",
+      "args": [
+       5
+      ],
+      "expect": []
+     },
+     {
+      "call": "move",
+      "args": [
+       1
+      ],
+      "expect": [
+       [
+        11,
+        "a"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "cancelling after ringing",
+    "covers": [
+     "cancel"
+    ],
+    "feedback": "An alarm that has rung is over.",
+    "edge": true,
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       1,
+       "a",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "move",
+      "args": [
+       1
+      ],
+      "expect": [
+       [
+        1,
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": false
+     }
+    ]
+   },
+   {
+    "name": "cancelling a repeating alarm",
+    "covers": [
+     "cancel"
+    ],
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       1,
+       "a",
+       1
+      ],
+      "expect": 1
+     },
+     {
+      "call": "after",
+      "args": [
+       3,
+       "b",
+       null
+      ],
+      "expect": 2
+     },
+     {
+      "call": "move",
+      "args": [
+       1
+      ],
+      "expect": [
+       [
+        1,
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": true
+     },
+     {
+      "call": "next",
+      "args": [],
+      "expect": 3
+     },
+     {
+      "call": "move",
+      "args": [
+       5
+      ],
+      "expect": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": false
+     }
+    ]
+   },
+   {
+    "name": "an unknown number",
+    "covers": [
+     "cancel"
+    ],
+    "edge": true,
+    "init": [],
+    "steps": [
+     {
+      "call": "cancel",
+      "args": [
+       7
+      ],
+      "expect": false
+     },
+     {
+      "call": "after",
+      "args": [
+       1,
+       "a",
+       null
+      ],
+      "expect": 1
+     }
+    ]
+   },
+   {
+    "name": "next skips what was cancelled",
+    "covers": [
+     "cancel",
+     "order"
+    ],
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       1,
+       "a",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "after",
+      "args": [
+       9,
+       "b",
+       null
+      ],
+      "expect": 2
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": true
+     },
+     {
+      "call": "next",
+      "args": [],
+      "expect": 9
+     }
+    ]
+   },
+   {
+    "name": "numbers go on after cancelling",
+    "covers": [
+     "cancel"
+    ],
+    "feedback": "A number was used twice.",
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       1,
+       "a",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": true
+     },
+     {
+      "call": "after",
+      "args": [
+       1,
+       "b",
+       null
+      ],
+      "expect": 2
+     },
+     {
+      "call": "move",
+      "args": [
+       1
+      ],
+      "expect": [
+       [
+        1,
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "after",
+      "args": [
+       1,
+       "c",
+       null
+      ],
+      "expect": 3
+     }
+    ]
+   },
+   {
+    "name": "set again at the same moment",
+    "covers": [
+     "ties",
+     "repeat"
+    ],
+    "feedback": "At the same second, the order in which they were set counts.",
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       2,
+       "tick",
+       2
+      ],
+      "expect": 1
+     },
+     {
+      "call": "after",
+      "args": [
+       6,
+       "x",
+       2
+      ],
+      "expect": 2
+     },
+     {
+      "call": "move",
+      "args": [
+       6
+      ],
+      "expect": [
+       [
+        2,
+        "tick"
+       ],
+       [
+        4,
+        "tick"
+       ],
+       [
+        6,
+        "x"
+       ],
+       [
+        6,
+        "tick"
+       ]
+      ]
+     },
+     {
+      "call": "move",
+      "args": [
+       2
+      ],
+      "expect": [
+       [
+        8,
+        "x"
+       ],
+       [
+        8,
+        "tick"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a very long wait",
+    "covers": [
+     "order"
+    ],
+    "feedback": "Going through every second takes too long.",
+    "init": [],
+    "steps": [
+     {
+      "call": "after",
+      "args": [
+       1000000000,
+       "a",
+       null
+      ],
+      "expect": 1
+     },
+     {
+      "call": "move",
+      "args": [
+       1000000000
+      ],
+      "expect": [
+       [
+        1000000000,
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "next",
+      "args": [],
+      "expect": null
+     }
+    ]
+   }
+  ]
+ },
+ "reference_solution": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, self.sets, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.alarms[number] = None\n        return True\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() <= until:\n            due, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is None:\n                self.alarms[number] = None\n            else:\n                self._set(due + repeat, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        while self.queue and self.alarms[self.queue[0][2]] is None:\n            heapq.heappop(self.queue)\n        return self.queue[0][0] if self.queue else None\n",
+ "takeaway": "Simulated time is a queue of events, ordered by time and then by when they were set. Jump from event to event, and handle each one before you look for the next, because it may create new ones. Tests, games and simulations of traffic or networks work this way. In your own code, pass the clock in, and time-dependent tests take no time.",
+ "explanation": "One tempting solution loops over the alarms and collects the rings of each. For \"every 3 seconds\" and \"once at 7\" it finds 3, 6, 9 and then 7. Sorting afterwards repairs the times, but not the ties: at time 6 a repeating alarm set at 0 has been set again at 4, so it rings *after* one that was set at 1.\n\nA priority queue solves both. Take the earliest event, let it ring, put its next ring into the queue, and only then look for the next. The entries are `(time, counter, number)`, where the counter goes up with each setting.\n\nThe next ring is counted from the last ring (`due + repeat`), not from the end of the jump. Otherwise the rhythm depends on how the test moves the clock.\n\nCancelling only marks the alarm. Its entry stays in the queue and is thrown away when it comes to the front. Searching for it in the queue would be slow.\n\n**Still missing:** alarms whose action sets further alarms. This design allows it, because the queue is looked at again after every ring.",
+ "wrong_solutions": [
+  {
+   "why": "Lets each alarm ring completely before the next one",
+   "breaks": [
+    "order"
+   ],
+   "code": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, self.sets, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.alarms[number] = None\n        return True\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() <= until:\n            due, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is None:\n                self.alarms[number] = None\n            else:\n                due += repeat\n                while due <= until:\n                    rang.append([due, name])\n                    due += repeat\n                self._set(due, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        while self.queue and self.alarms[self.queue[0][2]] is None:\n            heapq.heappop(self.queue)\n        return self.queue[0][0] if self.queue else None\n"
+  },
+  {
+   "why": "Sets a repeating alarm from the end of the jump",
+   "breaks": [
+    "repeat"
+   ],
+   "code": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, self.sets, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.alarms[number] = None\n        return True\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() <= until:\n            due, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is None:\n                self.alarms[number] = None\n            else:\n                self._set(max(due, until) + repeat, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        while self.queue and self.alarms[self.queue[0][2]] is None:\n            heapq.heappop(self.queue)\n        return self.queue[0][0] if self.queue else None\n"
+  },
+  {
+   "why": "Uses the number of the alarm for ties",
+   "breaks": [
+    "ties"
+   ],
+   "code": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, number, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.alarms[number] = None\n        return True\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() <= until:\n            due, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is None:\n                self.alarms[number] = None\n            else:\n                self._set(due + repeat, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        while self.queue and self.alarms[self.queue[0][2]] is None:\n            heapq.heappop(self.queue)\n        return self.queue[0][0] if self.queue else None\n"
+  },
+  {
+   "why": "Leaves out alarms that are due exactly at the end",
+   "breaks": [
+    "boundary"
+   ],
+   "code": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, self.sets, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.alarms[number] = None\n        return True\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() < until:\n            due, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is None:\n                self.alarms[number] = None\n            else:\n                self._set(due + repeat, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        while self.queue and self.alarms[self.queue[0][2]] is None:\n            heapq.heappop(self.queue)\n        return self.queue[0][0] if self.queue else None\n"
+  },
+  {
+   "why": "Forgets that a ringing alarm is over",
+   "breaks": [
+    "cancel"
+   ],
+   "code": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, self.sets, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.alarms[number] = None\n        return True\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() <= until:\n            due, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is not None:\n                self._set(due + repeat, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        while self.queue and self.alarms[self.queue[0][2]] is None:\n            heapq.heappop(self.queue)\n        return self.queue[0][0] if self.queue else None\n"
+  },
+  {
+   "why": "Sorts by name at the same time",
+   "breaks": [
+    "ties"
+   ],
+   "code": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, self.alarms[number][0], self.sets, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.alarms[number] = None\n        return True\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() <= until:\n            due, _, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is None:\n                self.alarms[number] = None\n            else:\n                self._set(due + repeat, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        while self.queue and self.alarms[self.queue[0][3]] is None:\n            heapq.heappop(self.queue)\n        return self.queue[0][0] if self.queue else None\n"
+  },
+  {
+   "why": "Rings cancelled alarms",
+   "breaks": [
+    "cancel"
+   ],
+   "code": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, self.sets, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.stopped = getattr(self, \"stopped\", set()) | {number}\n        return len(self.stopped) >= 0\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() <= until:\n            due, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is None:\n                self.alarms[number] = None\n            else:\n                self._set(due + repeat, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        return self.queue[0][0] if self.queue else None\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/shim.py",
+    "symbol": "VirtualLoop",
+    "note": "an event loop whose time jumps to the next timer"
+   },
+   {
+    "file": "codeprobe/shim.py",
+    "symbol": "next_timer",
+    "note": "drops cancelled timers, then jumps to the first one that is due"
+   }
+  ],
+  "abstraction": "Keeps virtual time that jumps from timer to timer, with cancelled timers dropped when they come to the front. Tasks and waiting points are gone; repeating alarms are an addition."
+ }
+}

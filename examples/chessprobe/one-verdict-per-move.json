@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "one-verdict-per-move",
   "title": "One Verdict per Move",
-  "difficulty": "medium",
+  "difficulty": "hard",
   "concepts": [
     "idempotent-insert-and-adopt"
   ],
@@ -10,7 +10,7 @@
     "Keep results consistent when several servers compute the same thing at once",
     "Decide which failures a caller should see"
   ],
-  "statement": "A chess site tells players how much each of their moves gave away. A slow engine scores the best move of a position and the move that was played. The **loss** of a move is `best - score`; it can be negative. Results go into a table that several servers share.\n\nThe engine is not exact: searching for the same thing twice can give two different numbers. Players must not notice.\n\nImplement `MoveJudge(table, engine)` with one coroutine, **`losses(position, moves)`**. It returns a dict with the loss of every move in `moves`, and nothing else. The `support` module contains `AnalysisTable` and `Engine`; read their docstrings first.\n\nCalls may overlap in any way, on this object and on other servers that write to the same table. These rules always hold:\n\n1. **One truth.** All calls that return a loss for the same move in the same position return the same number, on every server, and it is the number in the table.\n2. **One scale.** All losses of a position are measured against the same best score: the one in the position's row.\n3. **No wasted searches.** A call never searches for anything that was in the table when the call began, and never searches for the same thing twice. A row may be there with only some of the moves, or none.\n4. **Nothing found is lost.** A call runs its searches one at a time: first the best score, if needed, then the missing moves in the order given. If a search fails, the call raises that `EngineError`, and later calls do not repeat the searches that had succeeded before it.\n5. **Overlap is not an error.** A call never fails because another call or server was working on the same position. A `TableError` is a real failure and reaches the caller.\n\nIf `moves` is empty, return `{}` without searching or storing anything. A move may appear in `moves` more than once.",
+  "statement": "A chess site tells players how much each of their moves gave away. A slow engine scores the best move of a position and the move that was played. The **loss** of a move is `best - score`; it can be negative. Results go into a table that several servers share.\n\nThe engine is not exact: searching for the same thing twice can give two different numbers. Players must not notice.\n\nImplement `MoveJudge(table, engine)` with one coroutine, **`losses(position, moves)`**. It returns a dict with the loss of every move in `moves`, and nothing else. The `support` module contains `AnalysisTable` and `Engine`; read their docstrings first.\n\nCalls may overlap in any way, on this object and on other servers that write to the same table. Another call can go on wherever the code in `support` calls `checkpoint`, and the tests try all orders. These rules always hold:\n\n1. **One truth.** What is in the table counts, not what you just calculated. All calls that return a loss for the same move in the same position return the same number, on every server, and it is the number in the table.\n2. **One scale.** All losses of a position are measured against the same best score: the one in the position's row.\n3. **No wasted searches.** A call never searches for anything that was in the table when the call began, and never searches for the same thing twice. A row may be there with only some of the moves, or none.\n4. **Nothing found is lost.** A call runs its searches one at a time: first the best score, if needed, then the missing moves in the order given. If a search fails, the call raises that `EngineError`, and later calls do not repeat the searches that had succeeded before it.\n5. **Overlap is not an error.** A call never fails because another call or server was working on the same position. A `TableError` is a real failure and reaches the caller.\n\nIf `moves` is empty, return `{}` without searching or storing anything. A move may appear in `moves` more than once.",
   "constraints": [
     "Everything runs on one thread with asyncio. Another task can run only where your code awaits something that has to wait",
     "Other servers share the table with you, but no memory and no locks",
@@ -19,19 +19,19 @@
     "Two overlapping calls may both search for the same thing if it was not stored when they began",
     "Calls are never cancelled"
   ],
+  "concurrent": true,
   "entry": {
     "kind": "class",
     "name": "MoveJudge"
   },
-  "starter_code": "from support import Conflict, EngineError, TableError\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        ...\n\n    async def losses(self, position: str, moves: list[str]) -> dict[str, int]:\n        \"\"\"Return the loss of each of these moves, searching only for what is missing.\"\"\"\n        ...\n",
   "support_code": "\"\"\"The shared table and the chess engine. Read-only: your code receives one of each.\"\"\"\nfrom codeprobe import checkpoint\n\n\nclass Conflict(Exception):\n    \"\"\"The row you tried to add already exists. Nothing was changed.\"\"\"\n\n\nclass TableError(Exception):\n    \"\"\"The table could not be written. Nothing was changed.\"\"\"\n\n\nclass EngineError(Exception):\n    \"\"\"A search failed.\"\"\"\n\n\nclass AnalysisTable:\n    \"\"\"One row per position: {\"best\": int, \"losses\": {move: int}}. Shared by all servers.\"\"\"\n\n    def __init__(self, rows=None, broken=()):\n        self._rows = {p: {\"best\": r[\"best\"], \"losses\": dict(r[\"losses\"])} for p, r in (rows or {}).items()}\n        self._broken = set(broken)\n\n    async def read(self, position):\n        \"\"\"Return a copy of the position's row, or None if it has none.\"\"\"\n        row = self._rows.get(position)\n        return row and {\"best\": row[\"best\"], \"losses\": dict(row[\"losses\"])}\n\n    async def create(self, position, best):\n        \"\"\"Add a row without losses. Raises Conflict if the position has a row.\"\"\"\n        await checkpoint(\"create\")\n        if \"create\" in self._broken:\n            raise TableError(\"create failed\")\n        if position in self._rows:\n            raise Conflict(position)\n        self._rows[position] = {\"best\": best, \"losses\": {}}\n\n    async def add_loss(self, position, move, loss):\n        \"\"\"Add one loss to an existing row. Raises Conflict if the move has a loss.\"\"\"\n        await checkpoint(\"add_loss\")\n        if \"add_loss\" in self._broken:\n            raise TableError(\"add_loss failed\")\n        if move in self._rows[position][\"losses\"]:\n            raise Conflict(move)\n        self._rows[position][\"losses\"][move] = loss\n\n    # Used by the tests.\n    async def other_server(self, position, best, scores):\n        \"\"\"Another server analyses the position. Returns the losses stored for its moves.\"\"\"\n        await checkpoint(\"other server: row\")\n        row = self._rows.setdefault(position, {\"best\": best, \"losses\": {}})\n        for move, score in scores.items():\n            await checkpoint(\"other server: loss\")\n            row[\"losses\"].setdefault(move, row[\"best\"] - score)\n        return {move: row[\"losses\"][move] for move in scores}\n\n    def rows(self):\n        return self._rows\n\n\nclass Engine:\n    \"\"\"Repeating a search can give a different number, as with a real engine.\n\n    results[position][\"best\"] and results[position][move] list what successive searches\n    return. The last entry repeats. None stands for a failed search.\n    \"\"\"\n\n    def __init__(self, results):\n        self._results = results\n        self._log = []\n\n    async def best(self, position):\n        \"\"\"Search for the score of the best move in the position.\"\"\"\n        return await self._search(position, \"best\")\n\n    async def score(self, position, move):\n        \"\"\"Search for the score of one move in the position.\"\"\"\n        return await self._search(position, move)\n\n    async def _search(self, position, what):\n        done = self._log.count([position, what])\n        self._log.append([position, what])\n        answers = self._results[position][what]\n        await checkpoint(\"search\")\n        answer = answers[min(done, len(answers) - 1)]\n        if answer is None:\n            raise EngineError(what)\n        return answer\n\n    # Used by the tests.\n    def searches(self):\n        return self._log\n\n    def search_count(self):\n        return len(self._log)\n",
+  "starter_code": "from support import Conflict, EngineError, TableError\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        ...\n\n    async def losses(self, position: str, moves: list[str]) -> dict[str, int]:\n        \"\"\"Return the loss of each of these moves, searching only for what is missing.\"\"\"\n        ...\n",
   "hints": [
     "Let two calls start on an unknown position, and let the engine give them different best scores. Write down what each of them knows after its first write.",
     "When a write is refused because the row exists, what has just become out of date in your local variables?",
     "Whether your own write succeeded tells you who was first. Does the caller need to know that, or something else?",
     "Treat your own numbers as proposals. After proposing a best score, find out which one counts before you compute any loss. Do the same for the losses before you return."
   ],
-  "concurrent": true,
   "tests": {
     "public": [
       {
@@ -255,7 +255,7 @@
       {
         "name": "overlapping calls agree when the best score varies between searches",
         "feedback": "Two calls returned different losses, or losses of one position were measured against different best scores.",
-        "max_schedules": 1000,
+        "max_schedules": 500,
         "init": [
           {
             "$new": "AnalysisTable",
@@ -1507,11 +1507,169 @@
             "raises": "TableError"
           }
         ]
+      },
+      {
+        "name": "another server stored a move that this object has not seen",
+        "feedback": "A loss that was already in the table was searched for again.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    30
+                  ],
+                  "d4": [
+                    20
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": 10
+            }
+          },
+          {
+            "call": "other_server",
+            "args": [
+              "p",
+              50,
+              {
+                "d4": 25
+              }
+            ],
+            "on": "db"
+          },
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "d4"
+              ]
+            ],
+            "expect": {
+              "d4": 15
+            }
+          },
+          {
+            "call": "searches",
+            "args": [],
+            "on": "engine",
+            "expect": [
+              [
+                "p",
+                "best"
+              ],
+              [
+                "p",
+                "e4"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "name": "the first search of a move fails",
+        "feedback": "The best score was already known. Trying again must not search for it again.",
+        "init": [
+          {
+            "$new": "AnalysisTable",
+            "args": [
+              {}
+            ],
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": {
+                  "best": [
+                    40
+                  ],
+                  "e4": [
+                    null,
+                    30
+                  ]
+                }
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "raises": "EngineError"
+          },
+          {
+            "call": "losses",
+            "args": [
+              "p",
+              [
+                "e4"
+              ]
+            ],
+            "expect": {
+              "e4": 10
+            }
+          },
+          {
+            "call": "searches",
+            "args": [],
+            "on": "engine",
+            "expect": [
+              [
+                "p",
+                "best"
+              ],
+              [
+                "p",
+                "e4"
+              ],
+              [
+                "p",
+                "e4"
+              ]
+            ]
+          }
+        ]
       }
     ]
   },
   "reference_solution": "from support import Conflict\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            try:\n                await self.table.create(position, best)\n            except Conflict:\n                pass\n            row = await self.table.read(position)\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                score = await self.engine.score(position, move)\n                try:\n                    await self.table.add_loss(position, move, row[\"best\"] - score)\n                except Conflict:\n                    pass\n        row = await self.table.read(position)\n        return {move: row[\"losses\"][move] for move in moves}\n",
-  "explanation": "Every number the engine returns is only a proposal. The table accepts the first proposal for each key and refuses the rest, so the table decides, not the caller. After proposing a best score, the code reads the row again and computes losses from the best score it finds there. After proposing losses, it reads once more and returns what is stored. It makes no difference who won, so a `Conflict` needs no handling beyond being ignored. Any other error is not a lost race and must stay visible.\n\nChecking again just before the write does not help: the other server can write between the check and the write. A lock in the object does not help either, because other servers do not share it.\n\nStoring each loss as soon as it is found makes a failed call resumable: the next call sees a partly filled row and searches only for the rest.\n\nIn ChessProbe, `createOrAdoptAnalysis` in `EngineAnalysisService.kt` inserts the analysis and, on a violation of the unique constraint on the position, loads the stored analysis in a new transaction. It checks the name of the constraint, so that other violations are still reported. `completeMissingMoveEvaluations` then computes each loss from the stored baseline, inserts it with `ON CONFLICT DO NOTHING`, and reads the rows again instead of trusting the insert count. Unlike this exercise, it runs its engine searches before it stores anything, so that no transaction stays open during a search. `PuzzleSubmissionService.record` uses the same insert-then-read pattern for answers that a client sends twice.",
+  "takeaway": "When several writers can create the same row, let the first one win and let all of them read back what is stored. This is insert-or-ignore, then read. It suits everything that should exist once: a user for a mail address, a result for an input, a room for a chat. The bug to look for is code that returns its own value after losing the race.",
+  "explanation": "The tempting solution looks into the table, searches if nothing is there, stores the result, and returns it:\n\n1. Servers A and B both find nothing for e4.\n2. A gets a loss of 10, and B gets 12, because the engine is not exact.\n3. A stores 10. B's insert is refused, and B returns 12 anyway.\n4. Two players see different numbers for the same move.\n\nEvery number that the engine returns is only a **proposal**. The table accepts the first proposal for each key and refuses the rest. So after proposing, read again and return **what is stored**. It makes no difference who won. A `Conflict` therefore needs no handling beyond being ignored; any other error is no lost race and must stay visible.\n\nThe best score comes first, because all losses are measured against it. Compute them from the best score that you *read back*, not from the one you found.\n\nTwo ideas that do not help: checking once more just before the write (the other server can write between the check and the write), and a lock in the object (other servers do not share it).\n\nStoring each loss as soon as it is found means that a failed call loses nothing. The next call sees a row that is partly filled and searches only for the rest.\n\n**The price:** two servers may do the same search at the same time, and one is wasted. Preventing that needs a claim with a lease, which is only worth it if a search is very expensive.",
   "wrong_solutions": [
     {
       "why": "After losing the race to create the row, keeps measuring against its own best score",
@@ -1536,6 +1694,14 @@
     {
       "why": "Stores losses only after all searches are done, so one failure throws the finished ones away",
       "code": "from support import Conflict\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            try:\n                await self.table.create(position, best)\n            except Conflict:\n                pass\n            row = await self.table.read(position)\n        found = {}\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                found[move] = row[\"best\"] - await self.engine.score(position, move)\n        for move, loss in found.items():\n            try:\n                await self.table.add_loss(position, move, loss)\n            except Conflict:\n                pass\n        row = await self.table.read(position)\n        return {move: row[\"losses\"][move] for move in moves}\n"
+    },
+    {
+      "why": "Keeps rows in the memory of one server",
+      "code": "from support import Conflict\n\n\nclass MoveJudge:\n    def __init__(self, table, engine):\n        self.table, self.engine, self.rows = table, engine, {}\n\n    async def losses(self, position, moves):\n        if not moves:\n            return {}\n        row = self.rows.get(position) or await self.table.read(position)\n        if row is None:\n            best = await self.engine.best(position)\n            try:\n                await self.table.create(position, best)\n            except Conflict:\n                pass\n            row = await self.table.read(position)\n        for move in dict.fromkeys(moves):\n            if move not in row[\"losses\"]:\n                score = await self.engine.score(position, move)\n                try:\n                    await self.table.add_loss(position, move, row[\"best\"] - score)\n                except Conflict:\n                    pass\n        row = await self.table.read(position)\n        self.rows[position] = row\n        return {move: row[\"losses\"][move] for move in moves}\n"
+    },
+    {
+      "why": "Stores the best score only together with the first loss",
+      "code": "from support import Conflict\nclass MoveJudge:\n    def __init__(self, table, engine): self.table, self.engine = table, engine\n    async def losses(self, position, moves):\n        if not moves: return {}\n        row = await self.table.read(position)\n        best = row[\"best\"] if row else await self.engine.best(position)\n        for move in dict.fromkeys(moves):\n            if row and move in row[\"losses\"]: continue\n            score = await self.engine.score(position, move)\n            if row is None:   # create the row with its first loss\n                try: await self.table.create(position, best)\n                except Conflict: pass\n                row = await self.table.read(position)\n            try: await self.table.add_loss(position, move, row[\"best\"] - score)\n            except Conflict: pass\n        row = await self.table.read(position)\n        return {m: row[\"losses\"][m] for m in moves}\n"
     }
   ],
   "generated_by": "Claude Code",
@@ -1569,6 +1735,7 @@
         "note": "Races for a new position, a partial row, the same move and different moves"
       }
     ],
-    "abstraction": "Keeps the two-level insert race (row, then losses), the stored baseline and the difference between a lost race and a real failure. Transactions, JPA, mate scores, MultiPV and search depth are gone."
-  }
+    "abstraction": "Keeps the two-level insert race (row, then losses), the stored baseline and the difference between a lost race and a real failure. Transactions, JPA, mate scores, MultiPV and search depth are gone.\n\nIn ChessProbe, `createOrAdoptAnalysis` in `EngineAnalysisService.kt` inserts the analysis and, on a violation of the unique constraint on the position, loads the stored analysis in a new transaction. It checks the name of the constraint, so that other violations are still reported. `completeMissingMoveEvaluations` then computes each loss from the stored baseline, inserts it with `ON CONFLICT DO NOTHING`, and reads the rows again instead of trusting the insert count. Unlike this exercise, it runs its engine searches before it stores anything, so that no transaction stays open during a search. `PuzzleSubmissionService.record` uses the same insert-then-read pattern for answers that a client sends twice."
+  },
+  "time_limit_s": 10
 }
