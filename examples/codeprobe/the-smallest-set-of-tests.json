@@ -1,0 +1,784 @@
+{
+ "schema_version": 2,
+ "id": "the-smallest-set-of-tests",
+ "title": "The Smallest Set of Tests",
+ "difficulty": "hard",
+ "concepts": [
+  "test-set-selection"
+ ],
+ "learning_objectives": [
+  "Notice when the obvious greedy choice is not the best one",
+  "Turn a set problem into a search over covered states"
+ ],
+ "statement": "A team has many slow tests. For each test it is known which of the planted faults it notices. Before every commit the team wants to run as few tests as possible and still notice every fault that *any* of the tests notices.\n\nImplement `fewest(tests)`. `tests` is a list; entry `i` is the list of the faults that test `i` notices. Return the indexes of the chosen tests in ascending order.\n\n- The chosen tests together notice every fault that occurs in `tests`.\n- No other choice with this property has fewer tests.\n- If several choices have the smallest number of tests, return the one that comes first when the index lists are compared element by element: `[0, 5]` comes before `[1, 2]`.",
+ "constraints": [
+  "0 to 60 tests",
+  "Faults are strings, at most 14 different ones",
+  "Lists may be empty and may name a fault twice"
+ ],
+ "requirements": [
+  {
+   "id": "complete",
+   "text": "Every fault that some test notices is noticed by the chosen tests"
+  },
+  {
+   "id": "fewest",
+   "text": "No complete choice is smaller"
+  },
+  {
+   "id": "tie",
+   "text": "Among the smallest choices the first one in list order is returned"
+  },
+  {
+   "id": "fast",
+   "text": "60 tests and 14 faults are handled in time"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "fewest"
+ },
+ "support_code": "import random\n\n\nclass Many(list):\n    \"\"\"n tests, each of which notices `each` of the faults. The same arguments give the same tests.\"\"\"\n\n    def __init__(self, n, faults, each):\n        rng = random.Random(n * faults + each)\n        super().__init__(rng.sample(\"abcdefghijklmnopqrstuvwxyz\"[:faults], each) for _ in range(n))\n",
+ "starter_code": "def fewest(tests: 'list[list[str]]') -> 'list[int]':\n    \"\"\"Return the indexes of the smallest complete choice.\"\"\"\n    ...\n",
+ "hints": [
+  "Always taking the test with the most new faults: can you build a small example in which this is not the best?",
+  "There are far too many sets of tests. How many different sets of *noticed faults* are there?",
+  "For each set of noticed faults, keep only the best choice that reaches it. Go through the tests once and try to extend every known set."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "one test is enough",
+    "explanation": "Test 1 notices everything that the others notice.",
+    "args": [
+     [
+      [
+       "a"
+      ],
+      [
+       "a",
+       "b",
+       "c"
+      ],
+      [
+       "c"
+      ]
+     ]
+    ],
+    "expect": [
+     1
+    ]
+   },
+   {
+    "name": "two are needed",
+    "explanation": "No single test notices all four faults. Test 0 would be of no use.",
+    "args": [
+     [
+      [
+       "b",
+       "c"
+      ],
+      [
+       "a",
+       "b"
+      ],
+      [
+       "c",
+       "d"
+      ]
+     ]
+    ],
+    "expect": [
+     1,
+     2
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "the largest test misleads",
+    "covers": [
+     "fewest"
+    ],
+    "feedback": "Starting with the test that notices most needs three tests; two are enough.",
+    "edge": true,
+    "args": [
+     [
+      [
+       "a",
+       "b",
+       "c",
+       "d"
+      ],
+      [
+       "a",
+       "b",
+       "e"
+      ],
+      [
+       "c",
+       "d",
+       "f"
+      ]
+     ]
+    ],
+    "expect": [
+     1,
+     2
+    ]
+   },
+   {
+    "name": "several small choices",
+    "covers": [
+     "tie"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       "a"
+      ],
+      [
+       "b"
+      ],
+      [
+       "a"
+      ],
+      [
+       "b"
+      ],
+      [
+       "a"
+      ]
+     ]
+    ],
+    "expect": [
+     0,
+     1
+    ]
+   },
+   {
+    "name": "the first test is part of a later pair",
+    "covers": [
+     "tie",
+     "fewest"
+    ],
+    "args": [
+     [
+      [
+       "a",
+       "b"
+      ],
+      [
+       "b",
+       "c"
+      ],
+      [
+       "a"
+      ],
+      [
+       "c"
+      ]
+     ]
+    ],
+    "expect": [
+     0,
+     1
+    ]
+   },
+   {
+    "name": "the order of the lists decides, not the sum of the indexes",
+    "covers": [
+     "tie"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       "a",
+       "b"
+      ],
+      [
+       "b",
+       "c"
+      ],
+      [
+       "a",
+       "d"
+      ],
+      [],
+      [
+       "c",
+       "d"
+      ]
+     ]
+    ],
+    "expect": [
+     0,
+     4
+    ]
+   },
+   {
+    "name": "only small tests",
+    "covers": [
+     "complete"
+    ],
+    "args": [
+     [
+      [
+       "c"
+      ],
+      [
+       "a"
+      ],
+      [
+       "b"
+      ]
+     ]
+    ],
+    "expect": [
+     0,
+     1,
+     2
+    ]
+   },
+   {
+    "name": "nothing to notice",
+    "covers": [
+     "complete",
+     "fewest"
+    ],
+    "edge": true,
+    "steps": [
+     {
+      "call": "fewest",
+      "args": [
+       [
+        [],
+        []
+       ]
+      ],
+      "expect": []
+     },
+     {
+      "call": "fewest",
+      "args": [
+       []
+      ],
+      "expect": []
+     }
+    ]
+   },
+   {
+    "name": "a fault named twice",
+    "covers": [
+     "complete"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       "a",
+       "a"
+      ],
+      [
+       "b",
+       "b",
+       "a"
+      ]
+     ]
+    ],
+    "expect": [
+     1
+    ]
+   },
+   {
+    "name": "equal tests",
+    "covers": [
+     "tie"
+    ],
+    "args": [
+     [
+      [
+       "x"
+      ],
+      [
+       "a",
+       "b"
+      ],
+      [
+       "a",
+       "b"
+      ],
+      [
+       "x"
+      ]
+     ]
+    ],
+    "expect": [
+     0,
+     1
+    ]
+   },
+   {
+    "name": "greedy fails twice",
+    "covers": [
+     "fewest"
+    ],
+    "args": [
+     [
+      [
+       "1",
+       "2",
+       "3",
+       "4",
+       "5",
+       "6"
+      ],
+      [
+       "1",
+       "3",
+       "5",
+       "7"
+      ],
+      [
+       "2",
+       "4",
+       "6",
+       "8"
+      ],
+      [
+       "7"
+      ],
+      [
+       "8"
+      ]
+     ]
+    ],
+    "expect": [
+     1,
+     2
+    ]
+   },
+   {
+    "name": "many tests",
+    "covers": [
+     "fast",
+     "fewest"
+    ],
+    "feedback": "The number of sets of tests is too large to try them all.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "fewest",
+      "args": [
+       {
+        "$new": "Many",
+        "args": [
+         60,
+         14,
+         2
+        ],
+        "$as": "m"
+       }
+      ],
+      "expect": [
+       0,
+       1,
+       3,
+       8,
+       29,
+       33,
+       55
+      ]
+     }
+    ]
+   },
+   {
+    "name": "many tests with larger lists",
+    "covers": [
+     "fast",
+     "tie"
+    ],
+    "steps": [
+     {
+      "call": "fewest",
+      "args": [
+       {
+        "$new": "Many",
+        "args": [
+         60,
+         14,
+         4
+        ],
+        "$as": "m"
+       }
+      ],
+      "expect": [
+       0,
+       1,
+       14,
+       30
+      ]
+     }
+    ]
+   },
+   {
+    "name": "many tests with three faults each",
+    "covers": [
+     "fewest",
+     "fast"
+    ],
+    "steps": [
+     {
+      "call": "fewest",
+      "args": [
+       {
+        "$new": "Many",
+        "args": [
+         40,
+         12,
+         3
+        ],
+        "$as": "m"
+       }
+      ],
+      "expect": [
+       2,
+       3,
+       7,
+       8
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a small early test beats a larger later one",
+    "covers": [
+     "tie"
+    ],
+    "feedback": "A test that looks unnecessary can still belong to the first answer.",
+    "args": [
+     [
+      [
+       "a"
+      ],
+      [
+       "b",
+       "c"
+      ],
+      [
+       "a",
+       "b"
+      ]
+     ]
+    ],
+    "expect": [
+     0,
+     1
+    ]
+   },
+   {
+    "name": "many answers of the same size",
+    "covers": [
+     "fast"
+    ],
+    "feedback": "The search tried too many combinations.",
+    "edge": true,
+    "args": [
+     [
+      [
+       "a",
+       "b"
+      ],
+      [
+       "a",
+       "c"
+      ],
+      [
+       "b",
+       "c"
+      ],
+      [
+       "d",
+       "e"
+      ],
+      [
+       "d",
+       "f"
+      ],
+      [
+       "e",
+       "f"
+      ],
+      [
+       "g",
+       "h"
+      ],
+      [
+       "g",
+       "i"
+      ],
+      [
+       "h",
+       "i"
+      ],
+      [
+       "j",
+       "k"
+      ],
+      [
+       "j",
+       "l"
+      ],
+      [
+       "k",
+       "l"
+      ],
+      [
+       "m"
+      ],
+      [
+       "n"
+      ],
+      [
+       "a",
+       "b"
+      ],
+      [
+       "a",
+       "c"
+      ],
+      [
+       "b",
+       "c"
+      ],
+      [
+       "d",
+       "e"
+      ],
+      [
+       "d",
+       "f"
+      ],
+      [
+       "e",
+       "f"
+      ],
+      [
+       "g",
+       "h"
+      ],
+      [
+       "g",
+       "i"
+      ],
+      [
+       "h",
+       "i"
+      ],
+      [
+       "j",
+       "k"
+      ],
+      [
+       "j",
+       "l"
+      ],
+      [
+       "k",
+       "l"
+      ],
+      [
+       "m"
+      ],
+      [
+       "n"
+      ],
+      [
+       "a",
+       "b"
+      ],
+      [
+       "a",
+       "c"
+      ],
+      [
+       "b",
+       "c"
+      ],
+      [
+       "d",
+       "e"
+      ],
+      [
+       "d",
+       "f"
+      ],
+      [
+       "e",
+       "f"
+      ],
+      [
+       "g",
+       "h"
+      ],
+      [
+       "g",
+       "i"
+      ],
+      [
+       "h",
+       "i"
+      ],
+      [
+       "j",
+       "k"
+      ],
+      [
+       "j",
+       "l"
+      ],
+      [
+       "k",
+       "l"
+      ],
+      [
+       "m"
+      ],
+      [
+       "n"
+      ],
+      [
+       "a",
+       "b"
+      ],
+      [
+       "a",
+       "c"
+      ],
+      [
+       "b",
+       "c"
+      ],
+      [
+       "d",
+       "e"
+      ],
+      [
+       "d",
+       "f"
+      ],
+      [
+       "e",
+       "f"
+      ],
+      [
+       "g",
+       "h"
+      ],
+      [
+       "g",
+       "i"
+      ],
+      [
+       "h",
+       "i"
+      ],
+      [
+       "j",
+       "k"
+      ],
+      [
+       "j",
+       "l"
+      ],
+      [
+       "k",
+       "l"
+      ],
+      [
+       "m"
+      ],
+      [
+       "n"
+      ]
+     ]
+    ],
+    "expect": [
+     0,
+     1,
+     3,
+     4,
+     6,
+     7,
+     9,
+     10,
+     12,
+     13
+    ]
+   }
+  ]
+ },
+ "reference_solution": "def fewest(tests: \"list[list[str]]\") -> \"list[int]\":\n    \"\"\"Return the indexes of the smallest complete choice.\"\"\"\n    faults = sorted({fault for test in tests for fault in test})\n    masks = [sum(1 << i for i, fault in enumerate(faults) if fault in test) for test in tests]\n    everything = (1 << len(faults)) - 1\n    best = {0: ()}\n    for index in range(len(tests) - 1, -1, -1):\n        for covered, chosen in list(best.items()):\n            candidate = (index, *chosen)\n            union = covered | masks[index]\n            known = best.get(union)\n            if known is None or (len(candidate), candidate) < (len(known), known):\n                best[union] = candidate\n    return list(best[everything])\n",
+ "takeaway": "Choosing the best-looking piece first is often good and sometimes wrong. If you need the exact answer, look for the small number in the problem. Here it is not the number of tests but the number of faults: many choices lead to the same set of covered faults, and only the best of them matters. This is dynamic programming over subsets.",
+ "explanation": "The greedy choice is to take the test that notices most, then the one that adds most, and so on. With `abcd`, `abe` and `cdf` it takes the first one, then still needs both others: three tests, although `abe` and `cdf` are enough.\n\nTrying every set of tests is exact and hopeless: 60 tests have 2^60 sets.\n\nBut two choices that notice the same faults are interchangeable for everything that follows. So one entry for each *set of faults* is enough, and 14 faults have only 16 384 sets. For each test, every known set is extended by it, and only the better choice stays. That is about a million steps.\n\nA set of faults fits into one whole number, one bit for each fault. Then the union is `|`.\n\nThe ties need care. If a choice is extended at its *front*, by going through the tests from the last to the first, then the better rest always gives the better whole. Extending at the end works too, but then prove that the kept choice is always the first one.\n\n**If there were many faults,** this table would be too large. The problem is called set cover, and no fast exact method is known for it. Then greedy is the usual answer, and its result is provably not far from the best.",
+ "wrong_solutions": [
+  {
+   "why": "Always takes the test with the most new faults",
+   "breaks": [
+    "fewest"
+   ],
+   "code": "def fewest(tests):\n    missing, chosen = {f for t in tests for f in t}, []\n    while missing:\n        i = max(range(len(tests)), key=lambda i: (len(missing & set(tests[i])), -i))\n        chosen.append(i)\n        missing -= set(tests[i])\n    return sorted(chosen)\n"
+  },
+  {
+   "why": "Tries all sets of tests, the small ones first",
+   "breaks": [
+    "fast"
+   ],
+   "code": "from itertools import combinations\n\n\ndef fewest(tests):\n    everything = {f for t in tests for f in t}\n    for size in range(len(tests) + 1):\n        for chosen in combinations(range(len(tests)), size):\n            if set().union(*(tests[i] for i in chosen)) == everything:\n                return list(chosen)\n"
+  },
+  {
+   "why": "Keeps any smallest choice",
+   "breaks": [
+    "tie"
+   ],
+   "code": "def fewest(tests: \"list[list[str]]\") -> \"list[int]\":\n    \"\"\"Return the indexes of the smallest complete choice.\"\"\"\n    faults = sorted({fault for test in tests for fault in test})\n    masks = [sum(1 << i for i, fault in enumerate(faults) if fault in test) for test in tests]\n    everything = (1 << len(faults)) - 1\n    best = {0: ()}\n    for index in range(len(tests)):\n        for covered, chosen in list(best.items()):\n            candidate = (*chosen, index)\n            union = covered | masks[index]\n            known = best.get(union)\n            if known is None or len(candidate) <= len(known):\n                best[union] = candidate\n    return list(best[everything])\n"
+  },
+  {
+   "why": "Removes tests one by one while nothing is lost",
+   "breaks": [
+    "fewest"
+   ],
+   "code": "def fewest(tests):\n    everything = {f for t in tests for f in t}\n    chosen = list(range(len(tests)))\n    for i in reversed(range(len(tests))):\n        rest = [k for k in chosen if k != i]\n        if set().union(*(tests[k] for k in rest)) == everything:\n            chosen = rest\n    return chosen\n"
+  },
+  {
+   "why": "Takes one test for each fault",
+   "breaks": [
+    "fewest"
+   ],
+   "code": "def fewest(tests):\n    chosen = []\n    for fault in sorted({f for t in tests for f in t}):\n        if not any(fault in tests[i] for i in chosen):\n            chosen.append(next(i for i, t in enumerate(tests) if fault in t))\n    return sorted(chosen)\n"
+  },
+  {
+   "why": "Stops when nothing new is added by the largest test",
+   "breaks": [
+    "complete"
+   ],
+   "code": "def fewest(tests: \"list[list[str]]\") -> \"list[int]\":\n    \"\"\"Return the indexes of the smallest complete choice.\"\"\"\n    faults = sorted({fault for test in tests for fault in test})\n    masks = [sum(1 << i for i, fault in enumerate(faults) if fault in test) for test in tests]\n    everything = (1 << len(faults)) - 1\n    best = {0: ()}\n    for index in range(len(tests) - 1, -1, -1):\n        for covered, chosen in list(best.items()):\n            candidate = (index, *chosen)\n            union = covered | masks[index]\n            known = best.get(union)\n            if known is None or (len(candidate), candidate) < (len(known), known):\n                best[union] = candidate\n    return list(max(best.items(), key=lambda b: (bin(b[0]).count(\"1\") - len(b[1]), -b[0]))[1])\n"
+  }
+ ],
+ "time_limit_s": 6,
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/exercises.py",
+    "symbol": "caught",
+    "note": "validation records which cases reject each planted wrong solution"
+   }
+  ],
+  "abstraction": "CodeProbe records for each planted wrong solution which cases reject it. The question which cases are really needed follows from that; the repository does not answer it."
+ }
+}

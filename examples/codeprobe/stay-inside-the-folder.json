@@ -1,0 +1,313 @@
+{
+ "schema_version": 2,
+ "id": "stay-inside-the-folder",
+ "title": "Stay Inside the Folder",
+ "difficulty": "easy",
+ "concepts": [
+  "path-containment"
+ ],
+ "learning_objectives": [
+  "Decide on a path only after it has its final form",
+  "Compare paths by their parts, not as text"
+ ],
+ "statement": "A small web server delivers the files of one folder, and nothing else on the computer.\n\nImplement `locate(folder, request)`. `folder` is the absolute path of the folder, and `request` is the path from the browser. Return the absolute path of the file to deliver, or `None` if the request must be refused.\n\n- The request is relative to the folder, whether or not it starts with `/`.\n- `.` means the same folder and `..` the folder above. Empty parts, as in `a//b`, mean nothing.\n- Browsers may write any character as `%` and two hexadecimal digits: `%2e` is a dot and `%2F` is a slash. The request is decoded **once**. A `%` that is not followed by two hexadecimal digits stands for itself.\n- A request may leave the folder on its way, as long as the file it finally names is below the folder.\n- The folder itself is not a file, so a request for it is refused.\n- `..` at the top of the disk (`/`) stays there.\n\nThe returned path contains no `.`, `..` or empty parts.",
+ "constraints": [
+  "`folder` starts with `/`, has no `.`, `..` or empty parts, and does not end with `/`",
+  "Only decode characters from `%00` to `%7f`; other codes do not occur",
+  "At most 1000 characters"
+ ],
+ "requirements": [
+  {
+   "id": "inside",
+   "text": "A path that ends outside the folder is refused, also when the names look alike"
+  },
+  {
+   "id": "final",
+   "text": "The final path counts, not the way to it"
+  },
+  {
+   "id": "decode",
+   "text": "The request is decoded exactly once before its parts are read"
+  },
+  {
+   "id": "clean",
+   "text": "The result has no empty, `.` or `..` parts"
+  },
+  {
+   "id": "itself",
+   "text": "A request for the folder itself is refused"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "locate"
+ },
+ "starter_code": "def locate(folder: str, request: str) -> 'str | None':\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    ...\n",
+ "hints": [
+  "At which moment do you know where a request really leads?",
+  "A name can begin like the folder and still be another folder. What do you compare?",
+  "Decode, walk through the parts with a list, and compare the beginning of that list with the parts of the folder."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "an ordinary file",
+    "explanation": "The request is relative to the folder, although it starts with a slash.",
+    "args": [
+     "/srv/site",
+     "/css/main.css"
+    ],
+    "expect": "/srv/site/css/main.css"
+   },
+   {
+    "name": "a way out",
+    "explanation": "Two steps up lead to /srv, and /srv/secret.txt is not below /srv/site.",
+    "args": [
+     "/srv/site",
+     "css/../../secret.txt"
+    ],
+    "expect": null
+   },
+   {
+    "name": "an encoded dot",
+    "explanation": "`%2e%2e` is `..`, so this stays below the folder.",
+    "args": [
+     "/srv/site",
+     "css/%2e%2e/logo.svg"
+    ],
+    "expect": "/srv/site/logo.svg"
+   }
+  ],
+  "hidden": [
+   {
+    "name": "a neighbour with a similar name",
+    "covers": [
+     "inside"
+    ],
+    "feedback": "A folder whose name only begins the same was treated as inside.",
+    "args": [
+     "/srv/site",
+     "../site-old/index.html"
+    ],
+    "expect": null
+   },
+   {
+    "name": "out and back in",
+    "covers": [
+     "final"
+    ],
+    "feedback": "The path leaves the folder but ends inside it.",
+    "args": [
+     "/srv/site",
+     "../site/a.txt"
+    ],
+    "expect": "/srv/site/a.txt"
+   },
+   {
+    "name": "encoded slashes",
+    "covers": [
+     "decode",
+     "inside"
+    ],
+    "feedback": "An encoded slash separates parts like any other.",
+    "args": [
+     "/srv/site",
+     "%2e%2e%2F%2E%2e%2fetc/passwd"
+    ],
+    "expect": null
+   },
+   {
+    "name": "encoded twice",
+    "covers": [
+     "decode"
+    ],
+    "feedback": "The request was decoded more than once.",
+    "args": [
+     "/srv/site",
+     "%252e%252e/a"
+    ],
+    "expect": "/srv/site/%2e%2e/a"
+   },
+   {
+    "name": "a lonely percent sign",
+    "covers": [
+     "decode"
+    ],
+    "feedback": "A percent sign without two digits stands for itself.",
+    "edge": true,
+    "args": [
+     "/srv/site",
+     "100%/50%zz"
+    ],
+    "expect": "/srv/site/100%/50%zz"
+   },
+   {
+    "name": "the folder itself",
+    "covers": [
+     "itself"
+    ],
+    "feedback": "The folder was delivered as a file.",
+    "edge": true,
+    "args": [
+     "/srv/site",
+     "/"
+    ],
+    "expect": null
+   },
+   {
+    "name": "the folder by a detour",
+    "covers": [
+     "itself",
+     "final"
+    ],
+    "edge": true,
+    "args": [
+     "/srv/site",
+     "a/../../site/."
+    ],
+    "expect": null
+   },
+   {
+    "name": "empty and dot parts",
+    "covers": [
+     "clean"
+    ],
+    "feedback": "The result still has parts without a meaning.",
+    "args": [
+     "/srv/site",
+     "//a/.//b/./c.js"
+    ],
+    "expect": "/srv/site/a/b/c.js"
+   },
+   {
+    "name": "far above the top",
+    "covers": [
+     "final",
+     "inside"
+    ],
+    "feedback": "Too many steps up must not crash.",
+    "edge": true,
+    "args": [
+     "/srv/site",
+     "../../../../srv/site/x"
+    ],
+    "expect": "/srv/site/x"
+   },
+   {
+    "name": "dots inside a name",
+    "covers": [
+     "clean"
+    ],
+    "feedback": "A name may contain dots.",
+    "args": [
+     "/srv/site",
+     "..a/b.."
+    ],
+    "expect": "/srv/site/..a/b.."
+   },
+   {
+    "name": "up inside the folder",
+    "covers": [
+     "final"
+    ],
+    "args": [
+     "/data",
+     "a/b/../../c"
+    ],
+    "expect": "/data/c"
+   },
+   {
+    "name": "a part of the folder name",
+    "covers": [
+     "inside"
+    ],
+    "edge": true,
+    "args": [
+     "/srv/site",
+     "../sit"
+    ],
+    "expect": null
+   },
+   {
+    "name": "almost two digits",
+    "covers": [
+     "decode"
+    ],
+    "feedback": "Something that is not a code was decoded.",
+    "args": [
+     "/srv/site",
+     "a%+1b/50%4"
+    ],
+    "expect": "/srv/site/a%+1b/50%4"
+   }
+  ]
+ },
+ "reference_solution": "import re\n\n\ndef locate(folder: str, request: str) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            if path:\n                path.pop()\n        elif part not in (\"\", \".\"):\n            path.append(part)\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n",
+ "takeaway": "Check a path only after it has its final form, and compare whole parts instead of text. Whatever is checked before decoding or resolving can still change its meaning afterwards. Look for this wherever a name from outside selects a file, a key in cloud storage or an entry of an archive.",
+ "explanation": "Many first versions check `result.startswith(folder)`. With the folder `/srv/site`, the request `../site-old/index.html` becomes `/srv/site-old/index.html`. That text does begin with `/srv/site`, so a neighbour's file is delivered.\n\nThe order of the steps matters just as much. If `..` is looked for before decoding, `%2e%2e` passes the check and turns into `..` later. If you decode twice, `%252e` changes from a harmless name into a dot.\n\nSo: decode once, apply all parts to a list, then compare the beginning of the list with the parts of the folder.\n\n**Another way** is to refuse every `..`. That is safe and simple, but it also refuses requests that are fine.\n\n**Still missing for production:** symbolic links. A file inside the folder can point outside, so the real server must ask the file system for the resolved path and compare that.",
+ "wrong_solutions": [
+  {
+   "why": "Compares the paths as text, so /srv/site-old counts as inside",
+   "breaks": [
+    "inside"
+   ],
+   "code": "import re\n\n\ndef locate(folder: str, request: str) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            if path:\n                path.pop()\n        elif part not in (\"\", \".\"):\n            path.append(part)\n    found = \"/\" + \"/\".join(path)\n    if found == folder or not found.startswith(folder):\n        return None\n    return found\n"
+  },
+  {
+   "why": "Refuses every request that contains `..`",
+   "breaks": [
+    "final"
+   ],
+   "code": "import re\n\n\ndef locate(folder: str, request: str) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            return None\n        elif part not in (\"\", \".\"):\n            path.append(part)\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+  },
+  {
+   "why": "Looks for `..` before decoding",
+   "breaks": [
+    "decode",
+    "inside"
+   ],
+   "code": "import re\n\n\ndef locate(folder: str, request: str) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            if path:\n                path.pop()\n        elif part not in (\"\", \".\"):\n            path.append(part)\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), \"/\" + \"/\".join(path))\n"
+  },
+  {
+   "why": "Decodes until nothing changes",
+   "breaks": [
+    "decode"
+   ],
+   "code": "import re\n\n\ndef locate(folder: str, request: str) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            if path:\n                path.pop()\n        elif part not in (\"\", \".\"):\n            path.append(part)\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+  },
+  {
+   "why": "Delivers the folder itself",
+   "breaks": [
+    "itself"
+   ],
+   "code": "import re\n\n\ndef locate(folder: str, request: str) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            if path:\n                path.pop()\n        elif part not in (\"\", \".\"):\n            path.append(part)\n    if len(path) < len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+  },
+  {
+   "why": "Keeps empty and dot parts",
+   "breaks": [
+    "clean"
+   ],
+   "code": "import re\n\n\ndef locate(folder: str, request: str) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            if path:\n                path.pop()\n        else:\n            path.append(part)\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+  },
+  {
+   "why": "Treats leaving the folder as the end",
+   "breaks": [
+    "final"
+   ],
+   "code": "import re\n\n\ndef locate(folder: str, request: str) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            if len(path) <= len(home):\n                return None\n            path.pop()\n        elif part not in (\"\", \".\"):\n            path.append(part)\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/server.py",
+    "symbol": "is_relative_to",
+    "note": "static() resolves the path first and then compares it with the folder"
+   }
+  ],
+  "abstraction": "Keeps the order of the two steps: resolve, then compare by parts. Links and content types are left out. In the repository `Handler.static` does this with `Path.resolve` and `is_relative_to`; percent-encoding is an addition."
+ }
+}

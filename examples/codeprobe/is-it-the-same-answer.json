@@ -1,0 +1,626 @@
+{
+ "schema_version": 2,
+ "id": "is-it-the-same-answer",
+ "title": "Is It the Same Answer?",
+ "difficulty": "medium",
+ "concepts": [
+  "structural-comparison"
+ ],
+ "learning_objectives": [
+  "Walk two nested values at the same time",
+  "Decide which differences matter and where the first one is"
+ ],
+ "statement": "A test tool compares the answer of a program with the expected one. Both are made of `None`, booleans, numbers, strings, lists, and dictionaries with string keys. \"They differ\" helps nobody who has a large answer in front of them, so the tool says **where**.\n\nImplement `first_difference(want, got)`. It returns `None` if both are the same answer. Otherwise it returns the way to the first difference: a list of the indexes and keys that lead to it. If the values themselves differ, that is `[]`.\n\nWhat counts as the same:\n\n- `True` and `False` are not numbers. `True` is different from `1`.\n- Two whole numbers are the same if they are equal.\n- If at least one of two numbers is a float, they are the same if they are at most `0.000001` apart.\n- Lists are the same if they have the same length and the same content in the same order.\n- Dictionaries are the same if they have the same keys, in any order, with the same values.\n- Values of different kinds are different.\n\nWhich difference is first:\n\n- In a list, the one with the smallest index. If one list is longer and everything before is the same, the difference is at the first index that only one of them has.\n- In a dictionary, the one whose key comes first in alphabetical order, capital letters before small ones, as Python sorts them. A key that only one of them has is a difference at that key.",
+ "constraints": [
+  "Values are nested at most 50 levels deep",
+  "At most 10 000 values in total",
+  "Numbers are finite",
+  "A whole number that is compared with a float is at most 2^53"
+ ],
+ "requirements": [
+  {
+   "id": "kinds",
+   "text": "Values of different kinds differ, and a boolean is not a number"
+  },
+  {
+   "id": "numbers",
+   "text": "Whole numbers compare exactly, and a float allows a small distance"
+  },
+  {
+   "id": "where",
+   "text": "The result is the complete way from the top to the difference"
+  },
+  {
+   "id": "first",
+   "text": "The first difference is reported, in the order of the statement"
+  },
+  {
+   "id": "missing",
+   "text": "An entry that only one side has is reported at its place"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "first_difference"
+ },
+ "starter_code": "def first_difference(want, got) -> 'list | None':\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    ...\n",
+ "hints": [
+  "What does the comparison of two parts have to tell the level above it?",
+  "In Python, `True == 1` and `isinstance(True, int)`. Which check has to come first?",
+  "Return None or a way. The level above puts its own index or key in front."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "deep inside",
+    "explanation": "The first list is the same. In the second one the values at index 1 differ.",
+    "args": [
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3,
+       4
+      ]
+     ],
+     [
+      [
+       1,
+       2
+      ],
+      [
+       3,
+       5
+      ]
+     ]
+    ],
+    "expect": [
+     1,
+     1
+    ]
+   },
+   {
+    "name": "a missing key",
+    "explanation": "Only one side has \"b\", so the difference is at that key.",
+    "args": [
+     {
+      "a": 1,
+      "b": 2
+     },
+     {
+      "a": 1
+     }
+    ],
+    "expect": [
+     "b"
+    ]
+   },
+   {
+    "name": "a rounding error",
+    "explanation": "One of the numbers is a float, so a tiny distance is allowed.",
+    "args": [
+     0.3,
+     0.30000000000000004
+    ],
+    "expect": null
+   }
+  ],
+  "hidden": [
+   {
+    "name": "true is not one",
+    "covers": [
+     "kinds"
+    ],
+    "feedback": "A boolean was treated as a number.",
+    "edge": true,
+    "args": [
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      false
+     ]
+    ],
+    "expect": [
+     1
+    ]
+   },
+   {
+    "name": "one is not true",
+    "covers": [
+     "kinds"
+    ],
+    "args": [
+     true,
+     1
+    ],
+    "expect": []
+   },
+   {
+    "name": "nothing is not false",
+    "covers": [
+     "kinds"
+    ],
+    "edge": true,
+    "args": [
+     {
+      "x": null
+     },
+     {
+      "x": false
+     }
+    ],
+    "expect": [
+     "x"
+    ]
+   },
+   {
+    "name": "large whole numbers",
+    "covers": [
+     "numbers"
+    ],
+    "feedback": "Whole numbers must be compared exactly.",
+    "edge": true,
+    "args": [
+     9007199254740993,
+     9007199254740992
+    ],
+    "expect": []
+   },
+   {
+    "name": "a whole number and a float",
+    "covers": [
+     "numbers"
+    ],
+    "args": [
+     [
+      2
+     ],
+     [
+      2.0000001
+     ]
+    ],
+    "expect": null
+   },
+   {
+    "name": "too far apart",
+    "covers": [
+     "numbers"
+    ],
+    "args": [
+     [
+      2.0
+     ],
+     [
+      2.00001
+     ]
+    ],
+    "expect": [
+     0
+    ]
+   },
+   {
+    "name": "keys in another order",
+    "covers": [
+     "first"
+    ],
+    "feedback": "The order of the keys does not matter.",
+    "args": [
+     {
+      "a": 1,
+      "b": 2
+     },
+     {
+      "b": 2,
+      "a": 1
+     }
+    ],
+    "expect": null
+   },
+   {
+    "name": "two differences in a dictionary",
+    "covers": [
+     "first"
+    ],
+    "feedback": "The alphabetical order decides, not the order in which keys were added.",
+    "args": [
+     {
+      "z": 1,
+      "a": {
+       "k": 1
+      }
+     },
+     {
+      "z": 2,
+      "a": {
+       "k": 2
+      }
+     }
+    ],
+    "expect": [
+     "a",
+     "k"
+    ]
+   },
+   {
+    "name": "a missing key after a changed one",
+    "covers": [
+     "first",
+     "missing"
+    ],
+    "args": [
+     {
+      "b": 1,
+      "a": 1
+     },
+     {
+      "b": 2,
+      "c": 1,
+      "a": 1
+     }
+    ],
+    "expect": [
+     "b"
+    ]
+   },
+   {
+    "name": "a missing key before a changed one",
+    "covers": [
+     "first",
+     "missing"
+    ],
+    "feedback": "A missing key was looked at too late or too early.",
+    "args": [
+     {
+      "b": 1,
+      "c": 1
+     },
+     {
+      "a": 0,
+      "b": 2,
+      "c": 1
+     }
+    ],
+    "expect": [
+     "a"
+    ]
+   },
+   {
+    "name": "a longer list",
+    "covers": [
+     "missing"
+    ],
+    "feedback": "The difference is at the first index that only one list has.",
+    "args": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2,
+      3,
+      4
+     ]
+    ],
+    "expect": [
+     2
+    ]
+   },
+   {
+    "name": "a longer list that differs earlier",
+    "covers": [
+     "first",
+     "missing"
+    ],
+    "feedback": "The content is compared before the length.",
+    "args": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      9
+     ]
+    ],
+    "expect": [
+     1
+    ]
+   },
+   {
+    "name": "an empty list and an empty dictionary",
+    "covers": [
+     "kinds"
+    ],
+    "edge": true,
+    "args": [
+     [],
+     {}
+    ],
+    "expect": []
+   },
+   {
+    "name": "text and number",
+    "covers": [
+     "kinds"
+    ],
+    "args": [
+     {
+      "a": [
+       "1"
+      ]
+     },
+     {
+      "a": [
+       1
+      ]
+     }
+    ],
+    "expect": [
+     "a",
+     0
+    ]
+   },
+   {
+    "name": "a list that is not there",
+    "covers": [
+     "missing"
+    ],
+    "feedback": "None as a value is not the same as no entry.",
+    "edge": true,
+    "args": [
+     {
+      "a": null
+     },
+     {}
+    ],
+    "expect": [
+     "a"
+    ]
+   },
+   {
+    "name": "the whole way",
+    "covers": [
+     "where"
+    ],
+    "feedback": "Part of the way is missing.",
+    "args": [
+     {
+      "a": [
+       0,
+       {
+        "b": [
+         [],
+         [
+          1,
+          2
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "a": [
+       0,
+       {
+        "b": [
+         [],
+         [
+          1,
+          3
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "expect": [
+     "a",
+     1,
+     "b",
+     1,
+     1
+    ]
+   },
+   {
+    "name": "the same booleans and different texts",
+    "covers": [
+     "kinds",
+     "where"
+    ],
+    "args": [
+     [
+      true,
+      false,
+      "a",
+      "b"
+     ],
+     [
+      true,
+      false,
+      "a",
+      "c"
+     ]
+    ],
+    "expect": [
+     3
+    ]
+   },
+   {
+    "name": "equal and nested",
+    "covers": [
+     "where"
+    ],
+    "args": [
+     {
+      "a": [
+       1,
+       {
+        "b": "x"
+       }
+      ],
+      "c": null
+     },
+     {
+      "c": null,
+      "a": [
+       1,
+       {
+        "b": "x"
+       }
+      ]
+     }
+    ],
+    "expect": null
+   },
+   {
+    "name": "large numbers a little apart",
+    "covers": [
+     "numbers"
+    ],
+    "args": [
+     [
+      50000.0
+     ],
+     [
+      50000.001
+     ]
+    ],
+    "expect": [
+     0
+    ]
+   },
+   {
+    "name": "very large numbers",
+    "covers": [
+     "numbers"
+    ],
+    "args": [
+     [
+      5000000000.0
+     ],
+     [
+      5000000000.5
+     ]
+    ],
+    "expect": [
+     0
+    ]
+   },
+   {
+    "name": "close, but on both sides of a rounding limit",
+    "covers": [
+     "numbers"
+    ],
+    "args": [
+     4e-07,
+     6e-07
+    ],
+    "expect": null
+   },
+   {
+    "name": "exactly at the limit",
+    "covers": [
+     "numbers"
+    ],
+    "args": [
+     0.0,
+     1e-06
+    ],
+    "expect": null
+   },
+   {
+    "name": "capital letters",
+    "covers": [
+     "first"
+    ],
+    "args": [
+     {
+      "a": 1,
+      "B": 1
+     },
+     {
+      "a": 2,
+      "B": 2
+     }
+    ],
+    "expect": [
+     "B"
+    ]
+   }
+  ]
+ },
+ "reference_solution": "def first_difference(want, got) -> \"list | None\":\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return None if want is got else []\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        if isinstance(want, int) and isinstance(got, int):\n            return None if want == got else []\n        return None if abs(want - got) <= 0.000001 else []\n    if type(want) is not type(got):\n        return []\n    if isinstance(want, dict):\n        places = sorted(want.keys() | got.keys())\n    elif isinstance(want, list):\n        places = range(max(len(want), len(got)))\n    else:\n        return None if want == got else []\n    for place in places:\n        inside = place in want and place in got if isinstance(want, dict) else place < min(len(want), len(got))\n        deeper = first_difference(want[place], got[place]) if inside else []\n        if deeper is not None:\n            return [place, *deeper]\n    return None\n",
+ "takeaway": "A recursive comparison returns more than yes or no: each level passes up where it failed, and the level above adds its own place. Decide first which differences count. Languages mix booleans with integers, and absent with null, and a comparison that people rely on must not. You meet this in test tools, in synchronisation and in change histories.",
+ "explanation": "Python says `True == 1`, and `isinstance(True, int)` is true. If the check for numbers comes first, `[1, 0]` and `[1, False]` are the same answer, and a program that returns the wrong kind passes. So booleans are handled before numbers.\n\nThe second trap is one tolerance for everything. `9007199254740993` and `9007199254740992` become the same float. A tolerance belongs only where a float is involved.\n\nThe way to the difference comes from the recursion itself. Every level returns `None` or a way, and the level above puts its own index or key in front. `[]` means \"right here\", so test for `is not None`: an empty list is false in Python.\n\n**Another way** is to flatten both values into maps from way to value and compare those. That reports all differences at once, but needs memory for both, and empty lists need special care.\n\n**Still missing for production:** very deep values overflow the call stack; an explicit stack avoids that.",
+ "wrong_solutions": [
+  {
+   "why": "Checks for numbers before booleans",
+   "breaks": [
+    "kinds"
+   ],
+   "code": "def first_difference(want, got) -> \"list | None\":\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        if isinstance(want, int) and isinstance(got, int):\n            return None if want == got else []\n        return None if abs(want - got) <= 0.000001 else []\n    if type(want) is not type(got):\n        return []\n    if isinstance(want, dict):\n        places = sorted(want.keys() | got.keys())\n    elif isinstance(want, list):\n        places = range(max(len(want), len(got)))\n    else:\n        return None if want == got else []\n    for place in places:\n        inside = place in want and place in got if isinstance(want, dict) else place < min(len(want), len(got))\n        deeper = first_difference(want[place], got[place]) if inside else []\n        if deeper is not None:\n            return [place, *deeper]\n    return None\n"
+  },
+  {
+   "why": "Compares all numbers with a tolerance",
+   "breaks": [
+    "numbers"
+   ],
+   "code": "def first_difference(want, got) -> \"list | None\":\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return None if want is got else []\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return None if abs(float(want) - float(got)) <= 0.000001 else []\n    if type(want) is not type(got):\n        return []\n    if isinstance(want, dict):\n        places = sorted(want.keys() | got.keys())\n    elif isinstance(want, list):\n        places = range(max(len(want), len(got)))\n    else:\n        return None if want == got else []\n    for place in places:\n        inside = place in want and place in got if isinstance(want, dict) else place < min(len(want), len(got))\n        deeper = first_difference(want[place], got[place]) if inside else []\n        if deeper is not None:\n            return [place, *deeper]\n    return None\n"
+  },
+  {
+   "why": "Compares the lengths first",
+   "breaks": [
+    "first"
+   ],
+   "code": "def first_difference(want, got) -> \"list | None\":\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return None if want is got else []\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        if isinstance(want, int) and isinstance(got, int):\n            return None if want == got else []\n        return None if abs(want - got) <= 0.000001 else []\n    if type(want) is not type(got):\n        return []\n    if isinstance(want, dict):\n        places = sorted(want.keys() | got.keys())\n    elif isinstance(want, list):\n        if len(want) != len(got):\n            return [min(len(want), len(got))]\n        places = range(max(len(want), len(got)))\n    else:\n        return None if want == got else []\n    for place in places:\n        inside = place in want and place in got if isinstance(want, dict) else place < min(len(want), len(got))\n        deeper = first_difference(want[place], got[place]) if inside else []\n        if deeper is not None:\n            return [place, *deeper]\n    return None\n"
+  },
+  {
+   "why": "Compares only what both sides have",
+   "breaks": [
+    "missing"
+   ],
+   "code": "def first_difference(want, got) -> \"list | None\":\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return None if want is got else []\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        if isinstance(want, int) and isinstance(got, int):\n            return None if want == got else []\n        return None if abs(want - got) <= 0.000001 else []\n    if type(want) is not type(got):\n        return []\n    if isinstance(want, dict):\n        places = sorted(want.keys() & got.keys())\n    elif isinstance(want, list):\n        places = range(min(len(want), len(got)))\n    else:\n        return None if want == got else []\n    for place in places:\n        inside = place in want and place in got if isinstance(want, dict) else place < min(len(want), len(got))\n        deeper = first_difference(want[place], got[place]) if inside else []\n        if deeper is not None:\n            return [place, *deeper]\n    return None\n"
+  },
+  {
+   "why": "Goes through the keys as they were added",
+   "breaks": [
+    "first"
+   ],
+   "code": "def first_difference(want, got) -> \"list | None\":\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return None if want is got else []\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        if isinstance(want, int) and isinstance(got, int):\n            return None if want == got else []\n        return None if abs(want - got) <= 0.000001 else []\n    if type(want) is not type(got):\n        return []\n    if isinstance(want, dict):\n        places = [*want, *(k for k in got if k not in want)]\n    elif isinstance(want, list):\n        places = range(max(len(want), len(got)))\n    else:\n        return None if want == got else []\n    for place in places:\n        inside = place in want and place in got if isinstance(want, dict) else place < min(len(want), len(got))\n        deeper = first_difference(want[place], got[place]) if inside else []\n        if deeper is not None:\n            return [place, *deeper]\n    return None\n"
+  },
+  {
+   "why": "Reports only the last part of the way",
+   "breaks": [
+    "where"
+   ],
+   "code": "def first_difference(want, got) -> \"list | None\":\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return None if want is got else []\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        if isinstance(want, int) and isinstance(got, int):\n            return None if want == got else []\n        return None if abs(want - got) <= 0.000001 else []\n    if type(want) is not type(got):\n        return []\n    if isinstance(want, dict):\n        places = sorted(want.keys() | got.keys())\n    elif isinstance(want, list):\n        places = range(max(len(want), len(got)))\n    else:\n        return None if want == got else []\n    for place in places:\n        inside = place in want and place in got if isinstance(want, dict) else place < min(len(want), len(got))\n        deeper = first_difference(want[place], got[place]) if inside else []\n        if deeper is not None:\n            return deeper or [place]\n    return None\n"
+  },
+  {
+   "why": "Treats a missing key like None",
+   "breaks": [
+    "missing"
+   ],
+   "code": "def first_difference(want, got) -> \"list | None\":\n    \"\"\"Return the indexes and keys that lead to the first difference, or None.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return None if want is got else []\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        if isinstance(want, int) and isinstance(got, int):\n            return None if want == got else []\n        return None if abs(want - got) <= 0.000001 else []\n    if type(want) is not type(got):\n        return []\n    if isinstance(want, dict):\n        places = sorted(want.keys() | got.keys())\n    elif isinstance(want, list):\n        places = range(max(len(want), len(got)))\n    else:\n        return None if want == got else []\n    for place in places:\n        inside = isinstance(want, dict) or place < min(len(want), len(got))\n        deeper = (first_difference(want.get(place), got.get(place)) if isinstance(want, dict) else first_difference(want[place], got[place])) if inside else []\n        if deeper is not None:\n            return [place, *deeper]\n    return None\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/sandbox.py",
+    "symbol": "equal",
+    "note": "JSON equality in which True is not 1 and floats have a tolerance"
+   }
+  ],
+  "abstraction": "Keeps the rules of `sandbox.equal`: booleans are no numbers, whole numbers are exact, floats have a tolerance. Reporting the place is an addition. In the repository the tolerance is relative as well."
+ }
+}

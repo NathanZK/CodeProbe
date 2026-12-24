@@ -1,0 +1,715 @@
+{
+ "schema_version": 2,
+ "id": "when-to-review",
+ "title": "When Is It Time to Review?",
+ "difficulty": "medium",
+ "concepts": [
+  "spaced-review"
+ ],
+ "learning_objectives": [
+  "Derive a state from a history instead of storing it",
+  "Handle events that count only under a condition"
+ ],
+ "statement": "Whoever solves a task today can probably still solve it tomorrow. After a month nobody knows. A learning program therefore asks again after some time, and waits longer with each success.\n\nImplement `plan(history, today)`. `history` is a list of events `[day, topic, kind]`, in the order in which they happened. Days are whole numbers, and `kind` is one of these:\n\n- `\"solved\"`: solved a task on this topic.\n- `\"failed\"`: tried and failed.\n- `\"help\"`: looked at a hint for this topic.\n\nA success is **independent** if there was no help for the topic on the same day before it, and none on the day before. Other successes do not prove anything.\n\nReturn a dictionary with one entry for each topic in the history. The first rule that applies counts:\n\n- `\"failing\"` if the last attempt failed. (Help is not an attempt.)\n- `\"unproven\"` if there was no independent success yet, or if the last attempt was a success that is not independent.\n- Otherwise a whole number: the day on which the next review is due. It may be in the past, but then the entry is `\"due\"` instead. On the day itself it is `\"due\"` as well.\n\nThe first review is due 3 days after the last independent success. The waiting time doubles with every further day on which the topic was solved independently: 3, 6, 12, 24, 48 days. It is never longer than 60 days. Several successes on one day count once. A failure does not shorten the waiting time by itself, but the topic is `\"failing\"` until it is solved again.",
+ "constraints": [
+  "0 <= day <= today <= 100 000",
+  "At most 10 000 events"
+ ],
+ "requirements": [
+  {
+   "id": "independent",
+   "text": "A success with help on the same day before it or on the day before is no proof"
+  },
+  {
+   "id": "last",
+   "text": "The last attempt decides between failing, unproven and planned"
+  },
+  {
+   "id": "growing",
+   "text": "The waiting time doubles with each day of independent success, up to 60 days"
+  },
+  {
+   "id": "boundary",
+   "text": "On the planned day the topic is due"
+  },
+  {
+   "id": "topics",
+   "text": "Topics do not affect each other, and each one in the history has an entry"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "plan"
+ },
+ "starter_code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    ...\n",
+ "hints": [
+  "What do you have to remember about a topic to handle its next event?",
+  "Which events change the waiting time, and which only the state?",
+  "For each topic keep the kind of the last attempt, the last day with help, the last day with an independent success, and the number of such days."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "one success",
+    "explanation": "Solved alone on day 10, so the review is due on day 13.",
+    "args": [
+     [
+      [
+       10,
+       "sorting",
+       "solved"
+      ]
+     ],
+     11
+    ],
+    "expect": {
+     "sorting": 13
+    }
+   },
+   {
+    "name": "with help",
+    "explanation": "The hint came on the same day, before the solution.",
+    "args": [
+     [
+      [
+       10,
+       "graphs",
+       "help"
+      ],
+      [
+       10,
+       "graphs",
+       "solved"
+      ]
+     ],
+     11
+    ],
+    "expect": {
+     "graphs": "unproven"
+    }
+   },
+   {
+    "name": "two days",
+    "explanation": "The second day doubles the time: 13 + 6 = 19, and today is 20.",
+    "args": [
+     [
+      [
+       10,
+       "sorting",
+       "solved"
+      ],
+      [
+       13,
+       "sorting",
+       "solved"
+      ]
+     ],
+     20
+    ],
+    "expect": {
+     "sorting": "due"
+    }
+   }
+  ],
+  "hidden": [
+   {
+    "name": "exactly on the day",
+    "covers": [
+     "boundary"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       10,
+       "a",
+       "solved"
+      ]
+     ],
+     13
+    ],
+    "expect": {
+     "a": "due"
+    }
+   },
+   {
+    "name": "help on the day before",
+    "covers": [
+     "independent"
+    ],
+    "feedback": "Help from yesterday still counts.",
+    "edge": true,
+    "args": [
+     [
+      [
+       9,
+       "a",
+       "help"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ]
+     ],
+     10
+    ],
+    "expect": {
+     "a": "unproven"
+    }
+   },
+   {
+    "name": "help two days before",
+    "covers": [
+     "independent"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       8,
+       "a",
+       "help"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ]
+     ],
+     10
+    ],
+    "expect": {
+     "a": 13
+    }
+   },
+   {
+    "name": "help after the success",
+    "covers": [
+     "independent",
+     "last"
+    ],
+    "feedback": "Help that came afterwards does not matter.",
+    "args": [
+     [
+      [
+       10,
+       "a",
+       "solved"
+      ],
+      [
+       10,
+       "a",
+       "help"
+      ]
+     ],
+     11
+    ],
+    "expect": {
+     "a": 13
+    }
+   },
+   {
+    "name": "twice on one day",
+    "covers": [
+     "growing"
+    ],
+    "feedback": "Two successes on one day were counted twice.",
+    "args": [
+     [
+      [
+       10,
+       "a",
+       "solved"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ]
+     ],
+     11
+    ],
+    "expect": {
+     "a": 13
+    }
+   },
+   {
+    "name": "many successes",
+    "covers": [
+     "growing"
+    ],
+    "feedback": "The waiting time has an upper limit.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "plan",
+      "args": [
+       [
+        [
+         0,
+         "a",
+         "solved"
+        ],
+        [
+         3,
+         "a",
+         "solved"
+        ],
+        [
+         9,
+         "a",
+         "solved"
+        ],
+        [
+         21,
+         "a",
+         "solved"
+        ],
+        [
+         45,
+         "a",
+         "solved"
+        ]
+       ],
+       50
+      ],
+      "expect": {
+       "a": 93
+      }
+     },
+     {
+      "call": "plan",
+      "args": [
+       [
+        [
+         0,
+         "a",
+         "solved"
+        ],
+        [
+         3,
+         "a",
+         "solved"
+        ],
+        [
+         9,
+         "a",
+         "solved"
+        ],
+        [
+         21,
+         "a",
+         "solved"
+        ],
+        [
+         45,
+         "a",
+         "solved"
+        ],
+        [
+         93,
+         "a",
+         "solved"
+        ]
+       ],
+       100
+      ],
+      "expect": {
+       "a": 153
+      }
+     }
+    ]
+   },
+   {
+    "name": "a failure and then a success",
+    "covers": [
+     "last",
+     "growing"
+    ],
+    "feedback": "A failure does not erase the earlier days.",
+    "args": [
+     [
+      [
+       0,
+       "a",
+       "solved"
+      ],
+      [
+       3,
+       "a",
+       "solved"
+      ],
+      [
+       20,
+       "a",
+       "failed"
+      ],
+      [
+       21,
+       "a",
+       "solved"
+      ]
+     ],
+     22
+    ],
+    "expect": {
+     "a": 33
+    }
+   },
+   {
+    "name": "failing at the end",
+    "covers": [
+     "last"
+    ],
+    "feedback": "An earlier success hid the failure.",
+    "args": [
+     [
+      [
+       0,
+       "a",
+       "solved"
+      ],
+      [
+       5,
+       "a",
+       "failed"
+      ],
+      [
+       5,
+       "a",
+       "help"
+      ]
+     ],
+     6
+    ],
+    "expect": {
+     "a": "failing"
+    }
+   },
+   {
+    "name": "proven once and then with help",
+    "covers": [
+     "last",
+     "independent"
+    ],
+    "feedback": "The last attempt was no proof.",
+    "args": [
+     [
+      [
+       0,
+       "a",
+       "solved"
+      ],
+      [
+       10,
+       "a",
+       "help"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ]
+     ],
+     10
+    ],
+    "expect": {
+     "a": "unproven"
+    }
+   },
+   {
+    "name": "a success with help adds no time",
+    "covers": [
+     "growing",
+     "independent"
+    ],
+    "feedback": "A success with help must not make the time longer.",
+    "args": [
+     [
+      [
+       0,
+       "a",
+       "solved"
+      ],
+      [
+       10,
+       "a",
+       "help"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ],
+      [
+       20,
+       "a",
+       "solved"
+      ]
+     ],
+     21
+    ],
+    "expect": {
+     "a": 26
+    }
+   },
+   {
+    "name": "help for another topic",
+    "covers": [
+     "topics"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       10,
+       "b",
+       "help"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ]
+     ],
+     10
+    ],
+    "expect": {
+     "b": "unproven",
+     "a": 13
+    }
+   },
+   {
+    "name": "nothing yet",
+    "covers": [
+     "topics"
+    ],
+    "edge": true,
+    "args": [
+     [],
+     5
+    ],
+    "expect": {}
+   },
+   {
+    "name": "failed and then with help",
+    "covers": [
+     "last"
+    ],
+    "args": [
+     [
+      [
+       1,
+       "a",
+       "failed"
+      ],
+      [
+       1,
+       "a",
+       "help"
+      ],
+      [
+       1,
+       "a",
+       "solved"
+      ]
+     ],
+     2
+    ],
+    "expect": {
+     "a": "unproven"
+    }
+   },
+   {
+    "name": "alone, then with help on the same day",
+    "covers": [
+     "last",
+     "independent"
+    ],
+    "args": [
+     [
+      [
+       10,
+       "a",
+       "solved"
+      ],
+      [
+       10,
+       "a",
+       "help"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ]
+     ],
+     11
+    ],
+    "expect": {
+     "a": "unproven"
+    }
+   },
+   {
+    "name": "solved, failed and solved on one day",
+    "covers": [
+     "last",
+     "growing"
+    ],
+    "args": [
+     [
+      [
+       10,
+       "a",
+       "solved"
+      ],
+      [
+       10,
+       "a",
+       "failed"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ]
+     ],
+     11
+    ],
+    "expect": {
+     "a": 13
+    }
+   },
+   {
+    "name": "never solved",
+    "covers": [
+     "last"
+    ],
+    "args": [
+     [
+      [
+       1,
+       "a",
+       "failed"
+      ]
+     ],
+     2
+    ],
+    "expect": {
+     "a": "failing"
+    }
+   },
+   {
+    "name": "solved with help and again the next day",
+    "covers": [
+     "independent"
+    ],
+    "args": [
+     [
+      [
+       10,
+       "a",
+       "help"
+      ],
+      [
+       10,
+       "a",
+       "solved"
+      ],
+      [
+       11,
+       "a",
+       "solved"
+      ]
+     ],
+     11
+    ],
+    "expect": {
+     "a": "unproven"
+    }
+   }
+  ]
+ },
+ "reference_solution": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\"\n        elif s[\"help\"] is not None and day - s[\"help\"] <= 1:\n            s[\"now\"] = \"unproven\"\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due <= today else due\n    return result\n",
+ "takeaway": "If a state can be computed from the history, compute it. A stored state goes wrong once and stays wrong, while a rule that changes later can be applied to the whole history. Go through the events once and keep only what the next event needs. Loyalty programs, account locks and subscriptions work the same way.",
+ "explanation": "The difficulty is not the doubling, but which event changes what. Three things are easily mixed up:\n\n- **The last attempt** decides what is shown.\n- **The days with an independent success** decide how long to wait.\n- **Help** changes nothing by itself. It only decides what the next success is worth.\n\nSuppose the days were counted for every success. Then somebody who solves with help on day 10 and alone on day 20 gets 12 days instead of 6, although the help on day 10 showed that the topic was *not* there.\n\nSeveral successes on one day say little about memory. So the day of the last independent success is compared before counting. The events are in order, therefore this one day is enough; no set of days is needed.\n\n**Another way** is a query for each question: last attempt, number of days, last help. It is easy to read, but goes through the history several times, and with thousands of topics it needs an index.\n\n**Is the rule right?** Nobody knows exactly. The numbers 3 and 60 are a guess. Because the state comes from the history, they can be changed at any time.",
+ "wrong_solutions": [
+  {
+   "why": "Counts successes instead of days",
+   "breaks": [
+    "growing"
+   ],
+   "code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\"\n        elif s[\"help\"] is not None and day - s[\"help\"] <= 1:\n            s[\"now\"] = \"unproven\"\n        else:\n            s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due <= today else due\n    return result\n"
+  },
+  {
+   "why": "Looks for help on the same day only",
+   "breaks": [
+    "independent"
+   ],
+   "code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\"\n        elif s[\"help\"] is not None and day == s[\"help\"]:\n            s[\"now\"] = \"unproven\"\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due <= today else due\n    return result\n"
+  },
+  {
+   "why": "Starts again after a failure",
+   "breaks": [
+    "last",
+    "growing"
+   ],
+   "code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"], s[\"days\"] = \"failing\", 0\n        elif s[\"help\"] is not None and day - s[\"help\"] <= 1:\n            s[\"now\"] = \"unproven\"\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due <= today else due\n    return result\n"
+  },
+  {
+   "why": "Lets the waiting time grow without a limit",
+   "breaks": [
+    "growing"
+   ],
+   "code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\"\n        elif s[\"help\"] is not None and day - s[\"help\"] <= 1:\n            s[\"now\"] = \"unproven\"\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + 3 * 2 ** (s[\"days\"] - 1)\n            result[topic] = \"due\" if due <= today else due\n    return result\n"
+  },
+  {
+   "why": "Counts successes with help as days too",
+   "breaks": [
+    "growing",
+    "independent"
+   ],
+   "code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\"\n        elif s[\"help\"] is not None and day - s[\"help\"] <= 1:\n            s[\"now\"] = \"unproven\"\n            s[\"days\"] += 1\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due <= today else due\n    return result\n"
+  },
+  {
+   "why": "Is late by one day",
+   "breaks": [
+    "boundary"
+   ],
+   "code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\"\n        elif s[\"help\"] is not None and day - s[\"help\"] <= 1:\n            s[\"now\"] = \"unproven\"\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due < today else due\n    return result\n"
+  },
+  {
+   "why": "Any independent success is enough",
+   "breaks": [
+    "last"
+   ],
+   "code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\" if s[\"last\"] is None else \"planned\"\n        elif s[\"help\"] is not None and day - s[\"help\"] <= 1:\n            s[\"now\"] = \"unproven\" if s[\"last\"] is None else \"planned\"\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due <= today else due\n    return result\n"
+  },
+  {
+   "why": "Remembers help for all topics together",
+   "breaks": [
+    "topics"
+   ],
+   "code": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            state.setdefault(\"\", {})[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\"\n        elif state.get(\"\") and day - state[\"\"][\"help\"] <= 1:\n            s[\"now\"] = \"unproven\"\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    state.pop(\"\", None)\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due <= today else due\n    return result\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/learning.py",
+    "symbol": "evidence",
+    "note": "status per concept from the submissions; review gaps double with every separate day"
+   },
+   {
+    "file": "codeprobe/learning.py",
+    "symbol": "submissions",
+    "note": "marks a submission as helped if help was used in the 24 hours before"
+   }
+  ],
+  "abstraction": "Keeps the rules of `learning.evidence`: status from the last attempt, gaps that double per day of unaided success, at most 60 days. Help counts by day here, and by 24 hours in the repository."
+ }
+}

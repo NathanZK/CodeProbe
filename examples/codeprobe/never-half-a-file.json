@@ -1,0 +1,1076 @@
+{
+ "schema_version": 2,
+ "id": "never-half-a-file",
+ "title": "Never Half a File",
+ "difficulty": "medium",
+ "concepts": [
+  "atomic-file-write"
+ ],
+ "learning_objectives": [
+  "Order the steps so that a crash after any of them does no harm",
+  "Clean up what an earlier crash left behind"
+ ],
+ "statement": "A notebook program keeps each note in a file. The power can fail at any moment. After a restart every note must be complete: either as it was before the last save, or as it was meant to be after it.\n\nThe `disk` has these operations (see `support`):\n\n- `disk.write(file, text)` replaces the content of a file, or creates it. If the power fails during a write, the file contains only the first part of the text.\n- `disk.rename(old, new)` gives a file a new name. A file that had this name before is gone. It happens completely or not at all.\n- `disk.delete(file)`, `disk.read(file)` and `disk.files()`, which lists the names of all files. `read` and `delete` raise `KeyError` for a file that does not exist.\n\nWhen the power fails, the operation raises `PowerCut`, and the program is over. Later it is started again on the same disk.\n\nImplement three functions:\n\n- `save(disk, note, text)` stores a note, new or changed.\n- `load(disk, note)` returns its text, or `None` if there is no such note.\n- `notes(disk)` returns the names of all notes in alphabetical order.\n\nIf `save` returned, the new text must survive any later crash. Leftovers of an interrupted `save` are never shown as notes. The next successful `save` of the same note leaves no leftovers of that note behind.\n\nThe names of notes come from users: letters, digits, spaces, dots and dashes, in any combination. Every note `n` is stored in a file; you choose the names of the files. File names may contain any character.",
+ "constraints": [
+  "1 to 50 characters in a name",
+  "Only one program uses the disk at a time",
+  "The disk is empty in the beginning, and only your functions change it"
+ ],
+ "requirements": [
+  {
+   "id": "complete",
+   "text": "After a crash at any moment a note has its old or its new text, never a part"
+  },
+  {
+   "id": "kept",
+   "text": "What `save` finished is still there after later crashes"
+  },
+  {
+   "id": "hidden",
+   "text": "Leftovers are never listed or loaded as notes"
+  },
+  {
+   "id": "names",
+   "text": "Notes with unusual names never disturb each other"
+  },
+  {
+   "id": "tidy",
+   "text": "A successful save leaves no leftovers of that note"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "save"
+ },
+ "support_code": "class PowerCut(Exception):\n    \"\"\"The program is over.\"\"\"\n\n\nclass Disk:\n    \"\"\"`cut` = n: the power fails during the n-th change from now on. Afterwards the disk works again.\"\"\"\n\n    def __init__(self, cut):\n        self._files, self._cut = {}, cut\n\n    def cut_after(self, n):\n        self._cut = n\n\n    def _power(self):\n        if self._cut is not None:\n            self._cut -= 1\n            if self._cut == 0:\n                self._cut = None\n                return False\n        return True\n\n    def write(self, file, text):\n        if self._power():\n            self._files[file] = text\n        else:\n            self._files[file] = text[:len(text) // 2]\n            raise PowerCut\n\n    def rename(self, old, new):\n        if old not in self._files:\n            raise KeyError(old)\n        if not self._power():\n            raise PowerCut\n        self._files[new] = self._files.pop(old)\n\n    def delete(self, file):\n        if file not in self._files:\n            raise KeyError(file)\n        if not self._power():\n            raise PowerCut\n        del self._files[file]\n\n    def read(self, file):\n        return self._files[file]\n\n    def files(self):\n        return list(self._files)\n\n    def count(self):\n        return len(self._files)\n",
+ "starter_code": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    ...\n\ndef load(disk, note: str) -> 'str | None':\n    \"\"\"Return the text of a note, or None.\"\"\"\n    ...\n\ndef notes(disk) -> 'list[str]':\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    ...\n",
+ "hints": [
+  "Which of the operations can stop half-way, and which cannot?",
+  "If the only complete copy is being overwritten, what is left after a power cut?",
+  "Write the new text to another file first. Then one step that cannot stop half-way puts it in place. Choose the name of the other file so that no user can choose it."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "save and load",
+    "explanation": "The second save replaces the text.",
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "todo",
+       "milk"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "todo",
+       "milk, bread"
+      ]
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "todo"
+      ],
+      "expect": "milk, bread"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "ideas"
+      ],
+      "expect": null
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "todo"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "the power fails while saving",
+    "explanation": "The disk stops during the first change of the second save. The old text is still complete.",
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "todo",
+       "milk"
+      ]
+     },
+     {
+      "call": "cut_after",
+      "args": [
+       1
+      ],
+      "on": "disk"
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "todo",
+       "milk, bread"
+      ],
+      "raises": "PowerCut"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "todo"
+      ],
+      "expect": "milk"
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "todo"
+      ]
+     }
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "a cut in the first operation of a change",
+    "covers": [
+     "complete"
+    ],
+    "feedback": "The text is damaged.",
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a",
+       "old text"
+      ]
+     },
+     {
+      "call": "cut_after",
+      "args": [
+       1
+      ],
+      "on": "disk"
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a",
+       "new text"
+      ],
+      "raises": "PowerCut"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect": "old text"
+     }
+    ]
+   },
+   {
+    "name": "a cut in the second operation of a change",
+    "covers": [
+     "complete"
+    ],
+    "feedback": "Between two operations the note was missing or damaged.",
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a",
+       "old text"
+      ]
+     },
+     {
+      "call": "cut_after",
+      "args": [
+       2
+      ],
+      "on": "disk"
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a",
+       "new text"
+      ],
+      "raises": "PowerCut"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect_any": [
+       "old text",
+       "new text"
+      ]
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "a"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a cut in the third operation of a change",
+    "covers": [
+     "complete"
+    ],
+    "feedback": "Between two operations the note was missing or damaged.",
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a",
+       "old text"
+      ]
+     },
+     {
+      "call": "cut_after",
+      "args": [
+       3
+      ],
+      "on": "disk"
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a",
+       "new text"
+      ],
+      "expect_any": [
+       null,
+       {
+        "raises": "PowerCut"
+       }
+      ]
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect_any": [
+       "old text",
+       "new text"
+      ]
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "a"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a new note is interrupted",
+    "covers": [
+     "hidden",
+     "complete"
+    ],
+    "feedback": "Half a note was shown.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         1
+        ],
+        "$as": "disk"
+       },
+       "a",
+       "text"
+      ],
+      "raises": "PowerCut"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": []
+     }
+    ]
+   },
+   {
+    "name": "saving again after a crash",
+    "covers": [
+     "kept",
+     "tidy"
+    ],
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         1
+        ],
+        "$as": "disk"
+       },
+       "a",
+       "text"
+      ],
+      "raises": "PowerCut"
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a",
+       "text two"
+      ]
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect": "text two"
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "a"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "on": "disk",
+      "expect": 1
+     }
+    ]
+   },
+   {
+    "name": "one file for one note",
+    "covers": [
+     "tidy"
+    ],
+    "feedback": "Files were left over although nothing went wrong.",
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a",
+       "1"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a",
+       "2"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "b",
+       "3"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "on": "disk",
+      "expect": 2
+     }
+    ]
+   },
+   {
+    "name": "names that look like helper files",
+    "covers": [
+     "names",
+     "hidden"
+    ],
+    "feedback": "Two notes used the same file.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a.tmp",
+       "mine"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a",
+       "other"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a.new",
+       "third"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a.bak",
+       "4"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "new",
+       "5"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a-tmp",
+       "6"
+      ]
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a.tmp"
+      ],
+      "expect": "mine"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a.new"
+      ],
+      "expect": "third"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a.bak"
+      ],
+      "expect": "4"
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "a",
+       "a-tmp",
+       "a.bak",
+       "a.new",
+       "a.tmp",
+       "new"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a crash next to a note with such a name",
+    "covers": [
+     "names",
+     "complete"
+    ],
+    "feedback": "The interrupted save damaged another note.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a.tmp",
+       "mine"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "tmp",
+       "yours"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a.new",
+       "his"
+      ]
+     },
+     {
+      "call": "cut_after",
+      "args": [
+       1
+      ],
+      "on": "disk"
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a",
+       "long new text"
+      ],
+      "raises": "PowerCut"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a.tmp"
+      ],
+      "expect": "mine"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "tmp"
+      ],
+      "expect": "yours"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a.new"
+      ],
+      "expect": "his"
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "a.new",
+       "a.tmp",
+       "tmp"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "an empty text",
+    "covers": [
+     "complete",
+     "kept"
+    ],
+    "feedback": "An empty note is not a missing one.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a",
+       ""
+      ]
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect": ""
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "a"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a crash while saving one note leaves the others",
+    "covers": [
+     "kept"
+    ],
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a",
+       "1"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "b",
+       "2"
+      ]
+     },
+     {
+      "call": "cut_after",
+      "args": [
+       1
+      ],
+      "on": "disk"
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "b",
+       "3"
+      ],
+      "raises": "PowerCut"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect": "1"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "b"
+      ],
+      "expect": "2"
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "a",
+       "b"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "reading after a crash changes nothing",
+    "covers": [
+     "kept",
+     "hidden"
+    ],
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "disk"
+       },
+       "a",
+       "1"
+      ]
+     },
+     {
+      "call": "cut_after",
+      "args": [
+       1
+      ],
+      "on": "disk"
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a",
+       "2"
+      ],
+      "raises": "PowerCut"
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "disk"
+       }
+      ],
+      "expect": [
+       "a"
+      ]
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect": "1"
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "disk"
+       },
+       "a"
+      ],
+      "expect": "1"
+     }
+    ]
+   },
+   {
+    "name": "a space before the name",
+    "covers": [
+     "names"
+    ],
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       {
+        "$new": "Disk",
+        "args": [
+         null
+        ],
+        "$as": "d"
+       },
+       " a",
+       "1"
+      ]
+     },
+     {
+      "call": "save",
+      "args": [
+       {
+        "$ref": "d"
+       },
+       "a",
+       "2"
+      ]
+     },
+     {
+      "call": "load",
+      "args": [
+       {
+        "$ref": "d"
+       },
+       " a"
+      ],
+      "expect": "1"
+     },
+     {
+      "call": "notes",
+      "args": [
+       {
+        "$ref": "d"
+       }
+      ],
+      "expect": [
+       " a",
+       "a"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "reference_solution": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    disk.write(\"new/\" + note, text)\n    disk.rename(\"new/\" + note, \"note/\" + note)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    found = []\n    for file in disk.files():\n        kind, name = file.split(\"/\", 1)\n        if kind == \"note\":\n            found.append(name)\n    return sorted(found)\n",
+ "takeaway": "Never overwrite the only good copy. Prepare the new version somewhere else, then switch with one step that cannot stop half-way. A rename does this for files; for data it can be a changed pointer or a committed transaction. Ask of every step: what does a reader find if we stop exactly here?",
+ "explanation": "Writing straight into the file is dangerous from the first character on:\n\n1. The file contains \"old text\".\n2. `write` empties it and has written \"new \" when the power fails.\n3. Neither the old nor the new text exists any more.\n\nSo the new text goes to a helper file. If the power fails now, only the helper is damaged. Then `rename` puts it in place in one step.\n\nDeleting the old file first looks tidy, but between `delete` and `rename` the note does not exist.\n\nThe names need care too. With the helper `a.tmp`, a user who has a note called `a.tmp` loses it as soon as somebody saves `a`. Here the notes and the helpers have different beginnings, with a `/` that no note can contain. The helper of a note always has the same name, so the next save overwrites what a crash left behind.\n\n**Still missing for production:** a real disk keeps writes in memory for a while and may do them in another order. Before the rename, the content must be forced to the disk (`fsync`), and afterwards the folder too. If several programs save at once, each of them needs its own helper file.",
+ "wrong_solutions": [
+  {
+   "why": "Writes straight into the file of the note",
+   "breaks": [
+    "complete"
+   ],
+   "code": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    disk.write(\"note/\" + note, text)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    found = []\n    for file in disk.files():\n        kind, name = file.split(\"/\", 1)\n        if kind == \"note\":\n            found.append(name)\n    return sorted(found)\n"
+  },
+  {
+   "why": "Deletes the old file before the new one takes its name",
+   "breaks": [
+    "complete"
+   ],
+   "code": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    disk.write(\"new/\" + note, text)\n    if \"note/\" + note in disk.files():\n        disk.delete(\"note/\" + note)\n    disk.rename(\"new/\" + note, \"note/\" + note)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    found = []\n    for file in disk.files():\n        kind, name = file.split(\"/\", 1)\n        if kind == \"note\":\n            found.append(name)\n    return sorted(found)\n"
+  },
+  {
+   "why": "Uses a helper file with the ending .tmp",
+   "breaks": [
+    "names"
+   ],
+   "code": "def save(disk, note, text):\n    disk.write(note + \".tmp\", text)\n    disk.rename(note + \".tmp\", note)\n\n\ndef load(disk, note):\n    return disk.read(note) if note in disk.files() else None\n\n\ndef notes(disk):\n    return sorted(f for f in disk.files() if not f.endswith(\".tmp\"))\n"
+  },
+  {
+   "why": "Shows interrupted notes",
+   "breaks": [
+    "hidden"
+   ],
+   "code": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    disk.write(\"new/\" + note, text)\n    disk.rename(\"new/\" + note, \"note/\" + note)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    found = []\n    for file in disk.files():\n        kind, name = file.split(\"/\", 1)\n        if name not in found:\n            found.append(name)\n    return sorted(found)\n"
+  },
+  {
+   "why": "Keeps a backup copy and never removes it",
+   "breaks": [
+    "tidy"
+   ],
+   "code": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    if \"note/\" + note in disk.files():\n        disk.write(\"old/\" + note, disk.read(\"note/\" + note))\n    disk.write(\"new/\" + note, text)\n    disk.rename(\"new/\" + note, \"note/\" + note)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    found = []\n    for file in disk.files():\n        kind, name = file.split(\"/\", 1)\n        if kind == \"note\":\n            found.append(name)\n    return sorted(found)\n"
+  },
+  {
+   "why": "Reads an interrupted text because it is newer",
+   "breaks": [
+    "complete",
+    "hidden"
+   ],
+   "code": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    disk.write(\"new/\" + note, text)\n    disk.rename(\"new/\" + note, \"note/\" + note)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"new/\" + note in disk.files():\n        return disk.read(\"new/\" + note)\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    found = []\n    for file in disk.files():\n        kind, name = file.split(\"/\", 1)\n        if kind == \"note\":\n            found.append(name)\n    return sorted(found)\n"
+  },
+  {
+   "why": "Throws the note away when it finds a leftover",
+   "breaks": [
+    "kept",
+    "complete"
+   ],
+   "code": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    disk.write(\"new/\" + note, text)\n    disk.rename(\"new/\" + note, \"note/\" + note)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"new/\" + note in disk.files():\n        disk.delete(\"new/\" + note)\n        disk.delete(\"note/\" + note)\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    found = []\n    for file in disk.files():\n        kind, name = file.split(\"/\", 1)\n        if kind == \"note\":\n            found.append(name)\n    return sorted(found)\n"
+  },
+  {
+   "why": "Gives every attempt its own helper file",
+   "breaks": [
+    "tidy"
+   ],
+   "code": "def save(disk, note: str, text: str) -> None:\n    \"\"\"Store a note so that a crash never damages it.\"\"\"\n    helper = f\"new{len(disk.files())}/\" + note\n    while helper in disk.files():\n        helper = \"n\" + helper\n    disk.write(helper, text)\n    disk.rename(helper, \"note/\" + note)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    found = []\n    for file in disk.files():\n        kind, name = file.split(\"/\", 1)\n        if kind == \"note\":\n            found.append(name)\n    return sorted(found)\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "e8bcf045144c7571c56e000d2b03d32016efd20c",
+  "sources": [
+   {
+    "file": "codeprobe/store.py",
+    "symbol": "write_atomic",
+    "note": "writes to a temporary file next to the target and then replaces it"
+   }
+  ],
+  "abstraction": "Keeps the order of `write_atomic`: helper file, then replace. The disk with power cuts, the names chosen by users and the leftovers are additions. In the repository the helper name contains the process id."
+ }
+}

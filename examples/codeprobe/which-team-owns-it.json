@@ -1,0 +1,1466 @@
+{
+ "schema_version": 2,
+ "id": "which-team-owns-it",
+ "title": "Which Team Owns This File?",
+ "difficulty": "easy",
+ "concepts": [
+  "most-specific-prefix"
+ ],
+ "learning_objectives": [
+  "Match paths by whole parts",
+  "Let the most specific of several rules win"
+ ],
+ "statement": "In a large repository every folder belongs to a team. A report shows who owns how much, and which files nobody owns.\n\nImplement `ownership(claims, files)`.\n\n- `claims` is a list of `[path, team]`. The path is a folder or a single file, with or without a `/` at the end. It covers itself and everything below it.\n- `files` is a list of file paths, without duplicates.\n\nIf several claims cover a file, the one with the longest path wins. Every path is claimed at most once, apart from the `/` at the end.\n\nReturn `[teams, nobody]`:\n\n- `teams`: a dictionary from each team in `claims` to the number of its files. Teams without files are included with 0.\n- `nobody`: a dictionary for the files without an owner. The key is the folder of the file, but at most its first two parts: for `a/b/c/d.py` it is `a/b`. For a file that is in no folder it is `\".\"`. The value is the number of files.",
+ "constraints": [
+  "At most 1000 claims and 100 000 files",
+  "A path has at most 20 parts, no part is empty, and it does not start with `/`"
+ ],
+ "requirements": [
+  {
+   "id": "parts",
+   "text": "A claim covers whole folder names only, and a single file only itself"
+  },
+  {
+   "id": "specific",
+   "text": "The longest matching claim wins, whatever the order of the claims"
+  },
+  {
+   "id": "teams",
+   "text": "Each team is listed, also with 0 files, and several claims of a team are added"
+  },
+  {
+   "id": "nobody",
+   "text": "Files without an owner are counted by at most two folder parts"
+  },
+  {
+   "id": "fast",
+   "text": "Many claims and many files are handled in time"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "ownership"
+ },
+ "support_code": "class Claims(list):\n    def __init__(self, n):\n        super().__init__([f\"part{i % 10}/module{i}\", f\"team{i % 7}\"] for i in range(n))\n\n\nclass Files(list):\n    def __init__(self, folders, each):\n        super().__init__(f\"part{i % 10}/module{i * 2}/src/file{k}.py\" for i in range(folders) for k in range(each))\n",
+ "starter_code": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    ...\n",
+ "hints": [
+  "For one file, which paths could a claim have that covers it? How many are there?",
+  "Is `src/app` a claim for `src/application/x.py`?",
+  "Shorten the path of the file part by part, and look up each one in a dictionary. The first hit is the most specific."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "the more specific claim wins",
+    "explanation": "`api/pay` is longer than `api`, so refund.py belongs to money.",
+    "args": [
+     [
+      [
+       "api",
+       "core"
+      ],
+      [
+       "api/pay",
+       "money"
+      ]
+     ],
+     [
+      "api/main.py",
+      "api/pay/refund.py"
+     ]
+    ],
+    "expect": [
+     {
+      "core": 1,
+      "money": 1
+     },
+     {}
+    ]
+   },
+   {
+    "name": "nobody",
+    "explanation": "Only the first two parts of the folder are shown.",
+    "args": [
+     [
+      [
+       "web/",
+       "ui"
+      ]
+     ],
+     [
+      "tools/ci/linux/run.sh",
+      "tools/ci/mac.sh",
+      "README"
+     ]
+    ],
+    "expect": [
+     {
+      "ui": 0
+     },
+     {
+      "tools/ci": 2,
+      ".": 1
+     }
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "similar names",
+    "covers": [
+     "parts"
+    ],
+    "feedback": "A folder that only begins with the same letters was covered.",
+    "args": [
+     [
+      [
+       "src/app",
+       "a"
+      ]
+     ],
+     [
+      "src/application/x.py",
+      "src/app/y.py",
+      "src/app.py"
+     ]
+    ],
+    "expect": [
+     {
+      "a": 1
+     },
+     {
+      "src/application": 1,
+      "src": 1
+     }
+    ]
+   },
+   {
+    "name": "the general claim comes last",
+    "covers": [
+     "specific"
+    ],
+    "feedback": "The order of the claims decided.",
+    "args": [
+     [
+      [
+       "a/b/c",
+       "deep"
+      ],
+      [
+       "a/b",
+       "middle"
+      ],
+      [
+       "a",
+       "top"
+      ]
+     ],
+     [
+      "a/b/c/1",
+      "a/b/2",
+      "a/3"
+     ]
+    ],
+    "expect": [
+     {
+      "deep": 1,
+      "middle": 1,
+      "top": 1
+     },
+     {}
+    ]
+   },
+   {
+    "name": "the general claim comes first",
+    "covers": [
+     "specific"
+    ],
+    "args": [
+     [
+      [
+       "a",
+       "top"
+      ],
+      [
+       "a/b",
+       "middle"
+      ],
+      [
+       "a/b/c",
+       "deep"
+      ]
+     ],
+     [
+      "a/b/c/1",
+      "a/b/2",
+      "a/3"
+     ]
+    ],
+    "expect": [
+     {
+      "top": 1,
+      "middle": 1,
+      "deep": 1
+     },
+     {}
+    ]
+   },
+   {
+    "name": "a claim for one file",
+    "covers": [
+     "parts",
+     "specific"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       "a/x.py",
+       "one"
+      ],
+      [
+       "a/",
+       "all"
+      ]
+     ],
+     [
+      "a/x.py",
+      "a/x.pyc",
+      "a/y.py"
+     ]
+    ],
+    "expect": [
+     {
+      "one": 1,
+      "all": 2
+     },
+     {}
+    ]
+   },
+   {
+    "name": "one team with two folders",
+    "covers": [
+     "teams"
+    ],
+    "args": [
+     [
+      [
+       "a",
+       "t"
+      ],
+      [
+       "b",
+       "t"
+      ],
+      [
+       "c",
+       "u"
+      ]
+     ],
+     [
+      "a/1",
+      "b/2",
+      "b/3"
+     ]
+    ],
+    "expect": [
+     {
+      "t": 3,
+      "u": 0
+     },
+     {}
+    ]
+   },
+   {
+    "name": "one team inside the folder of another",
+    "covers": [
+     "specific",
+     "teams"
+    ],
+    "args": [
+     [
+      [
+       "a",
+       "t"
+      ],
+      [
+       "a/b",
+       "u"
+      ],
+      [
+       "a/b/c",
+       "t"
+      ]
+     ],
+     [
+      "a/b/c/d/e",
+      "a/b/z"
+     ]
+    ],
+    "expect": [
+     {
+      "t": 1,
+      "u": 1
+     },
+     {}
+    ]
+   },
+   {
+    "name": "a folder with only one part",
+    "covers": [
+     "nobody"
+    ],
+    "edge": true,
+    "args": [
+     [],
+     [
+      "a/1",
+      "a/b/2",
+      "a/b/c/3",
+      "4"
+     ]
+    ],
+    "expect": [
+     {},
+     {
+      "a": 1,
+      "a/b": 2,
+      ".": 1
+     }
+    ]
+   },
+   {
+    "name": "a slash at the end",
+    "covers": [
+     "parts"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       "a/b/",
+       "t"
+      ]
+     ],
+     [
+      "a/b/1",
+      "a/bc/2"
+     ]
+    ],
+    "expect": [
+     {
+      "t": 1
+     },
+     {
+      "a/bc": 1
+     }
+    ]
+   },
+   {
+    "name": "nothing at all",
+    "covers": [
+     "teams",
+     "nobody"
+    ],
+    "edge": true,
+    "args": [
+     [
+      [
+       "a",
+       "t"
+      ]
+     ],
+     []
+    ],
+    "expect": [
+     {
+      "t": 0
+     },
+     {}
+    ]
+   },
+   {
+    "name": "a large repository",
+    "covers": [
+     "fast"
+    ],
+    "feedback": "Every file was compared with every claim.",
+    "edge": true,
+    "steps": [
+     {
+      "call": "ownership",
+      "args": [
+       {
+        "$new": "Claims",
+        "args": [
+         1000
+        ],
+        "$as": "c"
+       },
+       {
+        "$new": "Files",
+        "args": [
+         1000,
+         100
+        ]
+       }
+      ],
+      "expect": [
+       {
+        "team0": 800,
+        "team1": 700,
+        "team2": 700,
+        "team3": 700,
+        "team4": 700,
+        "team5": 700,
+        "team6": 700
+       },
+       {
+        "part1/module2": 100,
+        "part2/module4": 100,
+        "part3/module6": 100,
+        "part4/module8": 100,
+        "part5/module10": 100,
+        "part6/module12": 100,
+        "part7/module14": 100,
+        "part8/module16": 100,
+        "part9/module18": 100,
+        "part1/module22": 100,
+        "part2/module24": 100,
+        "part3/module26": 100,
+        "part4/module28": 100,
+        "part5/module30": 100,
+        "part6/module32": 100,
+        "part7/module34": 100,
+        "part8/module36": 100,
+        "part9/module38": 100,
+        "part1/module42": 100,
+        "part2/module44": 100,
+        "part3/module46": 100,
+        "part4/module48": 100,
+        "part5/module50": 100,
+        "part6/module52": 100,
+        "part7/module54": 100,
+        "part8/module56": 100,
+        "part9/module58": 100,
+        "part1/module62": 100,
+        "part2/module64": 100,
+        "part3/module66": 100,
+        "part4/module68": 100,
+        "part5/module70": 100,
+        "part6/module72": 100,
+        "part7/module74": 100,
+        "part8/module76": 100,
+        "part9/module78": 100,
+        "part1/module82": 100,
+        "part2/module84": 100,
+        "part3/module86": 100,
+        "part4/module88": 100,
+        "part5/module90": 100,
+        "part6/module92": 100,
+        "part7/module94": 100,
+        "part8/module96": 100,
+        "part9/module98": 100,
+        "part1/module102": 100,
+        "part2/module104": 100,
+        "part3/module106": 100,
+        "part4/module108": 100,
+        "part5/module110": 100,
+        "part6/module112": 100,
+        "part7/module114": 100,
+        "part8/module116": 100,
+        "part9/module118": 100,
+        "part1/module122": 100,
+        "part2/module124": 100,
+        "part3/module126": 100,
+        "part4/module128": 100,
+        "part5/module130": 100,
+        "part6/module132": 100,
+        "part7/module134": 100,
+        "part8/module136": 100,
+        "part9/module138": 100,
+        "part1/module142": 100,
+        "part2/module144": 100,
+        "part3/module146": 100,
+        "part4/module148": 100,
+        "part5/module150": 100,
+        "part6/module152": 100,
+        "part7/module154": 100,
+        "part8/module156": 100,
+        "part9/module158": 100,
+        "part1/module162": 100,
+        "part2/module164": 100,
+        "part3/module166": 100,
+        "part4/module168": 100,
+        "part5/module170": 100,
+        "part6/module172": 100,
+        "part7/module174": 100,
+        "part8/module176": 100,
+        "part9/module178": 100,
+        "part1/module182": 100,
+        "part2/module184": 100,
+        "part3/module186": 100,
+        "part4/module188": 100,
+        "part5/module190": 100,
+        "part6/module192": 100,
+        "part7/module194": 100,
+        "part8/module196": 100,
+        "part9/module198": 100,
+        "part1/module202": 100,
+        "part2/module204": 100,
+        "part3/module206": 100,
+        "part4/module208": 100,
+        "part5/module210": 100,
+        "part6/module212": 100,
+        "part7/module214": 100,
+        "part8/module216": 100,
+        "part9/module218": 100,
+        "part1/module222": 100,
+        "part2/module224": 100,
+        "part3/module226": 100,
+        "part4/module228": 100,
+        "part5/module230": 100,
+        "part6/module232": 100,
+        "part7/module234": 100,
+        "part8/module236": 100,
+        "part9/module238": 100,
+        "part1/module242": 100,
+        "part2/module244": 100,
+        "part3/module246": 100,
+        "part4/module248": 100,
+        "part5/module250": 100,
+        "part6/module252": 100,
+        "part7/module254": 100,
+        "part8/module256": 100,
+        "part9/module258": 100,
+        "part1/module262": 100,
+        "part2/module264": 100,
+        "part3/module266": 100,
+        "part4/module268": 100,
+        "part5/module270": 100,
+        "part6/module272": 100,
+        "part7/module274": 100,
+        "part8/module276": 100,
+        "part9/module278": 100,
+        "part1/module282": 100,
+        "part2/module284": 100,
+        "part3/module286": 100,
+        "part4/module288": 100,
+        "part5/module290": 100,
+        "part6/module292": 100,
+        "part7/module294": 100,
+        "part8/module296": 100,
+        "part9/module298": 100,
+        "part1/module302": 100,
+        "part2/module304": 100,
+        "part3/module306": 100,
+        "part4/module308": 100,
+        "part5/module310": 100,
+        "part6/module312": 100,
+        "part7/module314": 100,
+        "part8/module316": 100,
+        "part9/module318": 100,
+        "part1/module322": 100,
+        "part2/module324": 100,
+        "part3/module326": 100,
+        "part4/module328": 100,
+        "part5/module330": 100,
+        "part6/module332": 100,
+        "part7/module334": 100,
+        "part8/module336": 100,
+        "part9/module338": 100,
+        "part1/module342": 100,
+        "part2/module344": 100,
+        "part3/module346": 100,
+        "part4/module348": 100,
+        "part5/module350": 100,
+        "part6/module352": 100,
+        "part7/module354": 100,
+        "part8/module356": 100,
+        "part9/module358": 100,
+        "part1/module362": 100,
+        "part2/module364": 100,
+        "part3/module366": 100,
+        "part4/module368": 100,
+        "part5/module370": 100,
+        "part6/module372": 100,
+        "part7/module374": 100,
+        "part8/module376": 100,
+        "part9/module378": 100,
+        "part1/module382": 100,
+        "part2/module384": 100,
+        "part3/module386": 100,
+        "part4/module388": 100,
+        "part5/module390": 100,
+        "part6/module392": 100,
+        "part7/module394": 100,
+        "part8/module396": 100,
+        "part9/module398": 100,
+        "part1/module402": 100,
+        "part2/module404": 100,
+        "part3/module406": 100,
+        "part4/module408": 100,
+        "part5/module410": 100,
+        "part6/module412": 100,
+        "part7/module414": 100,
+        "part8/module416": 100,
+        "part9/module418": 100,
+        "part1/module422": 100,
+        "part2/module424": 100,
+        "part3/module426": 100,
+        "part4/module428": 100,
+        "part5/module430": 100,
+        "part6/module432": 100,
+        "part7/module434": 100,
+        "part8/module436": 100,
+        "part9/module438": 100,
+        "part1/module442": 100,
+        "part2/module444": 100,
+        "part3/module446": 100,
+        "part4/module448": 100,
+        "part5/module450": 100,
+        "part6/module452": 100,
+        "part7/module454": 100,
+        "part8/module456": 100,
+        "part9/module458": 100,
+        "part1/module462": 100,
+        "part2/module464": 100,
+        "part3/module466": 100,
+        "part4/module468": 100,
+        "part5/module470": 100,
+        "part6/module472": 100,
+        "part7/module474": 100,
+        "part8/module476": 100,
+        "part9/module478": 100,
+        "part1/module482": 100,
+        "part2/module484": 100,
+        "part3/module486": 100,
+        "part4/module488": 100,
+        "part5/module490": 100,
+        "part6/module492": 100,
+        "part7/module494": 100,
+        "part8/module496": 100,
+        "part9/module498": 100,
+        "part1/module502": 100,
+        "part2/module504": 100,
+        "part3/module506": 100,
+        "part4/module508": 100,
+        "part5/module510": 100,
+        "part6/module512": 100,
+        "part7/module514": 100,
+        "part8/module516": 100,
+        "part9/module518": 100,
+        "part1/module522": 100,
+        "part2/module524": 100,
+        "part3/module526": 100,
+        "part4/module528": 100,
+        "part5/module530": 100,
+        "part6/module532": 100,
+        "part7/module534": 100,
+        "part8/module536": 100,
+        "part9/module538": 100,
+        "part1/module542": 100,
+        "part2/module544": 100,
+        "part3/module546": 100,
+        "part4/module548": 100,
+        "part5/module550": 100,
+        "part6/module552": 100,
+        "part7/module554": 100,
+        "part8/module556": 100,
+        "part9/module558": 100,
+        "part1/module562": 100,
+        "part2/module564": 100,
+        "part3/module566": 100,
+        "part4/module568": 100,
+        "part5/module570": 100,
+        "part6/module572": 100,
+        "part7/module574": 100,
+        "part8/module576": 100,
+        "part9/module578": 100,
+        "part1/module582": 100,
+        "part2/module584": 100,
+        "part3/module586": 100,
+        "part4/module588": 100,
+        "part5/module590": 100,
+        "part6/module592": 100,
+        "part7/module594": 100,
+        "part8/module596": 100,
+        "part9/module598": 100,
+        "part1/module602": 100,
+        "part2/module604": 100,
+        "part3/module606": 100,
+        "part4/module608": 100,
+        "part5/module610": 100,
+        "part6/module612": 100,
+        "part7/module614": 100,
+        "part8/module616": 100,
+        "part9/module618": 100,
+        "part1/module622": 100,
+        "part2/module624": 100,
+        "part3/module626": 100,
+        "part4/module628": 100,
+        "part5/module630": 100,
+        "part6/module632": 100,
+        "part7/module634": 100,
+        "part8/module636": 100,
+        "part9/module638": 100,
+        "part1/module642": 100,
+        "part2/module644": 100,
+        "part3/module646": 100,
+        "part4/module648": 100,
+        "part5/module650": 100,
+        "part6/module652": 100,
+        "part7/module654": 100,
+        "part8/module656": 100,
+        "part9/module658": 100,
+        "part1/module662": 100,
+        "part2/module664": 100,
+        "part3/module666": 100,
+        "part4/module668": 100,
+        "part5/module670": 100,
+        "part6/module672": 100,
+        "part7/module674": 100,
+        "part8/module676": 100,
+        "part9/module678": 100,
+        "part1/module682": 100,
+        "part2/module684": 100,
+        "part3/module686": 100,
+        "part4/module688": 100,
+        "part5/module690": 100,
+        "part6/module692": 100,
+        "part7/module694": 100,
+        "part8/module696": 100,
+        "part9/module698": 100,
+        "part1/module702": 100,
+        "part2/module704": 100,
+        "part3/module706": 100,
+        "part4/module708": 100,
+        "part5/module710": 100,
+        "part6/module712": 100,
+        "part7/module714": 100,
+        "part8/module716": 100,
+        "part9/module718": 100,
+        "part1/module722": 100,
+        "part2/module724": 100,
+        "part3/module726": 100,
+        "part4/module728": 100,
+        "part5/module730": 100,
+        "part6/module732": 100,
+        "part7/module734": 100,
+        "part8/module736": 100,
+        "part9/module738": 100,
+        "part1/module742": 100,
+        "part2/module744": 100,
+        "part3/module746": 100,
+        "part4/module748": 100,
+        "part5/module750": 100,
+        "part6/module752": 100,
+        "part7/module754": 100,
+        "part8/module756": 100,
+        "part9/module758": 100,
+        "part1/module762": 100,
+        "part2/module764": 100,
+        "part3/module766": 100,
+        "part4/module768": 100,
+        "part5/module770": 100,
+        "part6/module772": 100,
+        "part7/module774": 100,
+        "part8/module776": 100,
+        "part9/module778": 100,
+        "part1/module782": 100,
+        "part2/module784": 100,
+        "part3/module786": 100,
+        "part4/module788": 100,
+        "part5/module790": 100,
+        "part6/module792": 100,
+        "part7/module794": 100,
+        "part8/module796": 100,
+        "part9/module798": 100,
+        "part1/module802": 100,
+        "part2/module804": 100,
+        "part3/module806": 100,
+        "part4/module808": 100,
+        "part5/module810": 100,
+        "part6/module812": 100,
+        "part7/module814": 100,
+        "part8/module816": 100,
+        "part9/module818": 100,
+        "part1/module822": 100,
+        "part2/module824": 100,
+        "part3/module826": 100,
+        "part4/module828": 100,
+        "part5/module830": 100,
+        "part6/module832": 100,
+        "part7/module834": 100,
+        "part8/module836": 100,
+        "part9/module838": 100,
+        "part1/module842": 100,
+        "part2/module844": 100,
+        "part3/module846": 100,
+        "part4/module848": 100,
+        "part5/module850": 100,
+        "part6/module852": 100,
+        "part7/module854": 100,
+        "part8/module856": 100,
+        "part9/module858": 100,
+        "part1/module862": 100,
+        "part2/module864": 100,
+        "part3/module866": 100,
+        "part4/module868": 100,
+        "part5/module870": 100,
+        "part6/module872": 100,
+        "part7/module874": 100,
+        "part8/module876": 100,
+        "part9/module878": 100,
+        "part1/module882": 100,
+        "part2/module884": 100,
+        "part3/module886": 100,
+        "part4/module888": 100,
+        "part5/module890": 100,
+        "part6/module892": 100,
+        "part7/module894": 100,
+        "part8/module896": 100,
+        "part9/module898": 100,
+        "part1/module902": 100,
+        "part2/module904": 100,
+        "part3/module906": 100,
+        "part4/module908": 100,
+        "part5/module910": 100,
+        "part6/module912": 100,
+        "part7/module914": 100,
+        "part8/module916": 100,
+        "part9/module918": 100,
+        "part1/module922": 100,
+        "part2/module924": 100,
+        "part3/module926": 100,
+        "part4/module928": 100,
+        "part5/module930": 100,
+        "part6/module932": 100,
+        "part7/module934": 100,
+        "part8/module936": 100,
+        "part9/module938": 100,
+        "part1/module942": 100,
+        "part2/module944": 100,
+        "part3/module946": 100,
+        "part4/module948": 100,
+        "part5/module950": 100,
+        "part6/module952": 100,
+        "part7/module954": 100,
+        "part8/module956": 100,
+        "part9/module958": 100,
+        "part1/module962": 100,
+        "part2/module964": 100,
+        "part3/module966": 100,
+        "part4/module968": 100,
+        "part5/module970": 100,
+        "part6/module972": 100,
+        "part7/module974": 100,
+        "part8/module976": 100,
+        "part9/module978": 100,
+        "part1/module982": 100,
+        "part2/module984": 100,
+        "part3/module986": 100,
+        "part4/module988": 100,
+        "part5/module990": 100,
+        "part6/module992": 100,
+        "part7/module994": 100,
+        "part8/module996": 100,
+        "part9/module998": 100,
+        "part0/module1000": 100,
+        "part1/module1002": 100,
+        "part2/module1004": 100,
+        "part3/module1006": 100,
+        "part4/module1008": 100,
+        "part5/module1010": 100,
+        "part6/module1012": 100,
+        "part7/module1014": 100,
+        "part8/module1016": 100,
+        "part9/module1018": 100,
+        "part0/module1020": 100,
+        "part1/module1022": 100,
+        "part2/module1024": 100,
+        "part3/module1026": 100,
+        "part4/module1028": 100,
+        "part5/module1030": 100,
+        "part6/module1032": 100,
+        "part7/module1034": 100,
+        "part8/module1036": 100,
+        "part9/module1038": 100,
+        "part0/module1040": 100,
+        "part1/module1042": 100,
+        "part2/module1044": 100,
+        "part3/module1046": 100,
+        "part4/module1048": 100,
+        "part5/module1050": 100,
+        "part6/module1052": 100,
+        "part7/module1054": 100,
+        "part8/module1056": 100,
+        "part9/module1058": 100,
+        "part0/module1060": 100,
+        "part1/module1062": 100,
+        "part2/module1064": 100,
+        "part3/module1066": 100,
+        "part4/module1068": 100,
+        "part5/module1070": 100,
+        "part6/module1072": 100,
+        "part7/module1074": 100,
+        "part8/module1076": 100,
+        "part9/module1078": 100,
+        "part0/module1080": 100,
+        "part1/module1082": 100,
+        "part2/module1084": 100,
+        "part3/module1086": 100,
+        "part4/module1088": 100,
+        "part5/module1090": 100,
+        "part6/module1092": 100,
+        "part7/module1094": 100,
+        "part8/module1096": 100,
+        "part9/module1098": 100,
+        "part0/module1100": 100,
+        "part1/module1102": 100,
+        "part2/module1104": 100,
+        "part3/module1106": 100,
+        "part4/module1108": 100,
+        "part5/module1110": 100,
+        "part6/module1112": 100,
+        "part7/module1114": 100,
+        "part8/module1116": 100,
+        "part9/module1118": 100,
+        "part0/module1120": 100,
+        "part1/module1122": 100,
+        "part2/module1124": 100,
+        "part3/module1126": 100,
+        "part4/module1128": 100,
+        "part5/module1130": 100,
+        "part6/module1132": 100,
+        "part7/module1134": 100,
+        "part8/module1136": 100,
+        "part9/module1138": 100,
+        "part0/module1140": 100,
+        "part1/module1142": 100,
+        "part2/module1144": 100,
+        "part3/module1146": 100,
+        "part4/module1148": 100,
+        "part5/module1150": 100,
+        "part6/module1152": 100,
+        "part7/module1154": 100,
+        "part8/module1156": 100,
+        "part9/module1158": 100,
+        "part0/module1160": 100,
+        "part1/module1162": 100,
+        "part2/module1164": 100,
+        "part3/module1166": 100,
+        "part4/module1168": 100,
+        "part5/module1170": 100,
+        "part6/module1172": 100,
+        "part7/module1174": 100,
+        "part8/module1176": 100,
+        "part9/module1178": 100,
+        "part0/module1180": 100,
+        "part1/module1182": 100,
+        "part2/module1184": 100,
+        "part3/module1186": 100,
+        "part4/module1188": 100,
+        "part5/module1190": 100,
+        "part6/module1192": 100,
+        "part7/module1194": 100,
+        "part8/module1196": 100,
+        "part9/module1198": 100,
+        "part0/module1200": 100,
+        "part1/module1202": 100,
+        "part2/module1204": 100,
+        "part3/module1206": 100,
+        "part4/module1208": 100,
+        "part5/module1210": 100,
+        "part6/module1212": 100,
+        "part7/module1214": 100,
+        "part8/module1216": 100,
+        "part9/module1218": 100,
+        "part0/module1220": 100,
+        "part1/module1222": 100,
+        "part2/module1224": 100,
+        "part3/module1226": 100,
+        "part4/module1228": 100,
+        "part5/module1230": 100,
+        "part6/module1232": 100,
+        "part7/module1234": 100,
+        "part8/module1236": 100,
+        "part9/module1238": 100,
+        "part0/module1240": 100,
+        "part1/module1242": 100,
+        "part2/module1244": 100,
+        "part3/module1246": 100,
+        "part4/module1248": 100,
+        "part5/module1250": 100,
+        "part6/module1252": 100,
+        "part7/module1254": 100,
+        "part8/module1256": 100,
+        "part9/module1258": 100,
+        "part0/module1260": 100,
+        "part1/module1262": 100,
+        "part2/module1264": 100,
+        "part3/module1266": 100,
+        "part4/module1268": 100,
+        "part5/module1270": 100,
+        "part6/module1272": 100,
+        "part7/module1274": 100,
+        "part8/module1276": 100,
+        "part9/module1278": 100,
+        "part0/module1280": 100,
+        "part1/module1282": 100,
+        "part2/module1284": 100,
+        "part3/module1286": 100,
+        "part4/module1288": 100,
+        "part5/module1290": 100,
+        "part6/module1292": 100,
+        "part7/module1294": 100,
+        "part8/module1296": 100,
+        "part9/module1298": 100,
+        "part0/module1300": 100,
+        "part1/module1302": 100,
+        "part2/module1304": 100,
+        "part3/module1306": 100,
+        "part4/module1308": 100,
+        "part5/module1310": 100,
+        "part6/module1312": 100,
+        "part7/module1314": 100,
+        "part8/module1316": 100,
+        "part9/module1318": 100,
+        "part0/module1320": 100,
+        "part1/module1322": 100,
+        "part2/module1324": 100,
+        "part3/module1326": 100,
+        "part4/module1328": 100,
+        "part5/module1330": 100,
+        "part6/module1332": 100,
+        "part7/module1334": 100,
+        "part8/module1336": 100,
+        "part9/module1338": 100,
+        "part0/module1340": 100,
+        "part1/module1342": 100,
+        "part2/module1344": 100,
+        "part3/module1346": 100,
+        "part4/module1348": 100,
+        "part5/module1350": 100,
+        "part6/module1352": 100,
+        "part7/module1354": 100,
+        "part8/module1356": 100,
+        "part9/module1358": 100,
+        "part0/module1360": 100,
+        "part1/module1362": 100,
+        "part2/module1364": 100,
+        "part3/module1366": 100,
+        "part4/module1368": 100,
+        "part5/module1370": 100,
+        "part6/module1372": 100,
+        "part7/module1374": 100,
+        "part8/module1376": 100,
+        "part9/module1378": 100,
+        "part0/module1380": 100,
+        "part1/module1382": 100,
+        "part2/module1384": 100,
+        "part3/module1386": 100,
+        "part4/module1388": 100,
+        "part5/module1390": 100,
+        "part6/module1392": 100,
+        "part7/module1394": 100,
+        "part8/module1396": 100,
+        "part9/module1398": 100,
+        "part0/module1400": 100,
+        "part1/module1402": 100,
+        "part2/module1404": 100,
+        "part3/module1406": 100,
+        "part4/module1408": 100,
+        "part5/module1410": 100,
+        "part6/module1412": 100,
+        "part7/module1414": 100,
+        "part8/module1416": 100,
+        "part9/module1418": 100,
+        "part0/module1420": 100,
+        "part1/module1422": 100,
+        "part2/module1424": 100,
+        "part3/module1426": 100,
+        "part4/module1428": 100,
+        "part5/module1430": 100,
+        "part6/module1432": 100,
+        "part7/module1434": 100,
+        "part8/module1436": 100,
+        "part9/module1438": 100,
+        "part0/module1440": 100,
+        "part1/module1442": 100,
+        "part2/module1444": 100,
+        "part3/module1446": 100,
+        "part4/module1448": 100,
+        "part5/module1450": 100,
+        "part6/module1452": 100,
+        "part7/module1454": 100,
+        "part8/module1456": 100,
+        "part9/module1458": 100,
+        "part0/module1460": 100,
+        "part1/module1462": 100,
+        "part2/module1464": 100,
+        "part3/module1466": 100,
+        "part4/module1468": 100,
+        "part5/module1470": 100,
+        "part6/module1472": 100,
+        "part7/module1474": 100,
+        "part8/module1476": 100,
+        "part9/module1478": 100,
+        "part0/module1480": 100,
+        "part1/module1482": 100,
+        "part2/module1484": 100,
+        "part3/module1486": 100,
+        "part4/module1488": 100,
+        "part5/module1490": 100,
+        "part6/module1492": 100,
+        "part7/module1494": 100,
+        "part8/module1496": 100,
+        "part9/module1498": 100,
+        "part0/module1500": 100,
+        "part1/module1502": 100,
+        "part2/module1504": 100,
+        "part3/module1506": 100,
+        "part4/module1508": 100,
+        "part5/module1510": 100,
+        "part6/module1512": 100,
+        "part7/module1514": 100,
+        "part8/module1516": 100,
+        "part9/module1518": 100,
+        "part0/module1520": 100,
+        "part1/module1522": 100,
+        "part2/module1524": 100,
+        "part3/module1526": 100,
+        "part4/module1528": 100,
+        "part5/module1530": 100,
+        "part6/module1532": 100,
+        "part7/module1534": 100,
+        "part8/module1536": 100,
+        "part9/module1538": 100,
+        "part0/module1540": 100,
+        "part1/module1542": 100,
+        "part2/module1544": 100,
+        "part3/module1546": 100,
+        "part4/module1548": 100,
+        "part5/module1550": 100,
+        "part6/module1552": 100,
+        "part7/module1554": 100,
+        "part8/module1556": 100,
+        "part9/module1558": 100,
+        "part0/module1560": 100,
+        "part1/module1562": 100,
+        "part2/module1564": 100,
+        "part3/module1566": 100,
+        "part4/module1568": 100,
+        "part5/module1570": 100,
+        "part6/module1572": 100,
+        "part7/module1574": 100,
+        "part8/module1576": 100,
+        "part9/module1578": 100,
+        "part0/module1580": 100,
+        "part1/module1582": 100,
+        "part2/module1584": 100,
+        "part3/module1586": 100,
+        "part4/module1588": 100,
+        "part5/module1590": 100,
+        "part6/module1592": 100,
+        "part7/module1594": 100,
+        "part8/module1596": 100,
+        "part9/module1598": 100,
+        "part0/module1600": 100,
+        "part1/module1602": 100,
+        "part2/module1604": 100,
+        "part3/module1606": 100,
+        "part4/module1608": 100,
+        "part5/module1610": 100,
+        "part6/module1612": 100,
+        "part7/module1614": 100,
+        "part8/module1616": 100,
+        "part9/module1618": 100,
+        "part0/module1620": 100,
+        "part1/module1622": 100,
+        "part2/module1624": 100,
+        "part3/module1626": 100,
+        "part4/module1628": 100,
+        "part5/module1630": 100,
+        "part6/module1632": 100,
+        "part7/module1634": 100,
+        "part8/module1636": 100,
+        "part9/module1638": 100,
+        "part0/module1640": 100,
+        "part1/module1642": 100,
+        "part2/module1644": 100,
+        "part3/module1646": 100,
+        "part4/module1648": 100,
+        "part5/module1650": 100,
+        "part6/module1652": 100,
+        "part7/module1654": 100,
+        "part8/module1656": 100,
+        "part9/module1658": 100,
+        "part0/module1660": 100,
+        "part1/module1662": 100,
+        "part2/module1664": 100,
+        "part3/module1666": 100,
+        "part4/module1668": 100,
+        "part5/module1670": 100,
+        "part6/module1672": 100,
+        "part7/module1674": 100,
+        "part8/module1676": 100,
+        "part9/module1678": 100,
+        "part0/module1680": 100,
+        "part1/module1682": 100,
+        "part2/module1684": 100,
+        "part3/module1686": 100,
+        "part4/module1688": 100,
+        "part5/module1690": 100,
+        "part6/module1692": 100,
+        "part7/module1694": 100,
+        "part8/module1696": 100,
+        "part9/module1698": 100,
+        "part0/module1700": 100,
+        "part1/module1702": 100,
+        "part2/module1704": 100,
+        "part3/module1706": 100,
+        "part4/module1708": 100,
+        "part5/module1710": 100,
+        "part6/module1712": 100,
+        "part7/module1714": 100,
+        "part8/module1716": 100,
+        "part9/module1718": 100,
+        "part0/module1720": 100,
+        "part1/module1722": 100,
+        "part2/module1724": 100,
+        "part3/module1726": 100,
+        "part4/module1728": 100,
+        "part5/module1730": 100,
+        "part6/module1732": 100,
+        "part7/module1734": 100,
+        "part8/module1736": 100,
+        "part9/module1738": 100,
+        "part0/module1740": 100,
+        "part1/module1742": 100,
+        "part2/module1744": 100,
+        "part3/module1746": 100,
+        "part4/module1748": 100,
+        "part5/module1750": 100,
+        "part6/module1752": 100,
+        "part7/module1754": 100,
+        "part8/module1756": 100,
+        "part9/module1758": 100,
+        "part0/module1760": 100,
+        "part1/module1762": 100,
+        "part2/module1764": 100,
+        "part3/module1766": 100,
+        "part4/module1768": 100,
+        "part5/module1770": 100,
+        "part6/module1772": 100,
+        "part7/module1774": 100,
+        "part8/module1776": 100,
+        "part9/module1778": 100,
+        "part0/module1780": 100,
+        "part1/module1782": 100,
+        "part2/module1784": 100,
+        "part3/module1786": 100,
+        "part4/module1788": 100,
+        "part5/module1790": 100,
+        "part6/module1792": 100,
+        "part7/module1794": 100,
+        "part8/module1796": 100,
+        "part9/module1798": 100,
+        "part0/module1800": 100,
+        "part1/module1802": 100,
+        "part2/module1804": 100,
+        "part3/module1806": 100,
+        "part4/module1808": 100,
+        "part5/module1810": 100,
+        "part6/module1812": 100,
+        "part7/module1814": 100,
+        "part8/module1816": 100,
+        "part9/module1818": 100,
+        "part0/module1820": 100,
+        "part1/module1822": 100,
+        "part2/module1824": 100,
+        "part3/module1826": 100,
+        "part4/module1828": 100,
+        "part5/module1830": 100,
+        "part6/module1832": 100,
+        "part7/module1834": 100,
+        "part8/module1836": 100,
+        "part9/module1838": 100,
+        "part0/module1840": 100,
+        "part1/module1842": 100,
+        "part2/module1844": 100,
+        "part3/module1846": 100,
+        "part4/module1848": 100,
+        "part5/module1850": 100,
+        "part6/module1852": 100,
+        "part7/module1854": 100,
+        "part8/module1856": 100,
+        "part9/module1858": 100,
+        "part0/module1860": 100,
+        "part1/module1862": 100,
+        "part2/module1864": 100,
+        "part3/module1866": 100,
+        "part4/module1868": 100,
+        "part5/module1870": 100,
+        "part6/module1872": 100,
+        "part7/module1874": 100,
+        "part8/module1876": 100,
+        "part9/module1878": 100,
+        "part0/module1880": 100,
+        "part1/module1882": 100,
+        "part2/module1884": 100,
+        "part3/module1886": 100,
+        "part4/module1888": 100,
+        "part5/module1890": 100,
+        "part6/module1892": 100,
+        "part7/module1894": 100,
+        "part8/module1896": 100,
+        "part9/module1898": 100,
+        "part0/module1900": 100,
+        "part1/module1902": 100,
+        "part2/module1904": 100,
+        "part3/module1906": 100,
+        "part4/module1908": 100,
+        "part5/module1910": 100,
+        "part6/module1912": 100,
+        "part7/module1914": 100,
+        "part8/module1916": 100,
+        "part9/module1918": 100,
+        "part0/module1920": 100,
+        "part1/module1922": 100,
+        "part2/module1924": 100,
+        "part3/module1926": 100,
+        "part4/module1928": 100,
+        "part5/module1930": 100,
+        "part6/module1932": 100,
+        "part7/module1934": 100,
+        "part8/module1936": 100,
+        "part9/module1938": 100,
+        "part0/module1940": 100,
+        "part1/module1942": 100,
+        "part2/module1944": 100,
+        "part3/module1946": 100,
+        "part4/module1948": 100,
+        "part5/module1950": 100,
+        "part6/module1952": 100,
+        "part7/module1954": 100,
+        "part8/module1956": 100,
+        "part9/module1958": 100,
+        "part0/module1960": 100,
+        "part1/module1962": 100,
+        "part2/module1964": 100,
+        "part3/module1966": 100,
+        "part4/module1968": 100,
+        "part5/module1970": 100,
+        "part6/module1972": 100,
+        "part7/module1974": 100,
+        "part8/module1976": 100,
+        "part9/module1978": 100,
+        "part0/module1980": 100,
+        "part1/module1982": 100,
+        "part2/module1984": 100,
+        "part3/module1986": 100,
+        "part4/module1988": 100,
+        "part5/module1990": 100,
+        "part6/module1992": 100,
+        "part7/module1994": 100,
+        "part8/module1996": 100,
+        "part9/module1998": 100
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a claim for a file, written as a folder",
+    "covers": [
+     "parts"
+    ],
+    "args": [
+     [
+      [
+       "a/x.py/",
+       "t"
+      ]
+     ],
+     [
+      "a/x.py"
+     ]
+    ],
+    "expect": [
+     {
+      "t": 1
+     },
+     {}
+    ]
+   }
+  ]
+ },
+ "reference_solution": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    owner = {path.rstrip(\"/\"): team for path, team in claims}\n    teams = {team: 0 for _, team in claims}\n    nobody = {}\n    for file in files:\n        parts = file.split(\"/\")\n        for length in range(len(parts), 0, -1):\n            team = owner.get(\"/\".join(parts[:length]))\n            if team is not None:\n                teams[team] += 1\n                break\n        else:\n            folder = \"/\".join(parts[:-1][:2]) or \".\"\n            nobody[folder] = nobody.get(folder, 0) + 1\n    return [teams, nobody]\n",
+ "takeaway": "With rules for whole branches of a tree, go from the element upwards and take the first rule you meet. That is the most specific one, and the effort depends on the depth, not on the number of rules. Compare whole parts, because `app` is a beginning of `application` but not its parent. Routing tables, permissions and settings for folders work like this.",
+ "explanation": "`file.startswith(claim)` looks right and claims too much: `src/app` is also the beginning of `src/application/x.py` and of `src/app.py`.\n\nAdding a `/` repairs that. Then every file is still compared with every claim: 100 000 files and 1000 claims make a hundred million comparisons.\n\nTurn the question around. A file has only a few parents. For `a/b/c.py` they are `a/b/c.py`, `a/b` and `a`. Look them up in a dictionary, the longest first. The first hit is the most specific claim, and the order of the claims no longer matters.\n\n**Another way** is a tree of dictionaries with one level for each part. It avoids putting the parts together again and again, which pays off with very deep paths.\n\nIn Python the `else` of a loop runs if the loop was not left by `break`. Here that is exactly \"nobody owns it\".",
+ "wrong_solutions": [
+  {
+   "why": "Compares the paths as text",
+   "breaks": [
+    "parts"
+   ],
+   "code": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    owner = {path.rstrip(\"/\"): team for path, team in claims}\n    teams = {team: 0 for _, team in claims}\n    nobody = {}\n    for file in files:\n        parts = file.split(\"/\")\n        for path in sorted(owner, key=len, reverse=True):\n            if file.startswith(path):\n                teams[owner[path]] += 1\n                break\n        else:\n            folder = \"/\".join(parts[:-1][:2]) or \".\"\n            nobody[folder] = nobody.get(folder, 0) + 1\n    return [teams, nobody]\n"
+  },
+  {
+   "why": "Takes the most general claim",
+   "breaks": [
+    "specific"
+   ],
+   "code": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    owner = {path.rstrip(\"/\"): team for path, team in claims}\n    teams = {team: 0 for _, team in claims}\n    nobody = {}\n    for file in files:\n        parts = file.split(\"/\")\n        for length in range(1, len(parts) + 1):\n            team = owner.get(\"/\".join(parts[:length]))\n            if team is not None:\n                teams[team] += 1\n                break\n        else:\n            folder = \"/\".join(parts[:-1][:2]) or \".\"\n            nobody[folder] = nobody.get(folder, 0) + 1\n    return [teams, nobody]\n"
+  },
+  {
+   "why": "Lists only teams that own something",
+   "breaks": [
+    "teams"
+   ],
+   "code": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    owner = {path.rstrip(\"/\"): team for path, team in claims}\n    teams = {}\n    nobody = {}\n    for file in files:\n        parts = file.split(\"/\")\n        for length in range(len(parts), 0, -1):\n            team = owner.get(\"/\".join(parts[:length]))\n            if team is not None:\n                teams[team] = teams.get(team, 0) + 1\n                break\n        else:\n            folder = \"/\".join(parts[:-1][:2]) or \".\"\n            nobody[folder] = nobody.get(folder, 0) + 1\n    return [teams, nobody]\n"
+  },
+  {
+   "why": "Does not look at the file itself",
+   "breaks": [
+    "parts"
+   ],
+   "code": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    owner = {path.rstrip(\"/\"): team for path, team in claims}\n    teams = {team: 0 for _, team in claims}\n    nobody = {}\n    for file in files:\n        parts = file.split(\"/\")\n        for length in range(len(parts) - 1, 0, -1):\n            team = owner.get(\"/\".join(parts[:length]))\n            if team is not None:\n                teams[team] += 1\n                break\n        else:\n            folder = \"/\".join(parts[:-1][:2]) or \".\"\n            nobody[folder] = nobody.get(folder, 0) + 1\n    return [teams, nobody]\n"
+  },
+  {
+   "why": "Forgets the slash at the end",
+   "breaks": [
+    "parts"
+   ],
+   "code": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    owner = {path: team for path, team in claims}\n    teams = {team: 0 for _, team in claims}\n    nobody = {}\n    for file in files:\n        parts = file.split(\"/\")\n        for length in range(len(parts), 0, -1):\n            team = owner.get(\"/\".join(parts[:length]))\n            if team is not None:\n                teams[team] += 1\n                break\n        else:\n            folder = \"/\".join(parts[:-1][:2]) or \".\"\n            nobody[folder] = nobody.get(folder, 0) + 1\n    return [teams, nobody]\n"
+  },
+  {
+   "why": "Counts the name of the file as a folder",
+   "breaks": [
+    "nobody"
+   ],
+   "code": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    owner = {path.rstrip(\"/\"): team for path, team in claims}\n    teams = {team: 0 for _, team in claims}\n    nobody = {}\n    for file in files:\n        parts = file.split(\"/\")\n        for length in range(len(parts), 0, -1):\n            team = owner.get(\"/\".join(parts[:length]))\n            if team is not None:\n                teams[team] += 1\n                break\n        else:\n            folder = \"/\".join(parts[:2]) or \".\"\n            nobody[folder] = nobody.get(folder, 0) + 1\n    return [teams, nobody]\n"
+  },
+  {
+   "why": "Compares every file with every claim",
+   "breaks": [
+    "fast"
+   ],
+   "code": "def ownership(claims: list, files: list) -> list:\n    \"\"\"Return the number of files of each team, and of nobody by folder.\"\"\"\n    owner = {path.rstrip(\"/\"): team for path, team in claims}\n    teams = {team: 0 for _, team in claims}\n    nobody = {}\n    for file in files:\n        parts = file.split(\"/\")\n        best = None\n        for path in owner:\n            if (file + \"/\").startswith(path + \"/\") and (best is None or len(path) > len(best)):\n                best = path\n        if best is not None:\n            teams[owner[best]] += 1\n        else:\n            folder = \"/\".join(parts[:-1][:2]) or \".\"\n            nobody[folder] = nobody.get(folder, 0) + 1\n    return [teams, nobody]\n"
+  }
+ ],
+ "generated_by": "Claude Opus 5.6",
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "661bfa536c86c4a0c3983bea22763031ddf915fd",
+  "sources": [
+   {
+    "file": "codeprobe/learning.py",
+    "symbol": "coverage",
+    "note": "topics claim paths; code that no topic claims is counted by its first two folders"
+   }
+  ],
+  "abstraction": "Keeps the claims by path and the count of unclaimed code by its first two folders. In the repository a file may belong to several topics; here the most specific claim wins."
+ }
+}
