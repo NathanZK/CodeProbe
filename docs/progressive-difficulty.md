@@ -74,7 +74,7 @@ the solution before it no longer works. It does not say that the level rises; th
 |---|---|---|
 | Learners should be able to go on with the same problem | **kept, as an offer** | Your own correct solution becoming wrong shows why a mechanism exists. Judgement: we know of no controlled study of exercises that grow this way |
 | ... rather than always moving on | **changed** | One growing problem is still one example. [Comparing two different cases](https://deepblue.lib.umich.edu/items/196ea13e-fb69-4a74-a6f9-864c81aed465) helps people carry an idea over (reported). So a different problem always stands beside it, and "same idea" no longer lists versions of the same problem |
-| A harder version grows best from what the first one simplified | **kept** | All four examples do. The repository gives the mechanism, not necessarily the harder situation |
+| A harder version grows best from what the first one simplified | **kept** | The first four examples do. The repository gives the mechanism, not necessarily the harder situation |
 | Every question can have one | **rejected** | "None" is an answer with a reason |
 | It is prepared together with the question | **kept, after first being rejected** | We feared series that nobody wants. The answer to that is an honest "complete", not waiting for a request |
 | The learner must solve the first one alone | **rejected** | Help says something about that exercise, not about who may try the next one. An earlier version of this change hid the offer until then |
@@ -168,7 +168,7 @@ The author wrote the first three. The last two rows are answers of separate agen
 | Blind solving of the first three, from the statement only | accepted at the first try; tempting simpler designs refused |
 | Attack on the first three | no reference was wrong and no correct design was refused, but **14 wrong programs were accepted**. Cases were added and two promises made precise (at most 200 tasks and files, names never empty). What is still wrong under the final statement is refused. The new cases were not attacked again |
 | Reference of the fourth against brute force | 135,674 random histories agree. It was not solved blind or attacked |
-| All 16 examples into an empty library at once | added, none refused |
+| All 16 examples of CodeProbe at that time into an empty library at once | added, none refused |
 | Independent review of the code | found that deleting an original during a request blocked every later request. Fixed, with a test |
 
 ### In the running app
@@ -195,13 +195,55 @@ They were not told what was being tested, but two of their reports mention this 
 
 Both pairs passed every check. They were read by us, not solved blind or attacked, and are not among the examples. The runs took 1.5 to 4 minutes; the two with a harder version used 10 to 25 % more tokens than the one without.
 
-Of the 22 exercises that existed before, five are judged. The other 17 have no decision, and we did not guess: the app says so and offers to ask.
+### The other 17 exercises
+
+22 exercises existed before. Five are in the table of examples above. The other 17 were judged later, on the same day: three got a harder version, 14 are complete, and none is left open.
+
+The author read all 17 with their solutions and tests. Two Sonnet agents judged 13 of them without knowing the author's opinion, and called all 13 complete. For *One Verdict per Move* the author agreed at first. A third agent, asked to refute the decisions, objected, and that exercise now has a harder version. The author alone judged the other four: *Is It the Same Answer?*, *Keep the Queue's Count Honest*, *Add, but Never Replace* and *A Title Added During the Build*. **"Complete" is an opinion: nobody found a change worth a new exercise.** It is not proof that there is none. The full reason is in each exercise as `no_harder`, and the app shows it with the solution.
+
+| Exercise | Decision | Strongest change considered, and what became of it | Ran code? |
+|---|---|---|---|
+| *Is It the Same Answer?* | **[The Same Answer in Any Order](../examples/codeprobe/same-answer-in-any-order.json)** (hard) | lists in any order. Numbers that are "about equal" cannot be sorted or paired greedily; it needs matching | yes, below |
+| *Keep the Queue's Count Honest* | **[A Broker Can Be Killed](../examples/simple-mq/bounded-queue-killed-brokers.json)** (hard) | no cleanup after a death. A counter beside the messages cannot stay right; place and message must be one write | yes, below |
+| *One Verdict per Move* | **[Only One Server Searches](../examples/chessprobe/one-search-per-position.json)** (hard) | servers must not search twice, and can die. The first result still counts, but only a claim that is checked again prevents the second search | yes, below |
+| *Add, but Never Replace* | complete | recipes that need each other. Another good solution of the original solves it once its check for circles is taken out | yes: 0 of 20,000 random imports differ |
+| *Try Every Choice* | complete | fewest unusual answers first. A list of open prefixes needs only a priority queue | yes: 3,000 random trees |
+| *Read What Somebody Typed* | complete | text in pieces. Reading again after each piece is correct; only a time limit could refuse it | yes: 30,530 beginnings of valid texts |
+| *A Clock You Can Move* | complete | alarms that set alarms. The time must be moved at each ring, one line; the queue stays | yes: without that line the new alarm rings too early |
+| *Who Gets Which Message?* | complete | very many messages. Two heaps, only a bigger input | yes: 5,000 random logs agree |
+| *Keep the Start and the End* | complete | whole lines, or a secret split over two texts. Moves the cut, or is a filter in front | no |
+| *When Is It Time to Review?* | complete | late or withdrawn events. Sort or drop them, then the same pass | no |
+| *The Result That Came Too Late* | complete | retries, several servers. Other exercises here ask for both | no |
+| *Keep Results from the Current Request* | complete | equal requests share one search. *The Index and the Import* asks for it | no |
+| *Whose Turn at the Engine?* | complete | equal engine time instead of equal turns. Drops the central rule, so it is a different problem; it could be a new exercise | yes: the solution is unfair there, 100 to 10 |
+| *Who Holds This Job?* | complete | a second place that checks the token. The same question again | no |
+| *The Index and the Import* | complete | other servers import too, calls are cancelled. Moves the number, or adds a `finally` | cancelling only |
+| *A Title Added During the Build* | complete | *The Index and the Import* is the next step already | no |
+| *Messages Return After a Lease* | complete | only the latest worker may confirm. *Who Holds This Job?* asks for it | no |
+
+*The Index and the Import* goes further than *A Title Added During the Build*, but is not marked `harder`: it is in the older format, which cannot carry the mark, and we did not rewrite existing exercises for it.
+
+**The three new ones.** Each keeps the original as it was. Each has another interface or store, so CodeProbe cannot run the earlier solution on it. The earlier design is among the wrong solutions instead.
+
+| | *The Same Answer in Any Order* | *A Broker Can Be Killed* | *Only One Server Searches* |
+|---|---|---|---|
+| Earlier design, adapted | 30 of 42 cases | 15 of 19 | 12 of 21 |
+| Faults planted in the reference | 43 of 44 noticed; the other changes nothing | 14 of 14 | 19 of 20; the other changes nothing |
+| Other designs of the original | flattening into paths, greedy pairing and sorting fail | the original's store allows only a counter beside the messages; writing first, recounting and repairing the counter fail | a lock in the object, or searching and then adopting, still searches twice |
+| Solved blind by Sonnet, statement only | first try | first try | first try |
+| Attack and review | 9 wrong programs were accepted | 3 wrong programs were accepted, 1 correct one refused | 4 wrong programs were accepted. Asking the table more than twice a second was refused, because the tests took too long |
+| After the fixes | all 9 refused, every correct one accepted | the same | the same; the statement now gives the allowed waiting time |
+| Reference against trying every order | 20,000 random lists agree | not done | not done |
+
+Concurrent cases run in every order, or in 400 orders if there are more. The last fixes were checked with all known programs, but nobody new attacked them.
+That a solver succeeds blind at the first try shows that the statement is complete. It says nothing about how hard the exercise is for people.
+The attacker of *Only One Server Searches* called it "mostly a combination, with a modest new step": claims and shared work appear in other exercises, while storing before releasing, and telling done, failed and dead apart, do not.
 
 ## Limits
 
 - Validation runs only the original's *reference* on the new cases. Another correct design for the original may already pass. The guide asks authors to think of those.
 
-- Whether a change is worth it is an agent's opinion. Three of five agents found a harder version. That is far too few for a rate, and agents may lean towards producing something.
+- Whether a change is worth it is an agent's opinion. Three of five agents that were asked for one found a harder version. Two that judged 13 exercises found none, and a third found one among these 13. How the question is put may matter, so none of this is a rate.
 - If the interface changes, CodeProbe cannot run the earlier solution on the new cases. It warns, and the author must add the earlier design as a wrong solution.
 - *Hard* is the author's label. The blind solver thought two of them were medium.
 - Older copies of CodeProbe refuse files with `harder` or `no_harder`.

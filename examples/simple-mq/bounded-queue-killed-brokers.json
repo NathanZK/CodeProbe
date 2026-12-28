@@ -1,0 +1,2058 @@
+{
+  "schema_version": 2,
+  "id": "bounded-queue-killed-brokers",
+  "title": "A Broker Can Be Killed",
+  "difficulty": "hard",
+  "concepts": [
+    "bounded-capacity",
+    "transactional-rollback",
+    "counter-consistency"
+  ],
+  "variant_of": "bounded-queue-slot-accounting",
+  "harder": true,
+  "adds": "A broker can now be killed between any two calls to the store, and nobody cleans up after it. The queue must keep exactly its room.",
+  "learning_objectives": [
+    "Keep a limit although any step can be somebody's last",
+    "Decide what has to change together when there are no transactions"
+  ],
+  "statement": "A message queue holds at most `capacity` messages. Many brokers run in separate processes and share one store. Implement `Broker`, which adds and acknowledges messages.\n\n`Broker(store, capacity)` uses a `support.Connection`. Read its code: each call is atomic on its own, but other brokers may work between any two calls. There are no transactions. You decide what to keep in the store and under which keys; all brokers run your class.\n\n- `await send(message_id)`: if the queue is full, store nothing and return `False`. Otherwise store the message and return `True`.\n- `await ack(message_id)`: remove the message. Return `True` if **this call** removed it, and `False` if it was not there.\n- `await stored()`: return the ids of the stored messages, sorted.\n\nA broker can be **killed** between any two calls to the store. From then on each of its calls raises `support.Killed`, also calls that were meant to clean up. It never comes back, and the others are not told. They cannot tell a dead broker from a slow one either.\n\nThese rules always hold:\n\n1. The queue never holds more than `capacity` messages, whatever overlaps. If several sends overlap and nothing else happens, they fill exactly the free places.\n2. A `send` or `ack` that was cut short has happened completely or not at all.\n3. Only stored messages use room. After a broker was killed, the others can still fill the queue up to `capacity`, and not further.\n4. `put_if_absent` can raise `support.StoreError`, and has then written nothing. `send` lets the error through, and the message uses no room.\n\nA send that overlaps an ack, or a send that fails, may or may not get the place that becomes free.",
+  "constraints": [
+    "1 <= capacity <= 20",
+    "`message_id` is a non-empty string; the same id is never sent twice",
+    "`stored` is not called while other calls are running",
+    "`ack` is not called for a message whose `send` is still running. A `send` that was cut short is not running",
+    "Do not catch and hide StoreError or Killed"
+  ],
+  "requirements": [
+    {
+      "id": "capacity",
+      "text": "The queue never holds more than its capacity, and overlapping sends fill exactly the free places"
+    },
+    {
+      "id": "ack-once",
+      "text": "A message is removed by exactly one ack, and only that makes room"
+    },
+    {
+      "id": "failed-write",
+      "text": "A send whose write fails raises StoreError and uses no room"
+    },
+    {
+      "id": "killed",
+      "text": "A broker that is killed at any moment neither takes room away nor adds any"
+    }
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "Broker"
+  },
+  "concurrent": true,
+  "starter_code": "from support import Connection\n\n\nclass Broker:\n    def __init__(self, store: Connection, capacity: int):\n        ...\n\n    async def send(self, message_id: str) -> bool:\n        \"\"\"Store the message unless the queue is full.\"\"\"\n        ...\n\n    async def ack(self, message_id: str) -> bool:\n        \"\"\"Remove the message. True only if this call removed it.\"\"\"\n        ...\n\n    async def stored(self) -> list[str]:\n        \"\"\"Return the ids of the stored messages, sorted.\"\"\"\n        ...\n",
+  "support_code": "\"\"\"A store that all brokers share. Every broker has a Connection of its own.\"\"\"\nfrom codeprobe import checkpoint\n\n\nclass StoreError(Exception):\n    \"\"\"put_if_absent failed. Nothing was written.\"\"\"\n\n\nclass Killed(Exception):\n    \"\"\"This broker was killed. None of its later calls reaches the store.\"\"\"\n\n\nclass Data:\n    def __init__(self):\n        self.values = {}\n\n\nclass Connection:\n    \"\"\"Each async method is atomic. Between two calls, anything else may happen.\"\"\"\n\n    def __init__(self, data):\n        self._values = data.values\n        self._failing = False\n        self._writes_left = None\n\n    async def get(self, key):\n        \"\"\"Return the value under the key, or None.\"\"\"\n        await self._call(\"get\")\n        return self._values.get(key)\n\n    async def keys(self, prefix):\n        \"\"\"Return all keys that start with the prefix, sorted.\"\"\"\n        await self._call(\"keys\")\n        return sorted(key for key in self._values if key.startswith(prefix))\n\n    async def put_if_absent(self, key, value):\n        \"\"\"Store the value, unless the key exists. Return whether it was stored. Can raise StoreError.\"\"\"\n        await self._call(\"put_if_absent\")\n        if self._failing:\n            self._failing = False\n            raise StoreError(key)\n        if key in self._values:\n            return False\n        self._values[key] = value\n        self._wrote()\n        return True\n\n    async def delete(self, key, expect=None):\n        \"\"\"Delete the key. With expect, only if it has this value. Return whether it was deleted.\"\"\"\n        await self._call(\"delete\")\n        if key not in self._values or (expect is not None and self._values[key] != expect):\n            return False\n        del self._values[key]\n        self._wrote()\n        return True\n\n    async def add(self, key, delta, limit=None):\n        \"\"\"Add delta to the number under the key (0 if there is none), unless the result is above the limit.\n        Return whether it was added.\"\"\"\n        await self._call(\"add\")\n        total = self._values.get(key, 0) + delta\n        if limit is not None and total > limit:\n            return False\n        self._values[key] = total\n        self._wrote()\n        return True\n\n    async def _call(self, name):\n        await checkpoint(name)\n        if self._writes_left == 0:\n            raise Killed()\n\n    def _wrote(self):\n        if self._writes_left is not None:\n            self._writes_left -= 1\n\n    # Used by the tests.\n    def fail_next_put(self):\n        self._failing = True\n\n    def kill_after(self, writes):\n        \"\"\"After this many more writes the broker is dead.\"\"\"\n        self._writes_left = writes\n\n    def start(self, *brokers):\n        \"\"\"Its arguments are further brokers on the same store.\"\"\"\n\n\ndef Other(connection, capacity):\n    \"\"\"A broker in another process, running your class.\"\"\"\n    import solution\n\n    return solution.Broker(connection, capacity)\n",
+  "hints": [
+    "Go through your send, write by write. What does the store say if this write was the last one? Who could notice?",
+    "Repairing needs to know that somebody is dead and not only slow. Can you find a send and an ack that need no repair, because each changes the store only once?",
+    "The room itself can be what you store: give the queue `capacity` keys, and let a message be the value of one of them. Then look at an ack between reading a key and deleting it."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "a full queue refuses",
+        "explanation": "There is one place. The second message is refused, and there is room again after the ack.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": false
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": false
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "killed before it wrote anything",
+        "explanation": "The first broker is killed before its first write. So nothing happened, and the only place is still free.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  1
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "kill_after",
+            "args": [
+              0
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "raises": "Killed"
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "on": "b2",
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m2"
+            ]
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "nothing was sent yet",
+        "covers": [
+          "ack-once"
+        ],
+        "edge": true,
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "call": "stored",
+            "args": [],
+            "expect": []
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": false
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": false
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m1",
+              "m2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "an ack that removed nothing",
+        "covers": [
+          "ack-once",
+          "capacity"
+        ],
+        "feedback": "An ack that removed nothing made room.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": false
+          },
+          {
+            "call": "ack",
+            "args": [
+              "nope"
+            ],
+            "expect": false
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m2",
+              "m3"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a failed write uses no room",
+        "covers": [
+          "failed-write"
+        ],
+        "edge": true,
+        "feedback": "After a failed write the queue has less room, or the error was hidden.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "fail_next_put",
+            "args": []
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "raises": "StoreError"
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "expect": []
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "a failed write with places left",
+        "covers": [
+          "failed-write"
+        ],
+        "feedback": "After a failed write the queue has less room, or the error was hidden.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "on": "c1",
+            "call": "fail_next_put",
+            "args": []
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "raises": "StoreError"
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m1"
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "two brokers and one place",
+        "covers": [
+          "capacity"
+        ],
+        "feedback": "The queue ended with too many messages, or refused one although there was room.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  1
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "send",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "b2",
+                "call": "send",
+                "args": [
+                  "m2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false
+              },
+              {
+                "a": false,
+                "b": true
+              }
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "three brokers and two places",
+        "covers": [
+          "capacity"
+        ],
+        "feedback": "The queue ended with too many messages, or refused one although there was room.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  2
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c3"
+                  },
+                  2
+                ],
+                "$as": "b3"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "send",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "b2",
+                "call": "send",
+                "args": [
+                  "m2"
+                ]
+              },
+              "c": {
+                "on": "b3",
+                "call": "send",
+                "args": [
+                  "m3"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": true,
+                "c": false
+              },
+              {
+                "a": true,
+                "b": false,
+                "c": true
+              },
+              {
+                "a": false,
+                "b": true,
+                "c": true
+              }
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "two brokers acknowledge the same message",
+        "covers": [
+          "ack-once"
+        ],
+        "feedback": "One message was acknowledged twice, or made room twice.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  2
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "b2",
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false
+              },
+              {
+                "a": false,
+                "b": true
+              }
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m2",
+              "m3"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a new message comes during two acks",
+        "covers": [
+          "ack-once"
+        ],
+        "feedback": "A message that was sent has disappeared, or one was acknowledged twice.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  2
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c3"
+                  },
+                  2
+                ],
+                "$as": "b3"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "b2",
+                "call": "ack",
+                "args": [
+                  "m1"
+                ]
+              },
+              "c": {
+                "on": "b3",
+                "call": "send",
+                "args": [
+                  "m2"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false,
+                "c": true
+              },
+              {
+                "a": false,
+                "b": true,
+                "c": true
+              }
+            ]
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m2"
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "killed while sending",
+        "covers": [
+          "killed"
+        ],
+        "feedback": "After a broker was killed, the queue has less room than before, or more.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  1
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "kill_after",
+            "args": [
+              1
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect_any": [
+              true,
+              {
+                "raises": "Killed"
+              }
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m2"
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "stored",
+            "args": [],
+            "expect_any": [
+              [
+                "m1"
+              ],
+              [
+                "m2"
+              ]
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "killed while acknowledging",
+        "covers": [
+          "killed"
+        ],
+        "feedback": "A broker was killed during an ack, and afterwards the room does not fit the stored messages.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  1
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "on": "c1",
+            "call": "kill_after",
+            "args": [
+              1
+            ]
+          },
+          {
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect_any": [
+              true,
+              {
+                "raises": "Killed"
+              }
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "ack",
+            "args": [
+              "m1"
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": false
+          },
+          {
+            "on": "b2",
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "another broker makes room",
+        "covers": [
+          "capacity"
+        ],
+        "feedback": "A message was refused although another broker had made room.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  2
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": false
+          },
+          {
+            "on": "b2",
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m5"
+            ],
+            "expect": false
+          },
+          {
+            "on": "b2",
+            "call": "ack",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "call": "send",
+            "args": [
+              "m6"
+            ],
+            "expect": true
+          },
+          {
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m4",
+              "m6"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "killed a little later",
+        "covers": [
+          "killed"
+        ],
+        "feedback": "After a broker was killed, the room does not fit the stored messages.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  1
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c3"
+                  },
+                  1
+                ],
+                "$as": "b3"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "kill_after",
+            "args": [
+              2
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect_any": [
+              true,
+              {
+                "raises": "Killed"
+              }
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "ack",
+            "args": [
+              "m1"
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect": true
+          },
+          {
+            "on": "c2",
+            "call": "kill_after",
+            "args": [
+              2
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "ack",
+            "args": [
+              "m2"
+            ],
+            "expect_any": [
+              true,
+              {
+                "raises": "Killed"
+              }
+            ]
+          },
+          {
+            "on": "b3",
+            "call": "ack",
+            "args": [
+              "m2"
+            ]
+          },
+          {
+            "on": "b3",
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": true
+          },
+          {
+            "on": "b3",
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          },
+          {
+            "on": "b3",
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m3"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "four brokers and four places",
+        "covers": [
+          "capacity"
+        ],
+        "feedback": "Overlapping sends left a place empty although a message was refused.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          4
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  4
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c3"
+                  },
+                  4
+                ],
+                "$as": "b3"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c4"
+                  },
+                  4
+                ],
+                "$as": "b4"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "send",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "b2",
+                "call": "send",
+                "args": [
+                  "m2"
+                ]
+              },
+              "c": {
+                "on": "b3",
+                "call": "send",
+                "args": [
+                  "m3"
+                ]
+              },
+              "d": {
+                "on": "b4",
+                "call": "send",
+                "args": [
+                  "m4"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": true,
+                "c": true,
+                "d": true
+              }
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m5"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "killed at a full queue",
+        "covers": [
+          "killed",
+          "capacity"
+        ],
+        "feedback": "A message was left in a queue that was full.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  1
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "on": "c1",
+            "call": "kill_after",
+            "args": [
+              1
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect_any": [
+              false,
+              {
+                "raises": "Killed"
+              }
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m1"
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "ack",
+            "args": [
+              "m1"
+            ],
+            "expect": true
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": true
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "one after another is killed",
+        "covers": [
+          "killed"
+        ],
+        "feedback": "Every broker that was killed took some room with it.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  2
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c3"
+                  },
+                  2
+                ],
+                "$as": "b3"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "kill_after",
+            "args": [
+              1
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect_any": [
+              true,
+              {
+                "raises": "Killed"
+              }
+            ]
+          },
+          {
+            "on": "c2",
+            "call": "kill_after",
+            "args": [
+              1
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m2"
+            ],
+            "expect_any": [
+              true,
+              {
+                "raises": "Killed"
+              }
+            ]
+          },
+          {
+            "on": "b3",
+            "call": "ack",
+            "args": [
+              "m1"
+            ]
+          },
+          {
+            "on": "b3",
+            "call": "ack",
+            "args": [
+              "m2"
+            ]
+          },
+          {
+            "on": "b3",
+            "call": "stored",
+            "args": [],
+            "expect": []
+          },
+          {
+            "on": "b3",
+            "call": "send",
+            "args": [
+              "m3"
+            ],
+            "expect": true
+          },
+          {
+            "on": "b3",
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": true
+          },
+          {
+            "on": "b3",
+            "call": "send",
+            "args": [
+              "m5"
+            ],
+            "expect": false
+          },
+          {
+            "on": "b3",
+            "call": "stored",
+            "args": [],
+            "expect": [
+              "m3",
+              "m4"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "killed, and then two brokers want the place",
+        "covers": [
+          "killed",
+          "capacity"
+        ],
+        "feedback": "After a broker was killed, the others stored too many messages, or none.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          1
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  1
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c3"
+                  },
+                  1
+                ],
+                "$as": "b3"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "kill_after",
+            "args": [
+              1
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m1"
+            ],
+            "expect_any": [
+              true,
+              {
+                "raises": "Killed"
+              }
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "ack",
+            "args": [
+              "m1"
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "on": "b2",
+                "call": "send",
+                "args": [
+                  "m2"
+                ]
+              },
+              "b": {
+                "on": "b3",
+                "call": "send",
+                "args": [
+                  "m3"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false
+              },
+              {
+                "a": false,
+                "b": true
+              }
+            ]
+          },
+          {
+            "on": "b2",
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          }
+        ]
+      },
+      {
+        "name": "somebody is only slow",
+        "covers": [
+          "capacity"
+        ],
+        "feedback": "A broker that was still working was taken for a dead one.",
+        "init": [
+          {
+            "$new": "Connection",
+            "args": [
+              {
+                "$new": "Data",
+                "$as": "data"
+              }
+            ],
+            "$as": "c1"
+          },
+          2
+        ],
+        "steps": [
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c2"
+                  },
+                  2
+                ],
+                "$as": "b2"
+              }
+            ]
+          },
+          {
+            "on": "c1",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$new": "Connection",
+                    "args": [
+                      {
+                        "$ref": "data"
+                      }
+                    ],
+                    "$as": "c3"
+                  },
+                  2
+                ],
+                "$as": "b3"
+              }
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m0"
+            ],
+            "expect": true
+          },
+          {
+            "race": {
+              "a": {
+                "call": "send",
+                "args": [
+                  "m1"
+                ]
+              },
+              "b": {
+                "on": "b2",
+                "call": "send",
+                "args": [
+                  "m2"
+                ]
+              },
+              "c": {
+                "on": "b3",
+                "call": "send",
+                "args": [
+                  "m3"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": true,
+                "b": false,
+                "c": false
+              },
+              {
+                "a": false,
+                "b": true,
+                "c": false
+              },
+              {
+                "a": false,
+                "b": false,
+                "c": true
+              }
+            ]
+          },
+          {
+            "call": "send",
+            "args": [
+              "m4"
+            ],
+            "expect": false
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "class Broker:\n    def __init__(self, store, capacity):\n        self.store, self.capacity = store, capacity\n\n    async def send(self, message_id):\n        for place in range(self.capacity):\n            if await self.store.put_if_absent(f\"place:{place}\", message_id):\n                return True\n        return False\n\n    async def ack(self, message_id):\n        for key in await self.store.keys(\"place:\"):\n            if await self.store.get(key) == message_id:\n                return await self.store.delete(key, expect=message_id)\n        return False\n\n    async def stored(self):\n        return sorted([await self.store.get(key) for key in await self.store.keys(\"place:\")])\n",
+  "takeaway": "Code that cleans up does not run when a process dies. If two facts must agree and there is no transaction, look for one fact that contains both, so that a single write changes them together. Counters beside the things they count, flags beside files and indexes beside rows are all places to look.",
+  "explanation": "**Why the earlier solution no longer works:** it takes room in a counter and then stores the message. If the broker is killed between these two writes, the counter says that a place is used, but there is no message. The `except` block does not help, because a dead broker cannot write. With a capacity of 1 the queue is closed for ever. An ack that is killed after the delete does the same.\n\n**Tempting: repair the counter** when it is higher than the number of messages. But that is also what it looks like while a broker is between its two writes. Whoever repairs then gives away a place that is about to be used.\n\n**Why this works:** there are `capacity` places, each a key. A message is the value of one of them. `put_if_absent` takes the place and stores the message in one write, and `delete` removes both. There is no moment between the two facts, because there is only one.\n\nOne gap is left in `ack`. Between reading a key and deleting it, another broker may remove the message, and a new one may take the place. So `delete` gets the value that it expects.\n\n**Another design:** keep the whole queue in one value, and store each change as a new version under the next number. `put_if_absent` lets only one broker write that number. That is one write too, but all brokers fight for it, and old versions pile up.\n\n**The price:** a send may look at every place, and an ack reads them one by one. Databases offer a transaction around both writes, or a unique column for the place.",
+  "wrong_solutions": [
+    {
+      "why": "Takes room in a counter before it stores the message",
+      "breaks": [
+        "killed"
+      ],
+      "code": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store, self.capacity = store, capacity\n\n    async def send(self, message_id):\n        if not await self.store.add(\"count\", 1, limit=self.capacity):\n            return False\n        try:\n            await self.store.put_if_absent(f\"message:{message_id}\", True)\n        except StoreError:\n            await self.store.add(\"count\", -1)\n            raise\n        return True\n\n    async def ack(self, message_id):\n        if not await self.store.delete(f\"message:{message_id}\"):\n            return False\n        await self.store.add(\"count\", -1)\n        return True\n\n    async def stored(self):\n        return [key[len(\"message:\"):] for key in await self.store.keys(\"message:\")]\n"
+    },
+    {
+      "why": "Stores the message before it counts it, and takes it back if there was no room",
+      "breaks": [
+        "killed",
+        "capacity"
+      ],
+      "code": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store, self.capacity = store, capacity\n\n    async def send(self, message_id):\n        await self.store.put_if_absent(f\"message:{message_id}\", True)\n        if await self.store.add(\"count\", 1, limit=self.capacity):\n            return True\n        await self.store.delete(f\"message:{message_id}\")\n        return False\n\n    async def ack(self, message_id):\n        if not await self.store.delete(f\"message:{message_id}\"):\n            return False\n        await self.store.add(\"count\", -1)\n        return True\n\n    async def stored(self):\n        return [key[len(\"message:\"):] for key in await self.store.keys(\"message:\")]\n"
+    },
+    {
+      "why": "Counts the stored messages and then writes",
+      "breaks": [
+        "capacity"
+      ],
+      "code": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store, self.capacity = store, capacity\n\n    async def send(self, message_id):\n        if len(await self.stored()) >= self.capacity:\n            return False\n        return await self.store.put_if_absent(f\"message:{message_id}\", True)\n\n    async def ack(self, message_id):\n        return await self.store.delete(f\"message:{message_id}\")\n\n    async def stored(self):\n        return [key[len(\"message:\"):] for key in await self.store.keys(\"message:\")]\n"
+    },
+    {
+      "why": "Repairs the counter when it looks too high, and takes a slow broker for a dead one",
+      "breaks": [
+        "capacity"
+      ],
+      "code": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store, self.capacity = store, capacity\n\n    async def send(self, message_id):\n        if not await self.store.add(\"count\", 1, limit=self.capacity):\n            real = len(await self.stored())\n            if real >= self.capacity:\n                return False\n            await self.store.add(\"count\", real + 1 - await self.store.get(\"count\"))\n        try:\n            await self.store.put_if_absent(f\"message:{message_id}\", True)\n        except StoreError:\n            await self.store.add(\"count\", -1)\n            raise\n        return True\n\n    async def ack(self, message_id):\n        if not await self.store.delete(f\"message:{message_id}\"):\n            return False\n        await self.store.add(\"count\", -1)\n        return True\n\n    async def stored(self):\n        return [key[len(\"message:\"):] for key in await self.store.keys(\"message:\")]\n"
+    },
+    {
+      "why": "Deletes the place it found without checking who is in it now",
+      "breaks": [
+        "ack-once"
+      ],
+      "code": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store, self.capacity = store, capacity\n\n    async def send(self, message_id):\n        for place in range(self.capacity):\n            if await self.store.put_if_absent(f\"place:{place}\", message_id):\n                return True\n        return False\n\n    async def ack(self, message_id):\n        for key in await self.store.keys(\"place:\"):\n            if await self.store.get(key) == message_id:\n                return await self.store.delete(key)\n        return False\n\n    async def stored(self):\n        return sorted([await self.store.get(key) for key in await self.store.keys(\"place:\")])\n"
+    },
+    {
+      "why": "Takes a failed write for a full place and tries the next one",
+      "breaks": [
+        "failed-write"
+      ],
+      "code": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store, self.capacity = store, capacity\n\n    async def send(self, message_id):\n        for place in range(self.capacity):\n            try:\n                if await self.store.put_if_absent(f\"place:{place}\", message_id):\n                    return True\n            except StoreError:\n                continue\n        return False\n\n    async def ack(self, message_id):\n        for key in await self.store.keys(\"place:\"):\n            if await self.store.get(key) == message_id:\n                return await self.store.delete(key, expect=message_id)\n        return False\n\n    async def stored(self):\n        return sorted([await self.store.get(key) for key in await self.store.keys(\"place:\")])\n"
+    },
+    {
+      "why": "Reserves the place first and writes the message into it with a second write",
+      "breaks": [
+        "killed"
+      ],
+      "code": "from support import StoreError\n\n\nclass Broker:\n    def __init__(self, store, capacity):\n        self.store, self.capacity = store, capacity\n\n    async def send(self, message_id):\n        for place in range(self.capacity):\n            if await self.store.put_if_absent(f\"taken:{place}\", message_id):\n                await self.store.put_if_absent(f\"place:{place}\", message_id)\n                return True\n        return False\n\n    async def ack(self, message_id):\n        for key in await self.store.keys(\"place:\"):\n            if await self.store.get(key) == message_id:\n                if not await self.store.delete(key, expect=message_id):\n                    return False\n                await self.store.delete(key.replace(\"place\", \"taken\"))\n                return True\n        return False\n\n    async def stored(self):\n        return sorted([await self.store.get(key) for key in await self.store.keys(\"place:\")])\n"
+    }
+  ],
+  "generated_by": "Claude Code",
+  "provenance": {
+    "repo": "simple-mq",
+    "commit": "d10a2c243ec218b15349e6813bccee5367b0dd1c",
+    "sources": [
+      {
+        "file": "src/main/kotlin/com/simplemq/simplemq/service/QueueService.kt",
+        "symbol": "enqueueMessage",
+        "note": "reserve a slot, then save, in one transaction"
+      },
+      {
+        "file": "src/main/kotlin/com/simplemq/simplemq/service/QueueService.kt",
+        "symbol": "deleteMessage",
+        "note": "ack updates the message count"
+      },
+      {
+        "file": "src/main/kotlin/com/simplemq/simplemq/repository/QueueRepository.kt",
+        "symbol": "incrementMessageCountIfNotFull"
+      }
+    ],
+    "abstraction": "`enqueueMessage` in the repository ties the conditional increment and the insert together with `@Transactional`, so a killed process rolls both back. This exercise takes the transaction away and lets a process die between two calls. That situation is an addition; it is what the transaction protects against."
+  }
+}
