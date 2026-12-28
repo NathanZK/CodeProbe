@@ -10,6 +10,7 @@ from .store import DAY
 
 LEVELS = ["easy", "medium", "hard"]
 REPEAT = ("struggling", "due_for_review", "assisted")  # solved before, and worth solving again
+ROMAN = dict(enumerate(("II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"), 2))
 ORDER = ["struggling", "due_for_review", "assisted", "never_practised", "independent"]
 
 
@@ -24,6 +25,14 @@ def originals(ex, exercises):
         found.append(ex["variant_of"])
         ex = exercises[ex["variant_of"]]
     return found
+
+
+def numbered(ex, exercises):
+    """"Title II" for a harder version of Title, "Title III" for a harder version of that. None for every other exercise.
+
+    It is worked out, not stored: it cannot be wrong, and it never changes because another exercise is added."""
+    before = originals(ex, exercises)
+    return f"{exercises[before[-1]]['title']} {ROMAN.get(len(before) + 1, len(before) + 1)}" if before else None
 
 
 def submissions():
@@ -133,15 +142,16 @@ def recommend(found):
 
 
 def library():
-    subs, scores = submissions(), store.mutation_scores()
+    subs, scores, everything = submissions(), store.mutation_scores(), store.exercises()
+    by_id = {e["id"]: e for e in everything}
     ideas = {(r["name"], c["id"]): c.get("idea") for r in store.repos() for c in (r["concept_map"] or {}).get("concepts", [])}
     return [{
         "id": e["id"], "title": e["title"], "difficulty": e["difficulty"], "concepts": e["concepts"], "repo": e["provenance"]["repo"],
         "variant_of": e.get("variant_of"), "concurrent": e.get("concurrent", False), "generated_by": e.get("generated_by"),
-        "harder": e.get("harder", False), "adds": e.get("adds"), "requirements": len(e.get("requirements", [])), "hidden_cases": len(e["tests"]["hidden"]), "mutants_rejected": scores.get(e["id"]),
+        "harder": e.get("harder", False), "numbered": numbered(e, by_id), "adds": e.get("adds"), "requirements": len(e.get("requirements", [])), "hidden_cases": len(e["tests"]["hidden"]), "mutants_rejected": scores.get(e["id"]),
         "idea": ideas.get((e["provenance"]["repo"], e["concepts"][0])),
         "task": e.get("task", "write"), "status": exercise_status([s for s in subs if s["exercise_id"] == e["id"]]),
-    } for e in store.exercises()]
+    } for e in everything]
 
 
 def next_up(exclude=(), now=None):

@@ -55,11 +55,14 @@ const LEVELS = ['easy', 'medium', 'hard'];
 const byLevel = (a, b) => LEVELS.indexOf(a.difficulty) - LEVELS.indexOf(b.difficulty) || a.title.localeCompare(b.title);
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** "Title II" for a harder version of Title. Without its original it has no number. */
+const familyTag = (e) => e.harder ? [' ', h('span', { cls: 'tag' }, e.numbered || 'harder version')] : null;
+
 /** Status mark, title and level of one exercise. */
 function exerciseLink(e) {
   const [mark, tone, status] = SOLVED[e.status];
   return [h('span', { cls: tone, role: 'img', title: status, 'aria-label': status }, mark || '○'), ' ', h('a', { href: `#/e/${e.id}` }, e.title), ' ',
-    h('span', { cls: e.difficulty }, e.difficulty), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null, e.harder ? [' ', h('span', { cls: 'tag' }, 'harder version')] : null];
+    h('span', { cls: e.difficulty }, e.difficulty), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null, familyTag(e)];
 }
 
 function nextCard(next, title) {
@@ -260,7 +263,7 @@ async function library() {
       const shown = exercises.filter((e) => (!filter.difficulty || e.difficulty === filter.difficulty) && (!filter.status || e.status === filter.status)).sort((a, b) => done(a) - done(b) || byLevel(a, b));
       rows.replaceChildren(...shown.map((e) => {
         const [mark, colour, label] = SOLVED[e.status];
-        return h('tr', {}, h('td', { cls: colour, title: label, 'aria-label': label }, mark), h('td', {}, h('a', { href: `#/e/${e.id}` }, e.title), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null, e.harder ? [' ', h('span', { cls: 'tag' }, 'harder version')] : null),
+        return h('tr', {}, h('td', { cls: colour, title: label, 'aria-label': label }, mark), h('td', {}, h('a', { href: `#/e/${e.id}` }, e.title), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null, familyTag(e)),
           h('td', { cls: 'muted' }, e.idea || ''), h('td', { cls: 'muted nowrap' }, e.repo), h('td', { cls: e.difficulty }, e.difficulty));
       }));
       if (!shown.length) rows.append(h('tr', {}, h('td', { colspan: 5, cls: 'muted' }, exercises.length ? 'No exercise matches these filters.' : 'No exercises yet. Start a practice session to get the first one.')));
@@ -492,7 +495,7 @@ async function solve(id) {
   const left = tabs({
     Description: () => {
       const [, colour, label] = SOLVED[ex.status];
-      return [h('h1', {}, ex.title), h('p', {}, h('span', { cls: ex.difficulty }, ex.difficulty), ' ', ex.status !== 'new' ? h('span', { cls: `tag ${colour}` }, label) : null, ex.concurrent ? h('span', { cls: 'tag' }, 'concurrent') : null, ex.task === 'fix' ? h('span', { cls: 'tag' }, 'debugging: the code in the editor has a fault') : null),
+      return [h('h1', {}, ex.title), h('p', {}, h('span', { cls: ex.difficulty }, ex.difficulty), ' ', ex.status !== 'new' ? h('span', { cls: `tag ${colour}` }, label) : null, familyTag(ex), ex.concurrent ? h('span', { cls: 'tag' }, 'concurrent') : null, ex.task === 'fix' ? h('span', { cls: 'tag' }, 'debugging: the code in the editor has a fault') : null),
         ex.harder ? h('div', { cls: 'original' }, h('p', {}, ex.original ? ['The same problem as ', h('a', { href: `#/e/${ex.original.id}` }, ex.original.title), ', in a harder world. '] : null, h('strong', {}, 'What changes: '), markdownInline(ex.adds)),
           ex.original && ex.original.code ? h('button', { onclick: startFromMine }, 'Start from my solution') : null,
           ex.original && ex.original.status !== 'solved' ? h('p', { cls: 'muted' }, 'You have not solved that one without help yet. It is the better place to start.') : null) : null,

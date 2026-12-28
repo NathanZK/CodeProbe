@@ -220,3 +220,24 @@ def test_an_ordinary_session_cannot_be_answered_with_none(lease2):  # noqa: F811
     exercises.publish(lease2)
     store.open_session()
     assert "No open request" in cli("no-harder", "lease-is-free", "--reason", "It is one comparison.", ok=False).stderr
+
+
+# --- numbered families -------------------------------------------------------------------------
+
+def test_the_number_is_the_place_in_the_chain():
+    title = lambda i, **more: {"id": i, "title": i.upper(), "variant_of": None, **more}  # noqa: E731
+    found = {e["id"]: e for e in (
+        title("base"), title("second", variant_of="base", harder=True), title("third", variant_of="second", harder=True),
+        title("branch", variant_of="base", harder=True), title("sideways", variant_of="base"),
+        title("after-sideways", variant_of="sideways", harder=True), title("orphan", variant_of="deleted", harder=True))}
+    assert {i: learning.numbered(e, found) for i, e in found.items()} == {
+        "base": None, "second": "BASE II", "third": "BASE III", "branch": "BASE II",  # two ways to go on, each one step from the base
+        "sideways": None, "after-sideways": "SIDEWAYS II", "orphan": None}
+
+
+def test_the_number_is_shown_and_the_titles_stay(app, skewed):  # noqa: F811
+    assert exercises.publish(skewed)["published"]
+    shown = {e["id"]: (e["title"], e["numbered"]) for e in learning.library()}
+    assert shown["lease-is-free"] == ("Is the Lease Free?", None)
+    assert shown["lease-with-skewed-clocks"] == ("Is the Lease Free on Every Clock?", "Is the Lease Free? II")
+    assert app.call("/api/exercises/lease-with-skewed-clocks")[1]["numbered"] == "Is the Lease Free? II"

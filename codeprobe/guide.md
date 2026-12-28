@@ -111,6 +111,7 @@ Take the one with the most to work out, not the one with the most rules. An exer
 - Keep the names and the interface if you can. The app offers the user their own earlier code to start from, and validation runs the original's reference on your cases:
   it must fail, and `earlier_solution.rejected_by` should name the cases about the new situation. If the interface has to change, put the earlier design, adapted to it, among the `wrong_solutions`. Validation then warns that it could not
   compare the two; that is expected.
+- Give it a title of its own that names the new situation, without a number. The app adds "Title II" by itself, from `variant_of` and `harder`.
 - The main concept can be another one than the original's, if that is what is now hard.
 - `difficulty` follows the same definitions as for any exercise, not the distance from the original. Two mediums in a row are fine.
 

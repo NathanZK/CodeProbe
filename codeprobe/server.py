@@ -42,7 +42,7 @@ def public_exercise(ex):
         before = [s for s in everything if s["exercise_id"] == ex["variant_of"]]
         original = {"id": ex["variant_of"], "title": store.exercise(ex["variant_of"])["title"], "status": learning.exercise_status(before),
                     "code": next((s["code"] for s in reversed(before) if s["accepted"]), None)}
-    return {**{k: ex[k] for k in keep if k in ex}, "original": original, "further": learning.further(ex), "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
+    return {**{k: ex[k] for k in keep if k in ex}, "original": original, "numbered": learning.numbered(ex, {e["id"]: e for e in store.exercises()}), "further": learning.further(ex), "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
             "examples": ex["tests"]["public"], "hidden_count": len(ex["tests"]["hidden"]),
             "hints": ex["hints"][:shown], "hint_count": len(ex["hints"]), "status": learning.exercise_status(subs),
             "solution_open": any(h["kind"] == "solution" for h in used) or any(s["accepted"] for s in subs)}

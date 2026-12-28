@@ -19,7 +19,7 @@ Open http://localhost:8321, connect a local git repository, and press **Start a 
 
 The first page suggests what to do next and why. After you pass, you see what to take along, a solution to compare with, and the next exercise.
 **Topics** groups the exercises by idea across your repositories; below that are the unexplored areas and a prompt with which any agent can extend the library.
-After solving an exercise alone you can go further with the same problem: a *harder version* changes one thing about its world, so that your solution no longer works.
+After solving an exercise alone you can go further with the same problem: a *harder version* changes one thing about its world, so that your solution no longer works. It is labelled with the family it continues, such as *Who Waits for Whom? II*.
 If there is none yet, ask for one. Your agent writes it, or says why this problem has none worth doing. A different problem is offered beside it.
 Some exercises are tagged *debugging*: the program is there, and one fault has to be found.
 

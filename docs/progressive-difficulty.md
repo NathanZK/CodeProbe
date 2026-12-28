@@ -36,6 +36,24 @@ A harder version can have a harder version. There are no levels, series, limits 
 **Evidence.** Once the original was solved alone, only an unaided pass of its harder version counts for the concept; a failure or a pass with help is in the history and changes nothing else.
 Help on the original within a day is also help on the harder version, which contains it. If the harder version is mainly about *another* concept, it is judged there like any exercise.
 
+## Numbered families
+
+LeetCode's *Course Schedule II* says at a glance which problem it continues. Our tag "harder version" did not say of what, and lists sorted by level tear the two apart.
+So a harder version carries the name of its family: *Waiting for Several Files* has the label **Who Waits for Whom? II**.
+
+| Question | Decision | Why |
+|---|---|---|
+| Who assigns it? | the app, from `variant_of` and `harder` | An authored number can be wrong, clash, or point to an exercise that was deleted. No field was added |
+| Number as the title? | no, a label beside the title | The own title says what is new, and history, agents and files keep one name for one exercise |
+| Is the original renamed to "I"? | no | It would change for people who solved it, only because something else was added. *Course Schedule* carries no "I" either |
+| Two harder versions of one original | both are II | The number counts steps from the original, so adding an exercise never renumbers another. The titles tell them apart |
+| Other variants: sideways, easier, debugging | no number | They do not continue the problem |
+| No harder version | nothing is shown | No gaps, no "I of 1", no empty place to fill |
+| The original was deleted | "harder version", as before | There is no family to name |
+
+On LeetCode a higher number need not be harder: *Course Schedule II* asks for another output, *III* is another problem. Here the number appears only where `harder` was accepted, so it says one thing:
+the solution before it no longer works. It does not say that the level rises; that has its own label.
+
 ## The assumptions
 
 | Assumption | Verdict | Why |
@@ -159,4 +177,4 @@ Done in a browser with the real server, sandbox and database:
 
 ## Not built
 
-Levels, series and progress bars; preparing harder versions in advance; hiding or locking them; automatic judging of whether one is worthwhile; links for "related" and "transfer"; a check that rule names carry over; a mastery score.
+Levels, authored series and progress bars; preparing harder versions in advance; hiding or locking them; automatic judging of whether one is worthwhile; links for "related" and "transfer"; a check that rule names carry over; a mastery score.

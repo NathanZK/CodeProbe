@@ -62,6 +62,7 @@ New ones start easy; medium needs two easy ones solved alone, hard needs two med
 
 **A harder version is an ordinary exercise with one mark.** `variant_of` says which problem it belongs to, `adds` what changed in the world, and `harder` that the earlier solution
 no longer works. Validation runs the original's reference on the new cases and refuses if it passes. There are no levels, series or progression objects, and most exercises have no harder version.
+The app shows it as *Title II* beside its own title. That number is worked out from the chain of originals each time and stored nowhere.
 The reasons are in [progressive-difficulty.md](progressive-difficulty.md).
 
 **A request for a harder version is a practice session about an exercise.** While a session is open, its `exercise_id` names the exercise it is about; the answer replaces it. "There is none" is an answer too,
