@@ -139,7 +139,7 @@ def test_the_next_exercise_starts_easy_and_follows_the_evidence(lease, counter, 
     exercises.publish(lease)
     exercises.publish(counter)
     assert learning.next_up(now=t)["exercise"]["id"] == "lease-is-free", "a newcomer never starts with the hard one"
-    assert learning.next_up("lease-is-free", t)["exercise"]["id"] == "shared-counter", "unless nothing else is left"
+    assert learning.next_up({"lease-is-free"}, t)["exercise"]["id"] == "shared-counter", "unless nothing else is left"
     submit("lease-is-free", "wrong_answer", t)
     assert learning.next_up(now=t + 60)["exercise"]["id"] == "lease-is-free"
     submit("lease-is-free", "accepted", t + 60)

@@ -59,7 +59,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function exerciseLink(e) {
   const [mark, tone, status] = SOLVED[e.status];
   return [h('span', { cls: tone, role: 'img', title: status, 'aria-label': status }, mark || '○'), ' ', h('a', { href: `#/e/${e.id}` }, e.title), ' ',
-    h('span', { cls: e.difficulty }, e.difficulty), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null];
+    h('span', { cls: e.difficulty }, e.difficulty), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null, e.harder ? [' ', h('span', { cls: 'tag' }, 'harder version')] : null];
 }
 
 function nextCard(next, title) {
@@ -204,7 +204,7 @@ function runCases(ex, cases) {
 let poll;
 
 function sessionCard(state, refresh, next, fresh) {
-  const { session: s, agent, prompt, inbox, inbox_path: inboxPath } = state;
+  const { session: s, agent, prompt, harder_than: harderThan, inbox, inbox_path: inboxPath } = state;
   const status = s && s.status;
   const problem = h('p', { cls: 'error-text', role: 'alert' });
   const act = (path) => async (event) => {
@@ -220,10 +220,10 @@ function sessionCard(state, refresh, next, fresh) {
   const start = h('button', { cls: 'primary', onclick: act('/session') }, 'Start a practice session');
   const content = [];
   if (status === 'running') {
-    content.push(h('h1', {}, `${s.detail} is preparing your exercise`), h('p', { cls: 'muted', role: 'status' }, 'It reads your history and repositories, then writes and validates an exercise. This can take several minutes. You can keep practising meanwhile.'),
+    content.push(h('h1', {}, harderThan ? `${s.detail} is looking for a harder version of ${harderThan}` : `${s.detail} is preparing your exercise`), h('p', { cls: 'muted', role: 'status' }, harderThan ? 'It writes and validates one, or tells you that this problem has none worth doing. This can take several minutes. You can keep practising meanwhile.' : 'It reads your history and repositories, then writes and validates an exercise. This can take several minutes. You can keep practising meanwhile.'),
       h('button', { onclick: act('/session/cancel') }, 'Cancel'));
   } else if (status === 'waiting') {
-    content.push(h('h1', {}, 'Waiting for a coding agent'), h('p', {}, 'Give this to any coding agent on this computer. The exercise appears here when it is published.'),
+    content.push(h('h1', {}, 'Waiting for a coding agent'), harderThan ? h('p', {}, `You asked for a harder version of ${harderThan}.`) : null, h('p', {}, 'Give this to any coding agent on this computer. ', harderThan ? 'Its answer appears here: an exercise, or why there is none worth doing.' : 'The exercise appears here when it is published.'),
       h('pre', {}, prompt), h('div', { cls: 'row' },
         h('button', { cls: 'primary', onclick: (e) => navigator.clipboard.writeText(prompt).then(() => { e.target.textContent = 'Copied'; }) }, 'Copy prompt'),
         h('button', { onclick: act('/session/cancel') }, 'Cancel'),
@@ -236,6 +236,7 @@ function sessionCard(state, refresh, next, fresh) {
     if (next) {
       content.push(nextCard(next, fresh ? 'Start here' : 'Next for you'), h('details', { style: 'margin-top:14px' }, h('summary', { cls: 'muted' }, 'Or ask your coding agent for a new exercise'), ask));
     } else content.push(h('h1', {}, fresh ? 'Get your first exercise' : 'Nothing is open or due'), ask);
+    if (status === 'none') content.unshift(h('p', {}, h('strong', {}, `No harder version of ${harderThan}. `), s.reason));
     if (status === 'failed') content.push(h('p', {}, 'The last session did not produce an exercise.'), h('pre', { cls: 'error-text' }, s.detail));
   }
   if (inbox.length) {
@@ -259,7 +260,7 @@ async function library() {
       const shown = exercises.filter((e) => (!filter.difficulty || e.difficulty === filter.difficulty) && (!filter.status || e.status === filter.status)).sort((a, b) => done(a) - done(b) || byLevel(a, b));
       rows.replaceChildren(...shown.map((e) => {
         const [mark, colour, label] = SOLVED[e.status];
-        return h('tr', {}, h('td', { cls: colour, title: label, 'aria-label': label }, mark), h('td', {}, h('a', { href: `#/e/${e.id}` }, e.title), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null),
+        return h('tr', {}, h('td', { cls: colour, title: label, 'aria-label': label }, mark), h('td', {}, h('a', { href: `#/e/${e.id}` }, e.title), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null, e.harder ? [' ', h('span', { cls: 'tag' }, 'harder version')] : null),
           h('td', { cls: 'muted' }, e.idea || ''), h('td', { cls: 'muted nowrap' }, e.repo), h('td', { cls: e.difficulty }, e.difficulty));
       }));
       if (!shown.length) rows.append(h('tr', {}, h('td', { colspan: 5, cls: 'muted' }, exercises.length ? 'No exercise matches these filters.' : 'No exercises yet. Start a practice session to get the first one.')));
@@ -337,7 +338,7 @@ function ideaCard(idea, concepts) {
       h('span', { cls: exercises.length && n('solved') === exercises.length ? 'good' : '' }, exercises.length ? `${n('solved')} of ${exercises.length} solved alone` : 'no exercises yet')),
     h('div', {}, exercises.length ? h('table', {}, h('tbody', {}, exercises.map((e) => {
       const c = concepts.find((x) => x.exercises.includes(e));
-      return h('tr', {}, h('td', {}, exerciseLink(e), e.adds ? h('div', { cls: 'muted' }, `Adds: ${e.adds}`) : null),
+      return h('tr', {}, h('td', {}, exerciseLink(e), e.adds ? h('div', { cls: 'muted' }, `${e.harder ? 'What changes' : 'Adds'}: ${e.adds}`) : null),
         h('td', { cls: 'muted' }, c.name, h('div', {}, e.repo), c.before.length ? h('div', {}, 'Easier after ', c.before.map((p, i) => [i ? ', ' : '', h('a', { href: `#/e/${p.id}` }, p.title)])) : null));
     }))) : null,
     empty.length ? h('p', { cls: 'muted' }, `${exercises.length ? 'Also part of this' : 'Found in your repositories'}: ${empty.map((c) => c.name).join('; ')}.`) : null));
@@ -442,12 +443,28 @@ function gutter(direction, container, property) {
   return el;
 }
 
+/** The same problem in a harder world, once it was solved alone: the versions there are, or a way to ask for one. */
+function furtherCard(ex) {
+  if (!ex.further) return null;
+  const { harder, none } = ex.further;
+  const problem = h('p', { cls: 'error-text', role: 'alert' });
+  const ask = async (event) => {
+    event.target.disabled = true;
+    try { await api('/session', { harder_than: ex.id }); location.hash = '#/'; } catch (e) { problem.textContent = e.message; event.target.disabled = false; }
+  };
+  return h('div', { cls: 'further' }, h('h3', {}, 'Go further with this problem'),
+    harder.length ? harder.map((e) => [h('p', {}, exerciseLink(e)), h('p', {}, 'What changes: ', markdownInline(e.adds))])
+      : [h('p', { cls: 'muted' }, none ? ['An agent looked for a harder version and advises against one: ', none] : 'There is no harder version yet. An agent can look for one; not every problem has one.'),
+        h('button', { onclick: ask }, none ? 'Ask again' : 'Ask for a harder version')], problem);
+}
+
 /** Shown on a pass: what to take along and where to go. */
-function afterCard(after, showSolution) {
+function afterCard(ex, after, showSolution) {
   return h('div', { cls: 'after' },
     after.takeaway ? [h('h3', {}, 'Take this along'), markdown(after.takeaway)] : [h('h3', {}, 'You practised'), h('ul', {}, after.objectives.map((o) => h('li', {}, o)))],
     h('p', {}, h('button', { onclick: showSolution }, 'Compare with the solution')),
-    after.next ? [h('h3', {}, 'Next'), h('p', {}, exerciseLink(after.next.exercise), h('span', { cls: 'muted' }, ` ${after.next.why}`))] : h('p', {}, 'Nothing else is open or due.'),
+    furtherCard(ex),
+    after.next ? [h('h3', {}, ex.further ? 'Or a different problem' : 'Next'), h('p', {}, exerciseLink(after.next.exercise), h('span', { cls: 'muted' }, ` ${after.next.why}`))] : h('p', {}, 'Nothing else is open or due.'),
     after.related.length ? [h('h3', {}, `Same idea: ${after.idea.toLowerCase()}`), after.related.map((e) => h('div', {}, exerciseLink(e)))] : null);
 }
 
@@ -461,16 +478,28 @@ async function solve(id) {
   if (ex.support_code) models['support.py'] = monaco.editor.createModel(ex.support_code, 'python');
   models['solution.py'].onDidChangeContent(() => localStorage.setItem(draft, models['solution.py'].getValue()));
 
+  /** The accepted code of the original. What was written here already is only replaced on request. */
+  const startFromMine = () => {
+    const now = models['solution.py'].getValue();
+    if (now !== ex.starter_code && now !== ex.original.code && !confirm('Replace your code with your solution to the original?')) return;
+    models['solution.py'].setValue(ex.original.code);
+    openFile('solution.py');
+    editor.focus();
+  };
+
   // --- statement side
   const source = (s) => h('li', {}, h('code', {}, s.file), ' ', h('code', {}, s.symbol), s.note ? h('div', { cls: 'muted' }, s.note) : null);
   const left = tabs({
     Description: () => {
       const [, colour, label] = SOLVED[ex.status];
       return [h('h1', {}, ex.title), h('p', {}, h('span', { cls: ex.difficulty }, ex.difficulty), ' ', ex.status !== 'new' ? h('span', { cls: `tag ${colour}` }, label) : null, ex.concurrent ? h('span', { cls: 'tag' }, 'concurrent') : null, ex.task === 'fix' ? h('span', { cls: 'tag' }, 'debugging: the code in the editor has a fault') : null),
+        ex.harder ? h('div', { cls: 'original' }, h('p', {}, ex.original ? ['The same problem as ', h('a', { href: `#/e/${ex.original.id}` }, ex.original.title), ', in a harder world. '] : null, h('strong', {}, 'What changes: '), markdownInline(ex.adds)),
+          ex.original && ex.original.code ? h('button', { onclick: startFromMine }, 'Start from my solution') : null,
+          ex.original && ex.original.status !== 'solved' ? h('p', { cls: 'muted' }, 'You have not solved that one without help yet. It is the better place to start.') : null) : null,
         markdown(ex.statement), h('h3', {}, 'Examples'),
-        ex.examples.map((c, i) => h('div', {}, h('p', {}, h('strong', {}, `${i + 1}. `), c.name), caseBody(ex, c), c.explanation ? h('p', { cls: 'muted' }, c.explanation) : null)),
+        ex.examples.map((c, i) => h('div', {}, h('p', {}, h('strong', {}, `${i + 1}. `), c.name), caseBody(ex, c), c.explanation ? h('p', { cls: 'muted' }, markdownInline(c.explanation)) : null)),
         h('h3', {}, 'Constraints'), h('ul', {}, ex.constraints.map((c) => h('li', {}, markdownInline(c))), h('li', {}, `${ex.time_limit_s || 2} s CPU and ${ex.memory_mb || 256} MB per case`)),
-        ex.support_code ? h('p', { cls: 'muted' }, 'Provided code is in the support.py tab. Import from it with ', h('code', {}, 'from support import ...')) : null];
+        ex.support_code ? h('p', { cls: 'muted' }, 'Provided code is in the support.py tab. Import from it with ', h('code', {}, 'from support import ...')) : null, furtherCard(ex)];
     },
     Hints: () => [h('p', { cls: 'muted' }, 'Hints are recorded. A solve within a day of using one does not count as unaided.'),
       h('ol', {}, ex.hints.map((t) => h('li', {}, markdown(t)))),
@@ -604,16 +633,16 @@ async function solve(id) {
     monaco.editor.setModelMarkers(models['solution.py'], 'run', []);
     try {
       const r = await api(`/exercises/${id}/${kind}`, { code: models['solution.py'].getValue(), elapsed_s: seconds, ...(kind === 'run' ? { cases: cases.map((c) => ('revealed' in c ? { revealed: c.revealed } : c)) } : {}) });
+      if (kind === 'submit') ex = await api(`/exercises/${id}`);
       const firstBad = r.cases.findIndex((c) => c.status !== 'pass');
       results.replaceChildren(
         h('p', {}, kind === 'run' && r.status === 'accepted' ? h('span', { cls: 'verdict good' }, 'Cases passed') : verdict(r.status, 'verdict'), h('span', { cls: 'muted' }, `   ${r.passed} of ${r.total} cases passed${kind === 'submit' && r.first_failed ? `; first failure at case ${r.first_failed}` : ''}`)),
-        ...(r.after ? [afterCard(r.after, () => left.show('Solution'))] : []),
+        ...(r.after ? [afterCard(ex, r.after, () => left.show('Solution'))] : []),
         ...(r.first_failed && r.cases.length < r.total ? [h('p', { cls: 'muted' }, 'Hidden cases after the first failure are not shown.')] : []),
         ...(kind === 'run' && r.status !== 'load_error' ? [runCases(ex, r.cases)] : submitted(r.cases, kind === 'submit' ? useCase : null)));
       const error = (r.cases[firstBad] || {}).error;
       if (error && error.line) monaco.editor.setModelMarkers(models['solution.py'], 'run', [{ severity: 8, message: `${error.types[0] || 'Exception'}: ${error.message}`, startLineNumber: error.line, endLineNumber: error.line, startColumn: 1, endColumn: 200 }]);
       if (kind === 'submit') {
-        ex = await api(`/exercises/${id}`);
         if (r.status === 'accepted') { seconds = 0; localStorage.removeItem(timer); }
         const current = left.bar.querySelector('[aria-selected=true]').dataset.tab;
         if (current !== 'Solution') left.show(current);

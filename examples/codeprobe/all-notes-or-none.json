@@ -1,0 +1,1587 @@
+{
+  "schema_version": 2,
+  "id": "all-notes-or-none",
+  "title": "All the Notes or None",
+  "difficulty": "hard",
+  "variant_of": "never-half-a-file",
+  "harder": true,
+  "adds": "Several notes are now saved together. After a power failure either all of them have changed or none.",
+  "concepts": [
+    "atomic-file-write"
+  ],
+  "learning_objectives": [
+    "Make several changes count as one when only single steps are safe",
+    "Finish or forget interrupted work after a restart"
+  ],
+  "statement": "A notebook program keeps notes on a disk. Whoever moves a paragraph from one note to another changes two notes, and if the power fails in between, the paragraph is lost or there twice. So notes are now saved together: after a restart, either **all** notes of a save have their new text, or **all** are as they were before.\n\nThe `disk` has these operations (see `support`):\n\n- `disk.write(file, text)` replaces the content of a file, or creates it. If the power fails during a write, the file contains only the first part of the text.\n- `disk.rename(old, new)` gives a file a new name. A file that had this name before is gone. It happens completely or not at all.\n- `disk.delete(file)`, `disk.read(file)` and `disk.files()`, which lists the names of all files. `read` and `delete` raise `KeyError` for a file that does not exist.\n\nThe power can fail at any moment. Then the operation raises `PowerCut`, and the program is over. Later it is started again on the same disk, and any of your functions may be called first. The power can fail again at any time, also while notes are read.\n\nImplement three functions:\n\n- `save(disk, changes)` stores notes, new or changed. `changes` is a dictionary from the name of each note to its text. Notes that are not in it stay as they are.\n- `load(disk, note)` returns the text of a note, or `None` if there is no such note.\n- `notes(disk)` returns the names of all notes in alphabetical order.\n\nFurther rules:\n\n- If `save` returned, its texts must survive any later crash.\n- After an interrupted `save` you decide whether it counts as done or as never begun. But once `load` or `notes` has returned an answer, later calls must agree with it, until the next `save`.\n- The disk must not fill up: when `save` returns, there are at most five files more than there are notes.\n- The notebook can be large. A `save` does not write the text of notes that are not in `changes` again. Saving two notes of one character writes less than 1000 characters in total, not counting work that an interrupted save left behind.\n\nThe names of notes come from users: letters, digits, spaces, dots and dashes, in any combination. You choose the names of the files, which may contain any character.",
+  "constraints": [
+    "1 to 50 characters in the name of a note; texts can be empty",
+    "Only one program uses the disk at a time",
+    "The disk is empty in the beginning, and only your functions change it",
+    "1 to 10 notes in a save, and at most 10 on the disk",
+    "`Trials` in `support` is only used by the tests"
+  ],
+  "requirements": [
+    {
+      "id": "together",
+      "text": "After a crash at any moment, all notes of a save are new or all are old"
+    },
+    {
+      "id": "again",
+      "text": "A second crash, during the next save or while reading, does no harm either"
+    },
+    {
+      "id": "kept",
+      "text": "What `save` finished or a reader has seen stays, and other notes are not touched"
+    },
+    {
+      "id": "tidy",
+      "text": "After a save there are at most five files more than there are notes"
+    },
+    {
+      "id": "small",
+      "text": "A save does not write the text of other notes again"
+    },
+    {
+      "id": "names",
+      "text": "Notes with unusual names never disturb each other or your own files"
+    }
+  ],
+  "entry": {
+    "kind": "function",
+    "name": "save"
+  },
+  "starter_code": "def save(disk, changes: dict) -> None:\n    \"\"\"Store all these notes, or none of them if the power fails.\"\"\"\n    ...\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    ...\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    ...\n",
+  "support_code": "import json\n\n\nclass PowerCut(Exception):\n    \"\"\"The program is over.\"\"\"\n\n\nclass Disk:\n    \"\"\"`cut` = n: the power fails during the n-th change from now on. Afterwards the disk works again.\"\"\"\n\n    def __init__(self, cut):\n        self._files, self._cut, self._written = {}, cut, 0\n\n    def cut_after(self, n):\n        self._cut = n\n\n    def _power(self):\n        if self._cut is not None:\n            self._cut -= 1\n            if self._cut == 0:\n                self._cut = None\n                return False\n        return True\n\n    def write(self, file, text):\n        self._written += len(text)\n        if self._power():\n            self._files[file] = text\n        else:\n            self._files[file] = text[:len(text) // 2]\n            raise PowerCut\n\n    def rename(self, old, new):\n        if old not in self._files:\n            raise KeyError(old)\n        if not self._power():\n            raise PowerCut\n        self._files[new] = self._files.pop(old)\n\n    def delete(self, file):\n        if file not in self._files:\n            raise KeyError(file)\n        if not self._power():\n            raise PowerCut\n        del self._files[file]\n\n    def read(self, file):\n        return self._files[file]\n\n    def files(self):\n        return list(self._files)\n\n    def count(self):\n        return len(self._files)\n\n    def wrote_less_than(self, n):\n        \"\"\"Were fewer than n characters written since the last call?\"\"\"\n        written, self._written = self._written, 0\n        return written < n\n\n\nclass Trials(Disk):\n    \"\"\"For the tests: plays the same saves on fresh disks, again and again, with the power failing at each possible moment.\"\"\"\n\n    def states(self, before, batches):\n        \"\"\"Every state that can be found after a restart. `before` is saved without a problem, then come the batches.\"\"\"\n        found = []\n        names = sorted({note for save in [before, *batches] for note in save})\n        self._play(lambda: self._start(before), batches, names, found)\n        return sorted(found, key=lambda state: json.dumps(state, sort_keys=True))\n\n    def _start(self, before):\n        import solution\n        disk = Disk(None)\n        if before:\n            solution.save(disk, before)\n        return disk\n\n    def _play(self, disk_before, batches, names, found):\n        import solution\n        if not batches:\n            # Reading after the restart can be interrupted as well, and either function can be the first.\n            for cut, load_first in [(c, first) for c in (None, 1, 2, 3) for first in (True, False)]:\n                disk = disk_before()\n                disk.cut_after(cut)\n                try:\n                    self._read(disk, names, load_first)\n                except PowerCut:\n                    pass\n                disk.cut_after(None)\n                first, again = self._read(disk, names, load_first), self._read(disk, names, load_first)\n                state = first if first == again else {\"first answer\": first, \"later answer\": again}\n                if state not in found:\n                    found.append(state)\n            return\n        for cut in range(1, 60):\n            finished = []\n\n            def after(cut=cut):\n                disk = disk_before()\n                disk.cut_after(cut)\n                try:\n                    solution.save(disk, batches[0])\n                    finished.append(True)\n                except PowerCut:\n                    pass\n                disk.cut_after(None)\n                return disk\n\n            self._play(after, batches[1:], names, found)\n            if finished:\n                return\n\n    def _read(self, disk, names, load_first):\n        import solution\n        listed = None if load_first else solution.notes(disk)\n        texts = {note: solution.load(disk, note) for note in names}\n        listed = solution.notes(disk) if load_first else listed\n        texts = {note: text for note, text in texts.items() if text is not None}\n        return texts if listed == list(texts) else {\"notes\": listed, \"load\": texts}\n",
+  "hints": [
+    "Which operations of the disk happen completely or not at all? How many notes can one of them change?",
+    "If all notes must change in one moment, that moment has to be a single operation. What could be on the disk just before it, so that nothing is missing just after it?",
+    "Once the decision is on the disk, a crash no longer matters if somebody finishes the work later. Who, and what if they are interrupted too?"
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "two notes at once",
+        "explanation": "Both notes exist after the first save. The second one changes `b` only.",
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "a": "one",
+                "b": "two"
+              }
+            ]
+          },
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$ref": "disk"
+              }
+            ],
+            "expect": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a"
+            ],
+            "expect": "one"
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "b": "new"
+              }
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a"
+            ],
+            "expect": "one"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "b"
+            ],
+            "expect": "new"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "c"
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a power failure in the first step",
+        "explanation": "The first change of a save cannot already contain everything, so nothing of it counts.",
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "a": "old",
+                "b": "old"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              1
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "new",
+                "b": "new"
+              }
+            ],
+            "raises": "PowerCut"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a"
+            ],
+            "expect": "old"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "b"
+            ],
+            "expect": "old"
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "two notes change, with a power failure at every moment",
+        "covers": [
+          "together"
+        ],
+        "feedback": "After a restart the notes were neither all old nor all new, or the answer changed between two calls.",
+        "steps": [
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$new": "Trials",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              }
+            ],
+            "expect": []
+          },
+          {
+            "on": "disk",
+            "call": "states",
+            "args": [
+              {
+                "a": "old a",
+                "b": "old b"
+              },
+              [
+                {
+                  "a": "new a",
+                  "b": "new b"
+                }
+              ]
+            ],
+            "expect": [
+              {
+                "a": "new a",
+                "b": "new b"
+              },
+              {
+                "a": "old a",
+                "b": "old b"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "new notes appear together",
+        "covers": [
+          "together"
+        ],
+        "edge": true,
+        "feedback": "After a restart the notes were neither all old nor all new, or the answer changed between two calls.",
+        "steps": [
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$new": "Trials",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              }
+            ],
+            "expect": []
+          },
+          {
+            "on": "disk",
+            "call": "states",
+            "args": [
+              {},
+              [
+                {
+                  "a": "text a",
+                  "b": "text b",
+                  "c": "text c"
+                }
+              ]
+            ],
+            "expect": [
+              {
+                "a": "text a",
+                "b": "text b",
+                "c": "text c"
+              },
+              {}
+            ]
+          }
+        ]
+      },
+      {
+        "name": "changed, new and untouched notes",
+        "covers": [
+          "together",
+          "kept"
+        ],
+        "feedback": "After a restart the notes were neither all old nor all new, or the answer changed between two calls.",
+        "steps": [
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$new": "Trials",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              }
+            ],
+            "expect": []
+          },
+          {
+            "on": "disk",
+            "call": "states",
+            "args": [
+              {
+                "a": "old a",
+                "z": "old z"
+              },
+              [
+                {
+                  "a": "",
+                  "b": "text b"
+                }
+              ]
+            ],
+            "expect": [
+              {
+                "a": "",
+                "b": "text b",
+                "z": "old z"
+              },
+              {
+                "a": "old a",
+                "z": "old z"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "power failures in two saves of the same notes",
+        "covers": [
+          "again",
+          "together"
+        ],
+        "edge": true,
+        "feedback": "After two power failures the notes did not fit together.",
+        "steps": [
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$new": "Trials",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              }
+            ],
+            "expect": []
+          },
+          {
+            "on": "disk",
+            "call": "states",
+            "args": [
+              {
+                "a": "0000",
+                "b": "0000"
+              },
+              [
+                {
+                  "a": "1111",
+                  "b": "1111"
+                },
+                {
+                  "b": "2222",
+                  "c": "2222"
+                }
+              ]
+            ],
+            "expect": [
+              {
+                "a": "0000",
+                "b": "0000"
+              },
+              {
+                "a": "0000",
+                "b": "2222",
+                "c": "2222"
+              },
+              {
+                "a": "1111",
+                "b": "1111"
+              },
+              {
+                "a": "1111",
+                "b": "2222",
+                "c": "2222"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "power failures in two saves of different notes",
+        "covers": [
+          "again",
+          "kept"
+        ],
+        "feedback": "After two power failures the notes did not fit together.",
+        "steps": [
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$new": "Trials",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              }
+            ],
+            "expect": []
+          },
+          {
+            "on": "disk",
+            "call": "states",
+            "args": [
+              {
+                "a": "0000",
+                "b": "0000",
+                "c": "0000"
+              },
+              [
+                {
+                  "a": "1111",
+                  "b": "1111"
+                },
+                {
+                  "c": "2222"
+                }
+              ]
+            ],
+            "expect": [
+              {
+                "a": "0000",
+                "b": "0000",
+                "c": "0000"
+              },
+              {
+                "a": "0000",
+                "b": "0000",
+                "c": "2222"
+              },
+              {
+                "a": "1111",
+                "b": "1111",
+                "c": "0000"
+              },
+              {
+                "a": "1111",
+                "b": "1111",
+                "c": "2222"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "what was saved stays",
+        "covers": [
+          "kept"
+        ],
+        "edge": true,
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "a": "one",
+                "b": "two"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "b": "three",
+                "c": ""
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              1
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "lost",
+                "c": "lost"
+              }
+            ],
+            "raises": "PowerCut"
+          },
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$ref": "disk"
+              }
+            ],
+            "expect": [
+              "a",
+              "b",
+              "c"
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a"
+            ],
+            "expect": "one"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "b"
+            ],
+            "expect": "three"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "c"
+            ],
+            "expect": ""
+          }
+        ]
+      },
+      {
+        "name": "the disk does not fill up",
+        "covers": [
+          "tidy"
+        ],
+        "feedback": "Too many files are left on the disk.",
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "a": "1",
+                "b": "1"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "3",
+                "b": "3"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "4",
+                "b": "4"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "5",
+                "b": "5"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "6",
+                "b": "6"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "7",
+                "b": "7"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "8",
+                "b": "8"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "9",
+                "b": "9"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "10",
+                "b": "10"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "11",
+                "b": "11"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "count",
+            "expect_any": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a"
+            ],
+            "expect": "11"
+          }
+        ]
+      },
+      {
+        "name": "leftovers of a power failure go away",
+        "covers": [
+          "tidy",
+          "again"
+        ],
+        "edge": true,
+        "feedback": "Too many files are left on the disk.",
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "a": "1",
+                "b": "1"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              2
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              3
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              4
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              5
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              2
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              3
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              4
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              5
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              2
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              3
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2",
+                "c": "2"
+              }
+            ],
+            "expect_any": [
+              null,
+              {
+                "raises": "PowerCut"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "cut_after",
+            "args": [
+              null
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "b": "3",
+                "c": "3"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "count",
+            "expect_any": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$ref": "disk"
+              }
+            ],
+            "expect": [
+              "a",
+              "b",
+              "c"
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "c"
+            ],
+            "expect": "3"
+          }
+        ]
+      },
+      {
+        "name": "a small save next to a large note",
+        "covers": [
+          "small"
+        ],
+        "feedback": "The text of the large note was written again.",
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "big": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "a": "1"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "wrote_less_than",
+            "args": [
+              1000000
+            ],
+            "expect": true
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "2",
+                "b": "2"
+              }
+            ]
+          },
+          {
+            "on": "disk",
+            "call": "wrote_less_than",
+            "args": [
+              1000
+            ],
+            "expect": true
+          },
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$ref": "disk"
+              }
+            ],
+            "expect": [
+              "a",
+              "b",
+              "big"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "notes with the names of your files",
+        "covers": [
+          "names"
+        ],
+        "edge": true,
+        "feedback": "A note has the same file as something else.",
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "plan": "1",
+                "draft": "2",
+                "journal": "3",
+                "index": "4",
+                "a.tmp": "5",
+                "a": "6",
+                "new": "7"
+              }
+            ]
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": "8",
+                "plan": "9"
+              }
+            ]
+          },
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$ref": "disk"
+              }
+            ],
+            "expect": [
+              "a",
+              "a.tmp",
+              "draft",
+              "index",
+              "journal",
+              "new",
+              "plan"
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "plan"
+            ],
+            "expect": "9"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "draft"
+            ],
+            "expect": "2"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "journal"
+            ],
+            "expect": "3"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "index"
+            ],
+            "expect": "4"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a.tmp"
+            ],
+            "expect": "5"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "new"
+            ],
+            "expect": "7"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "list"
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "names that differ a little",
+        "covers": [
+          "names"
+        ],
+        "edge": true,
+        "feedback": "Two notes share a file.",
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "a b": "1",
+                "a-b": "2",
+                "A": "3",
+                "a": "4",
+                "a.b": "5"
+              }
+            ]
+          },
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$ref": "disk"
+              }
+            ],
+            "expect": [
+              "A",
+              "a",
+              "a b",
+              "a-b",
+              "a.b"
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a b"
+            ],
+            "expect": "1"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a-b"
+            ],
+            "expect": "2"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "A"
+            ],
+            "expect": "3"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a"
+            ],
+            "expect": "4"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a.b"
+            ],
+            "expect": "5"
+          }
+        ]
+      },
+      {
+        "name": "texts with unusual characters",
+        "covers": [
+          "kept"
+        ],
+        "edge": true,
+        "feedback": "The text came back changed.",
+        "steps": [
+          {
+            "call": "save",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              {
+                "a": "x\ny\n",
+                "b": "p|q,\t\"r\": {}\u001f\\"
+              }
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a"
+            ],
+            "expect": "x\ny\n"
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "b"
+            ],
+            "expect": "p|q,\t\"r\": {}\u001f\\"
+          }
+        ]
+      },
+      {
+        "name": "reading an empty disk",
+        "covers": [
+          "kept"
+        ],
+        "edge": true,
+        "steps": [
+          {
+            "call": "load",
+            "args": [
+              {
+                "$new": "Disk",
+                "args": [
+                  null
+                ],
+                "$as": "disk"
+              },
+              "a"
+            ],
+            "expect": null
+          },
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$ref": "disk"
+              }
+            ],
+            "expect": []
+          },
+          {
+            "call": "save",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              {
+                "a": ""
+              }
+            ]
+          },
+          {
+            "call": "load",
+            "args": [
+              {
+                "$ref": "disk"
+              },
+              "a"
+            ],
+            "expect": ""
+          },
+          {
+            "call": "notes",
+            "args": [
+              {
+                "$ref": "disk"
+              }
+            ],
+            "expect": [
+              "a"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "import json\n\n\ndef finish(disk):\n    \"\"\"Do what a complete plan says. Doing it twice, or after half of it, gives the same result.\"\"\"\n    if \"plan\" in disk.files():\n        for note, text in json.loads(disk.read(\"plan\")).items():\n            disk.write(\"note/\" + note, text)\n        disk.delete(\"plan\")\n\n\ndef save(disk, changes: dict) -> None:\n    \"\"\"Store all these notes, or none of them if the power fails.\"\"\"\n    finish(disk)\n    disk.write(\"draft\", json.dumps(changes))\n    disk.rename(\"draft\", \"plan\")\n    finish(disk)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    finish(disk)\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    finish(disk)\n    return sorted(file[5:] for file in disk.files() if file.startswith(\"note/\"))\n",
+  "takeaway": "When only one step is safe, make that step the decision. First write down completely what you are going to do, then make it valid with a single operation, then do it. Whoever comes after a crash finishes the work, so doing it twice must be harmless. Databases, queues and installers work this way: look for a change to several places that must not be seen half done.",
+  "explanation": "Tempting: save each note safely, one after the other. Moving a paragraph from `a` to `b`:\n\n1. `a` is written to a helper file and renamed. It no longer has the paragraph.\n2. The power fails.\n3. After the restart `a` is new and `b` is old. Each note is complete, and the paragraph is gone.\n\nThere are two safe steps, and between them the disk is wrong. So all notes need one common moment. The solution writes the whole save into one file, a **plan**, under a temporary name. Renaming it is the decision: before it nothing counts, after it everything does.\n\nThen the notes are written. A crash can leave a note half written, but the plan is still there, and whoever comes next carries it out again. That is why every function begins with `finish`, and why the plan is deleted last. It is also why `save` must finish an old plan before it makes a new one: otherwise the new plan replaces the old one, and a half-written note stays.\n\n**Another way:** give each version of a note its own file, and keep one list that says which file is valid for which note. Renaming a new list is the decision. Nothing has to be repeated, but unused versions must be found and deleted.\n\nOne file with all notes would be simplest, and is right for a small notebook. It writes everything for each change.\n\n**Still missing for production:** a real disk may delay writes and change their order, so the plan must be forced to the disk (`fsync`) before it is renamed. And two programs at once would carry out each other's plans.",
+  "wrong_solutions": [
+    {
+      "why": "The solution for a single note, repeated for each one",
+      "breaks": [
+        "together"
+      ],
+      "code": "def save(disk, changes):\n    for note, text in changes.items():\n        disk.write(\"new/\" + note, text)\n        disk.rename(\"new/\" + note, \"note/\" + note)\n\n\ndef load(disk, note):\n    return disk.read(\"note/\" + note) if \"note/\" + note in disk.files() else None\n\n\ndef notes(disk):\n    return sorted(f[5:] for f in disk.files() if f.startswith(\"note/\"))\n"
+    },
+    {
+      "why": "Prepares every note first and then renames them one after the other",
+      "breaks": [
+        "together"
+      ],
+      "code": "def save(disk, changes):\n    for note, text in changes.items():\n        disk.write(\"new/\" + note, text)\n    for note in changes:\n        disk.rename(\"new/\" + note, \"note/\" + note)\n\n\ndef load(disk, note):\n    return disk.read(\"note/\" + note) if \"note/\" + note in disk.files() else None\n\n\ndef notes(disk):\n    return sorted(f[5:] for f in disk.files() if f.startswith(\"note/\"))\n"
+    },
+    {
+      "why": "Makes a new plan without finishing the old one",
+      "breaks": [
+        "again"
+      ],
+      "code": "import json\n\n\ndef finish(disk):\n    \"\"\"Do what a complete plan says. Doing it twice, or after half of it, gives the same result.\"\"\"\n    if \"plan\" in disk.files():\n        for note, text in json.loads(disk.read(\"plan\")).items():\n            disk.write(\"note/\" + note, text)\n        disk.delete(\"plan\")\n\n\ndef save(disk, changes: dict) -> None:\n    \"\"\"Store all these notes, or none of them if the power fails.\"\"\"\n    disk.write(\"draft\", json.dumps(changes))\n    disk.rename(\"draft\", \"plan\")\n    finish(disk)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    finish(disk)\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    finish(disk)\n    return sorted(file[5:] for file in disk.files() if file.startswith(\"note/\"))\n"
+    },
+    {
+      "why": "Leaves the plan for whoever reads next, and the next save replaces it",
+      "breaks": [
+        "kept"
+      ],
+      "code": "import json\n\n\ndef finish(disk):\n    \"\"\"Do what a complete plan says. Doing it twice, or after half of it, gives the same result.\"\"\"\n    if \"plan\" in disk.files():\n        for note, text in json.loads(disk.read(\"plan\")).items():\n            disk.write(\"note/\" + note, text)\n        disk.delete(\"plan\")\n\n\ndef save(disk, changes: dict) -> None:\n    \"\"\"Store all these notes, or none of them if the power fails.\"\"\"\n    disk.write(\"draft\", json.dumps(changes))\n    disk.rename(\"draft\", \"plan\")\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    finish(disk)\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    finish(disk)\n    return sorted(file[5:] for file in disk.files() if file.startswith(\"note/\"))\n"
+    },
+    {
+      "why": "Finishes an interrupted save only when the next save comes, so readers see half of it",
+      "breaks": [
+        "together"
+      ],
+      "code": "import json\n\n\ndef finish(disk):\n    \"\"\"Do what a complete plan says. Doing it twice, or after half of it, gives the same result.\"\"\"\n    if \"plan\" in disk.files():\n        for note, text in json.loads(disk.read(\"plan\")).items():\n            disk.write(\"note/\" + note, text)\n        disk.delete(\"plan\")\n\n\ndef save(disk, changes: dict) -> None:\n    \"\"\"Store all these notes, or none of them if the power fails.\"\"\"\n    finish(disk)\n    disk.write(\"draft\", json.dumps(changes))\n    disk.rename(\"draft\", \"plan\")\n    finish(disk)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    return sorted(file[5:] for file in disk.files() if file.startswith(\"note/\"))\n"
+    },
+    {
+      "why": "Deletes the plan before it is carried out",
+      "breaks": [
+        "together"
+      ],
+      "code": "import json\n\n\ndef finish(disk):\n    \"\"\"Do what a complete plan says. Doing it twice, or after half of it, gives the same result.\"\"\"\n    if \"plan\" in disk.files():\n        plan = json.loads(disk.read(\"plan\"))\n        disk.delete(\"plan\")\n        for note, text in plan.items():\n            disk.write(\"note/\" + note, text)\n\n\ndef save(disk, changes: dict) -> None:\n    \"\"\"Store all these notes, or none of them if the power fails.\"\"\"\n    finish(disk)\n    disk.write(\"draft\", json.dumps(changes))\n    disk.rename(\"draft\", \"plan\")\n    finish(disk)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    finish(disk)\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    finish(disk)\n    return sorted(file[5:] for file in disk.files() if file.startswith(\"note/\"))\n"
+    },
+    {
+      "why": "Writes the plan in place, so half a plan can be left",
+      "breaks": [
+        "together"
+      ],
+      "code": "import json\n\n\ndef finish(disk):\n    \"\"\"Do what a complete plan says. Doing it twice, or after half of it, gives the same result.\"\"\"\n    if \"plan\" in disk.files():\n        for note, text in json.loads(disk.read(\"plan\")).items():\n            disk.write(\"note/\" + note, text)\n        disk.delete(\"plan\")\n\n\ndef save(disk, changes: dict) -> None:\n    \"\"\"Store all these notes, or none of them if the power fails.\"\"\"\n    finish(disk)\n    disk.write(\"plan\", json.dumps(changes))\n    finish(disk)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    finish(disk)\n    if \"note/\" + note not in disk.files():\n        return None\n    return disk.read(\"note/\" + note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    finish(disk)\n    return sorted(file[5:] for file in disk.files() if file.startswith(\"note/\"))\n"
+    },
+    {
+      "why": "Keeps all notes in one file and writes everything each time",
+      "breaks": [
+        "small"
+      ],
+      "code": "import json\n\n\ndef everything(disk):\n    return json.loads(disk.read(\"all\")) if \"all\" in disk.files() else {}\n\n\ndef save(disk, changes):\n    disk.write(\"new\", json.dumps(everything(disk) | changes))\n    disk.rename(\"new\", \"all\")\n\n\ndef load(disk, note):\n    return everything(disk).get(note)\n\n\ndef notes(disk):\n    return sorted(everything(disk))\n"
+    },
+    {
+      "why": "Keeps every save as a file of its own for ever",
+      "breaks": [
+        "tidy"
+      ],
+      "code": "import json\n\n\ndef everything(disk):\n    found = {}\n    for file in sorted(f for f in disk.files() if f.startswith(\"save/\")):\n        found |= json.loads(disk.read(file))\n    return found\n\n\ndef save(disk, changes):\n    n = sum(f.startswith(\"save/\") for f in disk.files())\n    disk.write(\"new\", json.dumps(changes))\n    disk.rename(\"new\", f\"save/{n:09}\")\n\n\ndef load(disk, note):\n    return everything(disk).get(note)\n\n\ndef notes(disk):\n    return sorted(everything(disk))\n"
+    },
+    {
+      "why": "Uses the name of a note as its file name, next to its own files",
+      "breaks": [
+        "names"
+      ],
+      "code": "import json\n\n\ndef finish(disk):\n    \"\"\"Do what a complete plan says. Doing it twice, or after half of it, gives the same result.\"\"\"\n    if \"plan\" in disk.files():\n        for note, text in json.loads(disk.read(\"plan\")).items():\n            disk.write(note, text)\n        disk.delete(\"plan\")\n\n\ndef save(disk, changes: dict) -> None:\n    \"\"\"Store all these notes, or none of them if the power fails.\"\"\"\n    finish(disk)\n    disk.write(\"draft\", json.dumps(changes))\n    disk.rename(\"draft\", \"plan\")\n    finish(disk)\n\n\ndef load(disk, note: str) -> \"str | None\":\n    \"\"\"Return the text of a note, or None.\"\"\"\n    finish(disk)\n    if note not in disk.files():\n        return None\n    return disk.read(note)\n\n\ndef notes(disk) -> \"list[str]\":\n    \"\"\"Return the names of all notes in alphabetical order.\"\"\"\n    finish(disk)\n    return sorted(file for file in disk.files() if file not in (\"plan\", \"draft\"))\n"
+    }
+  ],
+  "generated_by": "Claude Opus",
+  "provenance": {
+    "repo": "CodeProbe",
+    "commit": "9d8e9d39bf7df32f467bbe172b9b3e3454071401",
+    "sources": [
+      {
+        "file": "codeprobe/store.py",
+        "symbol": "write_atomic",
+        "note": "makes one file safe; publishing several exercises calls it once for each"
+      },
+      {
+        "file": "codeprobe/exercises.py",
+        "symbol": "add_all",
+        "note": "imports many files one by one, so an interrupted import leaves some of them. That is wanted here, because each exercise stands alone"
+      }
+    ],
+    "abstraction": "`write_atomic` protects one file. In the repository that is enough: `add_all` publishes many exercises, and each is useful without the others. The harder version asks what would be needed if they belonged together. The plan is not in the repository; the database behind `history.db` does the same with its write-ahead log."
+  }
+}

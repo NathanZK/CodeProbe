@@ -17,6 +17,7 @@ Every operation exists twice. Use whichever you have:
 | Check an exercise | `codeprobe validate ex.json` | `validate_exercise` |
 | Publish an exercise | `codeprobe publish ex.json --reason "..."` | `publish_exercise` |
 | Use an existing exercise | `codeprobe assign <id> --reason "..."` | `assign_exercise` |
+| No harder version is worth doing | `codeprobe no-harder <id> --reason "..."` | `no_harder_version` |
 | Read a published exercise | `codeprobe export <id>` | `export_exercise` |
 
 If your own sandbox blocks `sandbox-exec`, `validate` fails with a sandbox error: use the MCP server, or the file drop.
@@ -33,6 +34,8 @@ problems appear next to it in `<id>.report.json`.
    CodeProbe refuses to assign one that is solved and not due for review, or that was failed within the last day. After a recent
    failure, write a smaller variation that isolates the rule behind the failed cases, or practise the missing prerequisite.
 5. `reason` is shown to the user. Say what evidence led here, in one or two sentences. Do not reveal the approach.
+
+If the brief's session names an `exercise_id` while it is open, the user wants a harder version of that exercise: follow *A harder version* instead.
 
 Familiarity is not ability: code the user wrote or merged proves nothing. Only `solved unaided` does.
 
@@ -72,6 +75,47 @@ When the user asks for more exercises instead of a practice session:
 4. Skip concepts that make no good exercise, such as a formula, a configuration or a framework feature. Say why in the concept's `no_exercise`.
 5. Stop when what is left would repeat what is there. Report what you published, what you dropped and why, and what is still unexplored.
 
+## A harder version
+
+Somebody solved an exercise alone and wants to go on with the same problem. A harder version changes **one thing about its world, so that the solution they have
+no longer works** and they must think again. It is a new exercise with its own statement, cases and reference; the original stays as it is.
+
+Many exercises have no such version, and then the right answer is `no-harder` with the reason. The user reads it: say what you considered and why
+it would only be more of the same, in two or three sentences. You may name the approach, since they found it. Nothing is lost, because CodeProbe suggests a different problem anyway.
+
+**1. Collect candidates.** What did the original assume or leave out?
+
+- Its `constraints` and the promises in the statement: "one at a time", "only one program", "no links". What if one of them no longer holds?
+- The end of its `explanation` ("still missing for production") and `provenance.abstraction`: what was taken away from the real code?
+- The source and its history: what does the real code handle here that the exercise does not?
+- What the reference solution relies on, even if nobody said it: that there is only one way to follow, that a step cannot be interrupted, that everything fits into memory.
+
+The harder situation does not have to exist in the repository. `provenance` still names where the mechanism comes from; say in `abstraction` what you added.
+
+**2. Judge each candidate.** Take the original's reference solution and carry it into the new world, honestly.
+
+| What happens | Verdict |
+|---|---|
+| Its central idea fails, and somebody has to find out why | a harder version |
+| One more branch, field or check repairs it, or one more thing to remember in the same search | only longer. Drop it |
+| It still works, with bigger numbers or another output | the same exercise. Drop it |
+| An old rule has to go, such as "exact" for "fast enough" | a different problem. Perhaps an ordinary new exercise |
+| The cases cannot show the difference | drop it |
+
+Take the one with the most to work out, not the one with the most rules. An exercise that is harder because it is longer is a worse exercise.
+
+**3. Write it.** Export the original first. Set `variant_of`, `"harder": true` and `adds`.
+
+- `adds` is what the user reads before starting: the change in the world, in one or two sentences. "A task that waits may now go on asking for other files", not "you need a graph search".
+- The statement stands alone and repeats the old rules that still hold. State the new rule as openly as the old ones; a surprise in a hidden case is a fault.
+- Keep the names and the interface if you can. The app offers the user their own earlier code to start from, and validation runs the original's reference on your cases:
+  it must fail, and `earlier_solution.rejected_by` should name the cases about the new situation. If the interface has to change, put the earlier design, adapted to it, among the `wrong_solutions`. Validation then warns that it could not
+  compare the two; that is expected.
+- The main concept can be another one than the original's, if that is what is now hard.
+- `difficulty` follows the same definitions as for any exercise, not the distance from the original. Two mediums in a row are fine.
+
+Write a harder version only when somebody asks for it or while extending a library, never to complete a series.
+
 ## What makes a good exercise
 
 - **Grounded.** It isolates a mechanism, decision or failure found in the source. Someone who knows the repository should
@@ -90,7 +134,7 @@ When the user asks for more exercises instead of a practice session:
 - **Honest in difficulty.** easy: one idea, 10 to 20 minutes. medium: two ideas that interact, or one with an edge that is not obvious, 20 to 40.
   hard: several interacting rules, overlapping calls that can interrupt each other in several places, or an algorithm that is not obvious.
 - **On a path.** Give an idea an easy exercise before its hard one. A concept with only a hard exercise is closed to most learners.
-- **Varied.** For a variation, set `variant_of` and change what must be reasoned about, not names and numbers.
+- **Varied.** For a variation, set `variant_of` and `adds`, and change what must be reasoned about, not names and numbers.
 
 Do not name the trap in the statement, the title or the learning objectives. Concept ids, source files and symbols are also visible
 before solving; source notes, the abstraction and the explanation open with the solution. State the required behaviour; let the user discover what breaks it.

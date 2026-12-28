@@ -1,0 +1,7330 @@
+{
+  "schema_version": 2,
+  "id": "teams-keep-moving-folders",
+  "title": "Teams Keep Moving Folders",
+  "difficulty": "hard",
+  "concepts": [
+    "most-specific-prefix"
+  ],
+  "variant_of": "which-team-owns-it",
+  "harder": true,
+  "adds": "The report now stays open while teams reorganise: claims are made and taken back one at a time, and the numbers are asked for after every change, over the same large list of files.",
+  "learning_objectives": [
+    "Keep totals over a tree correct while its rules change",
+    "Find which part of a total one change can move"
+  ],
+  "statement": "In a large repository folders belong to teams, and teams reorganise all the time. A live report shows how many files each team owns and how many nobody owns.\n\nImplement `Ownership(files)`. `files` is a list of file paths without duplicates; it never changes.\n\n- `claim(path, team)`: the team claims a folder or a single file. A claim covers the path itself and everything below it, by whole names. If the path is already claimed, the new team replaces the old one.\n- `unclaim(path)`: removes the claim on exactly this path. Claims above and below it stay. If the path itself is not claimed, nothing happens.\n- `count(team)`: the number of files the team owns now. A team that owns none, or was never heard of, has 0.\n- `unowned(folder)`: the number of files at or below `folder` that nobody owns. `\"\"` means all files. A folder without files gives 0.\n\nA file belongs to the longest claimed path that covers it, whatever the order in which the claims were made. A path may be given with or without a `/` at the end. It may be claimed although no file is there.",
+  "constraints": [
+    "At most 100 000 files, 2000 calls of `claim` and `unclaim`, and 10 000 calls in all",
+    "A path has at most 20 parts, no part is empty, and it does not start with `/`",
+    "A claimed path is never empty"
+  ],
+  "requirements": [
+    {
+      "id": "parts",
+      "text": "A claim covers whole names only, and a slash at the end changes nothing"
+    },
+    {
+      "id": "specific",
+      "text": "The longest claim wins, whatever the order of the calls"
+    },
+    {
+      "id": "replace",
+      "text": "A path has one team at a time, the newest"
+    },
+    {
+      "id": "unclaim",
+      "text": "Taking a claim back passes its files to the next claim above, or to nobody"
+    },
+    {
+      "id": "teams",
+      "text": "A team's number covers all its claims and is 0 if it owns nothing"
+    },
+    {
+      "id": "nobody",
+      "text": "Files without an owner are counted for any folder"
+    },
+    {
+      "id": "fast",
+      "text": "Changes and questions stay fast with many files"
+    }
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "Ownership"
+  },
+  "support_code": "class Files(list):\n    def __init__(self, folders, each):\n        super().__init__(f\"src/module{i}/file{k}.py\" for i in range(folders) for k in range(each))\n",
+  "starter_code": "class Ownership:\n    def __init__(self, files: list):\n        ...\n\n    def claim(self, path: str, team: str) -> None:\n        \"\"\"Give the folder or file to the team.\"\"\"\n        ...\n\n    def unclaim(self, path: str) -> None:\n        \"\"\"Remove the claim on exactly this path.\"\"\"\n        ...\n\n    def count(self, team: str) -> int:\n        \"\"\"Return the number of files the team owns.\"\"\"\n        ...\n\n    def unowned(self, folder: str) -> int:\n        \"\"\"Return the number of files in the folder that nobody owns.\"\"\"\n        ...\n",
+  "hints": [
+    "One claim on a top folder can change the owner of almost every file. Do you need to know which files those are?",
+    "When a new claim appears, the files it gains all had the same owner before. Who was it, and which files below the path does it not gain?",
+    "For every folder and file, keep how many files at or below it are not taken by a claim further down. A claim or its removal moves that one number, and changes it for the parents up to the next claimed one."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "the more specific claim wins",
+        "explanation": "`api/pay` is longer than `api`, so refund.py is not core's although core claimed later.",
+        "init": [
+          [
+            "api/main.py",
+            "api/pay/refund.py",
+            "README"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "api/pay",
+              "money"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "api",
+              "core"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "core"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "count",
+            "args": [
+              "money"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "a claim is taken back",
+        "explanation": "Without the claim on `web/admin`, its file belongs to the claim above. Without that one too, nobody owns it.",
+        "init": [
+          [
+            "web/admin/a.js",
+            "web/b.js"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "web/",
+              "ui"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "web/admin",
+              "ops"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "ui"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "web/admin"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "ui"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "web"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "ui"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "web"
+            ],
+            "expect": 2
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "a deeper claim made first keeps its files",
+        "covers": [
+          "specific"
+        ],
+        "feedback": "A claim higher up took files from a more specific one.",
+        "init": [
+          [
+            "a/b/c/1",
+            "a/b/2",
+            "a/3",
+            "4"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "a/b",
+              "mid"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "top"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "mid"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "count",
+            "args": [
+              "top"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "a deeper claim made later takes over",
+        "covers": [
+          "specific"
+        ],
+        "init": [
+          [
+            "a/b/c/1",
+            "a/b/2",
+            "a/3",
+            "4"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "top"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/b",
+              "mid"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/b/c",
+              "deep"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "top"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "count",
+            "args": [
+              "mid"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "count",
+            "args": [
+              "deep"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "a claim is taken back under two others",
+        "covers": [
+          "unclaim",
+          "specific"
+        ],
+        "feedback": "The files did not go to the nearest claim above.",
+        "init": [
+          [
+            "a/b/c/1",
+            "a/b/2",
+            "a/3",
+            "4"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "top"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/b",
+              "mid"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/b/c",
+              "deep"
+            ]
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a/b/c"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "mid"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "count",
+            "args": [
+              "top"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "count",
+            "args": [
+              "deep"
+            ],
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "a claim in the middle is taken back",
+        "covers": [
+          "unclaim",
+          "specific"
+        ],
+        "init": [
+          [
+            "a/b/c/1",
+            "a/b/2",
+            "a/3",
+            "4"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "top"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/b",
+              "mid"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/b/c",
+              "deep"
+            ]
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a/b"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "top"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "count",
+            "args": [
+              "deep"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "count",
+            "args": [
+              "mid"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "top"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "count",
+            "args": [
+              "deep"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 3
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a"
+            ],
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "taking back what was never claimed",
+        "covers": [
+          "unclaim"
+        ],
+        "edge": true,
+        "init": [
+          [
+            "a/b/c/1",
+            "a/b/2",
+            "a/3",
+            "4"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "unclaim",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "t"
+            ]
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a/b"
+            ]
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "z"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "t"
+            ],
+            "expect": 3
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 4
+          },
+          {
+            "call": "count",
+            "args": [
+              "t"
+            ],
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "the same path claimed again",
+        "covers": [
+          "replace",
+          "teams"
+        ],
+        "edge": true,
+        "feedback": "A path was counted for more than its newest team.",
+        "init": [
+          [
+            "a/b/c/1",
+            "a/b/2",
+            "a/3",
+            "4"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "t"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/b",
+              "u"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/",
+              "v"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "t"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "count",
+            "args": [
+              "v"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "count",
+            "args": [
+              "u"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 1
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "v"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "v"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "v"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "one team with several folders",
+        "covers": [
+          "teams"
+        ],
+        "edge": true,
+        "init": [
+          [
+            "a/1",
+            "b/2",
+            "b/3"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "t"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "b",
+              "t"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "t"
+            ],
+            "expect": 3
+          },
+          {
+            "call": "count",
+            "args": [
+              "nobody-knows"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "claim",
+            "args": [
+              "c",
+              "u"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "u"
+            ],
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "similar names and single files",
+        "covers": [
+          "parts"
+        ],
+        "edge": true,
+        "feedback": "A claim covered more or less than whole names.",
+        "init": [
+          [
+            "src/app/y",
+            "src/app.py",
+            "src/application/x",
+            "a/x.py",
+            "a/x.pyc"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "src/app",
+              "s"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/x.py",
+              "one"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "s"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "count",
+            "args": [
+              "one"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "src"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/x.py"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/x.pyc"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "src/app.py"
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "a slash at the end",
+        "covers": [
+          "parts"
+        ],
+        "edge": true,
+        "init": [
+          [
+            "a/b/c/1",
+            "a/b/2",
+            "a/3",
+            "4"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "a/b/",
+              "t"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "t"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/b/"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a/b"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/"
+            ],
+            "expect": 3
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "t"
+            ]
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "a/"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "t"
+            ],
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "files without an owner inside a folder",
+        "covers": [
+          "nobody"
+        ],
+        "feedback": "The number of files without an owner is wrong.",
+        "init": [
+          [
+            "a/b/c/1",
+            "a/b/2",
+            "a/3",
+            "4"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 4
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a"
+            ],
+            "expect": 3
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/b"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "zzz"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a/b/c",
+              "t"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 3
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/b"
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/b/c"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "u"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/b"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "a/b/c/1"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "claims before any file exists there",
+        "covers": [
+          "specific",
+          "teams"
+        ],
+        "edge": true,
+        "init": [
+          [
+            "a/1"
+          ]
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "x/y",
+              "t"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "x",
+              "u"
+            ]
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "x/y"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "t"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "count",
+            "args": [
+              "u"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 1
+          },
+          {
+            "call": "unowned",
+            "args": [
+              "x"
+            ],
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "no files at all",
+        "covers": [
+          "nobody",
+          "teams"
+        ],
+        "edge": true,
+        "init": [
+          []
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "a",
+              "t"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "t"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          }
+        ]
+      },
+      {
+        "name": "a large repository with many changes",
+        "covers": [
+          "fast"
+        ],
+        "edge": true,
+        "feedback": "The work for one change or question grew with the number of files.",
+        "init": [
+          {
+            "$new": "Files",
+            "args": [
+              1000,
+              100
+            ]
+          }
+        ],
+        "steps": [
+          {
+            "call": "claim",
+            "args": [
+              "src/module0",
+              "small"
+            ]
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team0"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team0"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team1"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team1"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "claim",
+            "args": [
+              "src",
+              "team2"
+            ]
+          },
+          {
+            "call": "count",
+            "args": [
+              "team2"
+            ],
+            "expect": 99900
+          },
+          {
+            "call": "count",
+            "args": [
+              "small"
+            ],
+            "expect": 100
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 0
+          },
+          {
+            "call": "unclaim",
+            "args": [
+              "src"
+            ]
+          },
+          {
+            "call": "unowned",
+            "args": [
+              ""
+            ],
+            "expect": 99900
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        for file in files:\n            for path in [file, *above(file)]:\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n                break\n\n    def claim(self, path, team):\n        path = path.rstrip(\"/\")\n        if path in self.owner:\n            self.teams[self.owner[path]] -= self.free[path]\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += self.free[path]\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n        self._give(path, self.free[path])\n\n    def count(self, team):\n        return self.teams[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if any(path in self.owner for path in [folder, *above(folder)]):\n            return 0\n        return self.free[folder]\n",
+  "takeaway": "When rules apply to whole branches of a tree and change while you watch, do not reassign the elements. Keep per node how much no deeper rule has taken; one change then moves a single number between two rules. Quotas, permissions and cost reports over folders or organisations have this shape.",
+  "explanation": "Tempting: walk up from each file as before, again after every change. 100 000 files and 2000 changes are hundreds of millions of steps. Visiting only the files below the changed path does not help: after `claim(\"src\", ...)` that can be all of them, and claiming and unclaiming it repeatedly repeats the whole work.\n\nThe files never change, only who gets them. For each path keep `free`: the files at or below it that no claim strictly further down takes. A claim on `p` owns exactly `free[p]`. Claiming `p` takes that number away from the parents up to and including the first claimed one, and from that team. Unclaiming gives it back the same way. One change costs at most the depth of the path.\n\n**Another design** keeps only the number of files below each path and the set of claims, and subtracts the claims directly below when asked. It is simpler to update, but a question then costs time for every claim.\n\nStill missing for production: files that are added, deleted and renamed.",
+  "wrong_solutions": [
+    {
+      "why": "The earlier design: walks up from every file whenever a number is asked for",
+      "breaks": [
+        "fast"
+      ],
+      "code": "class Ownership:\n    def __init__(self, files):\n        self.files = list(files)\n        self.owner = {}\n\n    def _find(self, file):\n        parts = file.split(\"/\")\n        for length in range(len(parts), 0, -1):\n            path = \"/\".join(parts[:length])\n            if path in self.owner:\n                return self.owner[path]\n        return None\n\n    def claim(self, path, team):\n        self.owner[path.rstrip(\"/\")] = team\n\n    def unclaim(self, path):\n        self.owner.pop(path.rstrip(\"/\"), None)\n\n    def count(self, team):\n        return sum(self._find(f) == team for f in self.files)\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        return sum(self._find(f) is None for f in self.files\n                   if not folder or f == folder or f.startswith(folder + \"/\"))\n"
+    },
+    {
+      "why": "Keeps the owner of each file and updates the files below the changed path",
+      "breaks": [
+        "fast"
+      ],
+      "code": "class Ownership:\n    def __init__(self, files):\n        self.files = list(files)\n        self.owner = {}\n        self.team = {f: None for f in self.files}\n        self.teams = {}\n        self.inside = {}\n        for f in self.files:\n            parts = f.split(\"/\")\n            for length in range(len(parts) + 1):\n                self.inside.setdefault(\"/\".join(parts[:length]), []).append(f)\n\n    def _find(self, file):\n        parts = file.split(\"/\")\n        for length in range(len(parts), 0, -1):\n            path = \"/\".join(parts[:length])\n            if path in self.owner:\n                return self.owner[path]\n        return None\n\n    def _refresh(self, path):\n        for f in self.inside.get(path, []):\n            old, new = self.team[f], self._find(f)\n            if old != new:\n                self.teams[old] = self.teams.get(old, 0) - 1\n                self.teams[new] = self.teams.get(new, 0) + 1\n                self.team[f] = new\n\n    def claim(self, path, team):\n        self.owner[path.rstrip(\"/\")] = team\n        self._refresh(path.rstrip(\"/\"))\n\n    def unclaim(self, path):\n        self.owner.pop(path.rstrip(\"/\"), None)\n        self._refresh(path.rstrip(\"/\"))\n\n    def count(self, team):\n        return self.teams.get(team, 0)\n\n    def unowned(self, folder):\n        return sum(self.team[f] is None for f in self.inside.get(folder.rstrip(\"/\"), []))\n"
+    },
+    {
+      "why": "A new claim takes all files below it, also those of deeper claims",
+      "breaks": [
+        "specific"
+      ],
+      "code": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        self.files = files\n        for file in files:\n            for path in [file, *above(file)]:\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n                break\n\n    def claim(self, path, team):\n        path = path.rstrip(\"/\")\n        if path in self.owner:\n            self.teams[self.owner[path]] -= self.free[path]\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += sum(1 for file in self.files if file == path or file.startswith(path + \"/\"))\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n        self._give(path, self.free[path])\n\n    def count(self, team):\n        return self.teams[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if any(path in self.owner for path in [folder, *above(folder)]):\n            return 0\n        return self.free[folder]\n"
+    },
+    {
+      "why": "Subtracts from every claim above, not only the nearest",
+      "breaks": [
+        "specific"
+      ],
+      "code": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        for file in files:\n            for path in [file, *above(file)]:\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n\n    def claim(self, path, team):\n        path = path.rstrip(\"/\")\n        if path in self.owner:\n            self.teams[self.owner[path]] -= self.free[path]\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += self.free[path]\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n        self._give(path, self.free[path])\n\n    def count(self, team):\n        return self.teams[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if any(path in self.owner for path in [folder, *above(folder)]):\n            return 0\n        return self.free[folder]\n"
+    },
+    {
+      "why": "Claiming a path again leaves the old team its files",
+      "breaks": [
+        "replace"
+      ],
+      "code": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        for file in files:\n            for path in [file, *above(file)]:\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n                break\n\n    def claim(self, path, team):\n        path = path.rstrip(\"/\")\n        if path in self.owner:\n            pass\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += self.free[path]\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n        self._give(path, self.free[path])\n\n    def count(self, team):\n        return self.teams[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if any(path in self.owner for path in [folder, *above(folder)]):\n            return 0\n        return self.free[folder]\n"
+    },
+    {
+      "why": "Taking a claim back does not give the files to the claim above",
+      "breaks": [
+        "unclaim"
+      ],
+      "code": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        for file in files:\n            for path in [file, *above(file)]:\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n                break\n\n    def claim(self, path, team):\n        path = path.rstrip(\"/\")\n        if path in self.owner:\n            self.teams[self.owner[path]] -= self.free[path]\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += self.free[path]\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n\n    def count(self, team):\n        return self.teams[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if any(path in self.owner for path in [folder, *above(folder)]):\n            return 0\n        return self.free[folder]\n"
+    },
+    {
+      "why": "Keeps the slash at the end when claiming",
+      "breaks": [
+        "parts"
+      ],
+      "code": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        for file in files:\n            for path in [file, *above(file)]:\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n                break\n\n    def claim(self, path, team):\n        if path in self.owner:\n            self.teams[self.owner[path]] -= self.free[path]\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += self.free[path]\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n        self._give(path, self.free[path])\n\n    def count(self, team):\n        return self.teams[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if any(path in self.owner for path in [folder, *above(folder)]):\n            return 0\n        return self.free[folder]\n"
+    },
+    {
+      "why": "Only counts folders, so a single file cannot be claimed",
+      "breaks": [
+        "parts"
+      ],
+      "code": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        for file in files:\n            for path in above(file):\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n                break\n\n    def claim(self, path, team):\n        path = path.rstrip(\"/\")\n        if path in self.owner:\n            self.teams[self.owner[path]] -= self.free[path]\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += self.free[path]\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n        self._give(path, self.free[path])\n\n    def count(self, team):\n        return self.teams[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if any(path in self.owner for path in [folder, *above(folder)]):\n            return 0\n        return self.free[folder]\n"
+    },
+    {
+      "why": "Does not look for a claim above the folder that was asked about",
+      "breaks": [
+        "nobody"
+      ],
+      "code": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        for file in files:\n            for path in [file, *above(file)]:\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n                break\n\n    def claim(self, path, team):\n        path = path.rstrip(\"/\")\n        if path in self.owner:\n            self.teams[self.owner[path]] -= self.free[path]\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += self.free[path]\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n        self._give(path, self.free[path])\n\n    def count(self, team):\n        return self.teams[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if folder in self.owner:\n            return 0\n        return self.free[folder]\n"
+    },
+    {
+      "why": "Raises for a team that was never heard of",
+      "breaks": [
+        "teams"
+      ],
+      "code": "from collections import Counter\n\n\ndef above(path):\n    parts = path.split(\"/\")\n    for length in range(len(parts) - 1, 0, -1):\n        yield \"/\".join(parts[:length])\n    yield \"\"\n\n\nclass Ownership:\n    def __init__(self, files):\n        self.free = Counter()\n        self.owner = {}\n        self.teams = Counter()\n        for file in files:\n            for path in [file, *above(file)]:\n                self.free[path] += 1\n\n    def _give(self, path, number):\n        for parent in above(path):\n            self.free[parent] += number\n            if parent in self.owner:\n                self.teams[self.owner[parent]] += number\n                break\n\n    def claim(self, path, team):\n        path = path.rstrip(\"/\")\n        if path in self.owner:\n            self.teams[self.owner[path]] -= self.free[path]\n        else:\n            self._give(path, -self.free[path])\n        self.owner[path] = team\n        self.teams[team] += self.free[path]\n\n    def unclaim(self, path):\n        path = path.rstrip(\"/\")\n        if path not in self.owner:\n            return\n        self.teams[self.owner.pop(path)] -= self.free[path]\n        self._give(path, self.free[path])\n\n    def count(self, team):\n        return dict(self.teams)[team]\n\n    def unowned(self, folder):\n        folder = folder.rstrip(\"/\")\n        if any(path in self.owner for path in [folder, *above(folder)]):\n            return 0\n        return self.free[folder]\n"
+    }
+  ],
+  "time_limit_s": 4,
+  "generated_by": "Claude Sonnet 5.6",
+  "provenance": {
+    "repo": "CodeProbe",
+    "commit": "661bfa536c86c4a0c3983bea22763031ddf915fd",
+    "sources": [
+      {
+        "file": "codeprobe/learning.py",
+        "symbol": "coverage",
+        "note": "topics claim paths; code that no topic claims is counted by its first two folders"
+      }
+    ],
+    "abstraction": "Keeps claims by path, the most specific one winning, and the count of unowned files. Added: claims change one at a time and the numbers are asked for after each change. The repository recounts everything from the files each time, which is enough at its size."
+  }
+}

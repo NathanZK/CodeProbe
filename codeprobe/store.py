@@ -209,12 +209,13 @@ def session():
     return dict(row) if row else None
 
 
-def open_session():
+def open_session(exercise_id=None):
+    """Ask for an exercise. With an id, for a harder version of that one; the answer then replaces the id."""
     current = session()
     if current and current["status"] in ("waiting", "running"):
         return current
     with db() as con:
-        con.execute("INSERT INTO sessions (created, status) VALUES (?, 'waiting')", (time.time(),))
+        con.execute("INSERT INTO sessions (created, status, exercise_id) VALUES (?, 'waiting', ?)", (time.time(), exercise_id))
     return session()
 
 
@@ -225,8 +226,20 @@ def update_session(session_id, status, detail=None):
 
 
 def answer_session(exercise_id, reason):
-    """Point the open session, if there is one, at the exercise to practise."""
-    exercise(exercise_id)
+    """Point the open session, if there is one, at the exercise to practise. A request for a harder version takes nothing else."""
+    ex = exercise(exercise_id)
     with db() as con:
-        return con.execute("UPDATE sessions SET status = 'ready', exercise_id = ?, reason = ?, detail = NULL WHERE status IN ('waiting', 'running')",
-                           (exercise_id, reason)).rowcount > 0
+        return con.execute("UPDATE sessions SET status = 'ready', exercise_id = ?, reason = ?, detail = NULL WHERE status IN ('waiting', 'running') "
+                           "AND (exercise_id IS NULL OR exercise_id = ?)", (exercise_id, reason, ex["variant_of"] if ex.get("harder") else None)).rowcount > 0
+
+
+def answer_no_harder(exercise_id, reason):
+    with db() as con:
+        return con.execute("UPDATE sessions SET status = 'none', reason = ?, detail = NULL WHERE status IN ('waiting', 'running') AND exercise_id = ?",
+                           (reason, exercise_id)).rowcount > 0
+
+
+def no_harder_reason(exercise_id):
+    with db() as con:
+        row = con.execute("SELECT reason FROM sessions WHERE status = 'none' AND exercise_id = ? ORDER BY id DESC LIMIT 1", (exercise_id,)).fetchone()
+    return row and row["reason"]

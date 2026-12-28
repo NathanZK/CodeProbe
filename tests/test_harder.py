@@ -1,0 +1,222 @@
+"""A harder version of an exercise: what makes one valid, when it is offered, and what failing it does not take away."""
+import copy
+
+import pytest
+
+from codeprobe import exercises, learning, mcp, server, store
+from test_app import RIGHT, app, use_agent  # noqa: F401  (fixture)
+from test_exercises import cli, errors, status, submit
+from test_library import lease2, suggested  # noqa: F401  (fixture)
+
+T, DAY = 1_800_000_000, store.DAY
+SKEWED = "def is_free(leased_until, now):\n    if leased_until is None:\n        return True\n    return leased_until + 5 <= now\n"
+
+
+@pytest.fixture
+def skewed(lease2, small_ok):  # noqa: F811
+    """The lease exercise again, in a world where the clocks of two workers differ."""
+    ex = copy.deepcopy(lease2) | {
+        "id": "lease-with-skewed-clocks", "title": "Is the Lease Free on Every Clock?", "difficulty": "medium", "variant_of": "lease-is-free", "harder": True,
+        "adds": "The clocks of two workers now differ by up to 5 seconds.", "reference_solution": SKEWED}
+    ex["tests"] = {
+        "public": [{"name": "no lease", "args": [None, 5], "expect": True, "explanation": "Nobody holds it."},
+                   {"name": "just over", "args": [10, 12], "expect": False, "explanation": "The owner may still read 10."}],
+        "hidden": [{"name": "first safe instant", "args": [10, 15], "expect": True, "edge": True, "covers": ["expiry"]},
+                   {"name": "one second too early", "args": [10, 14], "expect": False, "edge": True, "covers": ["expiry"]},
+                   {"name": "long over", "args": [10, 99], "expect": True, "covers": ["expiry"]},
+                   {"name": "still held", "args": [10, 1], "expect": False, "covers": ["expiry"]},
+                   {"name": "no lease at zero", "args": [None, 0], "expect": True, "covers": ["none"]}]}
+    ex["wrong_solutions"] = [{"why": "Trusts one clock", "breaks": ["expiry"], "code": RIGHT},
+                             {"why": "Treats a missing lease as held", "breaks": ["none"], "code": "def is_free(u, now):\n    return u is not None and u + 5 <= now\n"}]
+    return ex
+
+
+@pytest.fixture
+def both(lease2, skewed):  # noqa: F811
+    for ex in (lease2, skewed):
+        report = exercises.publish(ex)
+        assert report["published"], report["errors"]
+    return report
+
+
+def helped(exercise_id, at):
+    with store.db() as con:
+        con.execute("INSERT INTO help VALUES (?, 'hint', 1, ?)", (exercise_id, at))
+
+
+# --- what makes a harder version valid -------------------------------------------------------
+
+def test_the_report_says_which_cases_the_earlier_solution_fails(both):
+    assert both["earlier_solution"] == {"passed": 5, "total": 7, "rejected_by": ["just over", "one second too early"]}
+
+
+def test_a_version_that_the_earlier_solution_passes_is_not_harder(lease2, skewed):  # noqa: F811
+    exercises.publish(lease2)
+    same = lease2 | {"id": "same-again", **{k: skewed[k] for k in ("harder", "variant_of", "adds")}}
+    assert "already passes every case" in errors(same)
+
+
+def test_a_new_interface_is_allowed_but_cannot_be_compared(lease2, skewed):  # noqa: F811
+    exercises.publish(lease2)
+    renamed = lambda code: code.replace("is_free", "may_take")  # noqa: E731
+    other = skewed | {"entry": {"kind": "function", "name": "may_take"}, "starter_code": renamed(skewed["starter_code"]), "reference_solution": renamed(SKEWED),
+                      "wrong_solutions": [w | {"code": renamed(w["code"])} for w in skewed["wrong_solutions"]]}
+    report = exercises.validate(other)
+    assert report["ok"], report["errors"]
+    assert any("adapted to the new interface" in w for w in report["warnings"])
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"variant_of": None}, "'variant_of' is a dependency"), ({"adds": None}, "'adds' is a dependency"), ({"schema_version": 1}, "needs schema_version 2"),
+    ({"variant_of": "nowhere"}, "nowhere is not published")])
+def test_a_harder_version_names_its_original_and_what_changes(lease2, skewed, change, message):  # noqa: F811
+    exercises.publish(lease2)
+    assert message in errors({k: v for k, v in (skewed | change).items() if v is not None})
+
+
+def test_a_harder_version_is_not_labelled_easier(lease2, skewed):  # noqa: F811
+    exercises.publish(lease2 | {"difficulty": "hard"})
+    assert "labelled medium, but its original is hard" in errors(skewed)
+
+
+# --- evidence --------------------------------------------------------------------------------
+
+def test_failing_the_harder_version_takes_nothing_away(both):
+    submit("lease-is-free", "accepted", T)
+    for i in range(3):
+        submit("lease-with-skewed-clocks", "wrong_answer", T + 60 + i)
+    before = learning.evidence(T + 120)[0]
+    assert (before["status"], before["suggested_difficulty"]) == ("independent", "medium")
+    assert before["facts"]["failed_submissions"] == 3 and before["unsolved_exercises"] == ["lease-with-skewed-clocks"]
+    helped("lease-with-skewed-clocks", T + 200)
+    submit("lease-with-skewed-clocks", "accepted", T + 300)
+    assert status(T + 400)["lease-expiry"] == "independent", "nor does solving it with help"
+    late = learning.evidence(T + 4 * DAY)[0]
+    assert late["status"] == "due_for_review" and late["facts"]["last_practised"] == learning.day(T)
+
+
+def test_failing_it_counts_when_the_original_was_never_solved_alone(both):
+    submit("lease-with-skewed-clocks", "wrong_answer", T)
+    assert status(T + 1)["lease-expiry"] == "struggling"
+
+
+def test_failing_the_original_again_still_counts(both):
+    submit("lease-is-free", "accepted", T)
+    submit("lease-with-skewed-clocks", "accepted", T + DAY)
+    submit("lease-is-free", "wrong_answer", T + 8 * DAY)
+    assert status(T + 8 * DAY + 1)["lease-expiry"] == "struggling"
+
+
+def test_a_harder_version_with_its_own_concept_is_judged_on_its_own(lease2, skewed):  # noqa: F811
+    exercises.publish(lease2)
+    assert exercises.publish(skewed | {"concepts": ["stale-write", "lease-expiry"]})["published"]
+    submit("lease-is-free", "accepted", T)
+    submit("lease-with-skewed-clocks", "wrong_answer", T + 60)
+    assert status(T + 120) == {"lease-expiry": "independent", "stale-write": "struggling"}
+
+
+def test_help_on_the_original_also_helped_with_the_harder_version(both):
+    helped("lease-is-free", T)
+    submit("lease-is-free", "accepted", T + 60)
+    submit("lease-with-skewed-clocks", "accepted", T + 600)
+    assert status(T + 700)["lease-expiry"] == "assisted"
+
+
+# --- when it is suggested --------------------------------------------------------------------
+
+def test_it_is_suggested_only_while_the_original_stands(both):
+    assert suggested(T) == ("lease-is-free", "never_practised")
+    submit("lease-is-free", "wrong_answer", T)
+    assert suggested(T + 1)[0] == "lease-is-free"
+    helped("lease-is-free", T + 2)
+    submit("lease-is-free", "accepted", T + 3)
+    assert suggested(T + 4) is None, "after help, the original comes back tomorrow; nothing harder now"
+    submit("lease-is-free", "accepted", T + 2 * DAY)
+    assert suggested(T + 2 * DAY + 1)[0] == "lease-with-skewed-clocks"
+    assert suggested(T + 6 * DAY)[0] == "lease-is-free", "a review checks the original, not something harder"
+    submit("lease-is-free", "wrong_answer", T + 6 * DAY)
+    assert suggested(T + 6 * DAY + 1)[0] == "lease-is-free"
+
+
+def test_without_its_original_it_is_an_ordinary_exercise(both):
+    store.exercise_path("lease-is-free").unlink()
+    assert suggested(T)[0] == "lease-with-skewed-clocks"
+    assert server.public_exercise(store.exercise("lease-with-skewed-clocks"))["original"] is None
+
+
+def test_a_loop_of_originals_ends():
+    loop = {"a": {"id": "a", "harder": True, "variant_of": "b"}, "b": {"id": "b", "harder": True, "variant_of": "a"}}
+    assert learning.originals(loop["a"], loop) == ["b", "a"]
+
+
+# --- the learner's page ---------------------------------------------------------------------
+
+def test_the_page_offers_it_after_solving_alone_and_leaks_nothing(app, skewed):  # noqa: F811
+    exercises.publish(skewed)
+    base, harder = "/api/exercises/lease-is-free", "/api/exercises/lease-with-skewed-clocks"
+    assert app.call(base)[1]["further"] is None
+    done = app.call(base + "/submit", {"code": RIGHT, "elapsed_s": 5})[1]
+    assert done["after"]["next"] is None and done["after"]["related"] == [], "it is offered as a harder version, not as something different"
+    further = app.call(base)[1]["further"]
+    assert [(e["id"], e["adds"]) for e in further["harder"]] == [("lease-with-skewed-clocks", "The clocks of two workers now differ by up to 5 seconds.")]
+    page = app.call(harder)[1]
+    assert page["original"] == {"id": "lease-is-free", "title": "Is the Lease Free?", "status": "solved", "code": RIGHT}
+    assert page["adds"] and "one second too early" not in str(page) and "leased_until + 5" not in str(page) and "wrong_solutions" not in page
+    failed = app.call(harder + "/submit", {"code": RIGHT, "elapsed_s": 5})[1]
+    assert failed["status"] == "wrong_answer"
+    assert app.call(base)[1]["status"] == "solved"
+    assert app.call(harder + "/submit", {"code": SKEWED, "elapsed_s": 5})[1]["status"] == "accepted"
+    assert app.call(base)[1]["further"]["harder"][0]["status"] == "solved"
+
+
+# --- asking for one -------------------------------------------------------------------------
+
+def test_asking_needs_an_unaided_solve(app):  # noqa: F811
+    assert "Solve it without help first" in app.call("/api/session", {"harder_than": "lease-is-free"})[1]["error"]
+
+
+def test_only_a_harder_version_answers_the_request(app, lease2, skewed):  # noqa: F811
+    submit("lease-is-free", "accepted", T)
+    view = app.call("/api/session", {"harder_than": "lease-is-free"})[1]
+    assert view["session"]["status"] == "waiting" and view["harder_than"] == "Is the Lease Free?"
+    assert "harder version" in view["prompt"] and "lease-is-free" in view["prompt"]
+    assert "already open" in app.call("/api/session", {})[1]["error"]
+    other = exercises.publish(lease2 | {"id": "lease-two", "concepts": ["stale-write"]}, "something else")
+    assert other["published"] and not other["answered_session"]
+    assert exercises.publish(skewed, "You solved the first one alone.")["answered_session"]
+    session = app.call("/api/session")[1]["session"]
+    assert (session["status"], session["exercise_id"]) == ("ready", "lease-with-skewed-clocks")
+
+
+def test_an_agent_can_say_that_there_is_none(app, home):  # noqa: F811
+    with pytest.raises(store.UserError, match="No open request"):
+        learning.no_harder("lease-is-free", "It is one comparison.")
+    submit("lease-is-free", "accepted", T)
+    use_agent(home, "{python}", "-m", "codeprobe", "no-harder", "lease-is-free", "--reason", "Nothing about its world is worth changing.")
+    app.call("/api/session", {"harder_than": "lease-is-free"})
+    assert app.wait_for_session("none", "failed")["reason"] == "Nothing about its world is worth changing."
+    assert app.call("/api/exercises/lease-is-free")[1]["further"] == {"harder": [], "none": "Nothing about its world is worth changing."}
+    app.call("/api/session", {"harder_than": "lease-is-free"})
+    app.wait_for_session("none", "failed")
+
+
+def test_deleting_the_original_does_not_block_the_next_request(app):  # noqa: F811
+    submit("lease-is-free", "accepted", T)
+    app.call("/api/session", {"harder_than": "lease-is-free"})
+    store.exercise_path("lease-is-free").unlink()
+    assert app.call("/api/session")[1]["session"] is None
+    status, view = app.call("/api/session", {})
+    assert (status, view["session"]["status"], view["session"]["exercise_id"]) == (200, "waiting", None)
+
+
+def test_the_mcp_tool_says_there_is_none(lease2):  # noqa: F811
+    exercises.publish(lease2)
+    store.open_session("lease-is-free")
+    assert mcp.call("no_harder_version", {"id": "lease-is-free", "reason": "It is one comparison."})["answered_session"]
+    assert store.session()["status"] == "none"
+
+
+def test_an_ordinary_session_cannot_be_answered_with_none(lease2):  # noqa: F811
+    exercises.publish(lease2)
+    store.open_session()
+    assert "No open request" in cli("no-harder", "lease-is-free", "--reason", "It is one comparison.", ok=False).stderr

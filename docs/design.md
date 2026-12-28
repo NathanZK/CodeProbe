@@ -60,6 +60,13 @@ a learner wants those together. So each concept names its idea in plain words, f
 **A next exercise without an agent.** `next_up` ranks published exercises with the same evidence the agent gets: failed first, then due for review, then solved with help, then new.
 New ones start easy; medium needs two easy ones solved alone, hard needs two medium ones. An exercise solved with help comes back after a day, not at once: a pass right after reading the solution shows memory. The thresholds are a guess. The agent stays the better chooser, because it can write what is missing.
 
+**A harder version is an ordinary exercise with one mark.** `variant_of` says which problem it belongs to, `adds` what changed in the world, and `harder` that the earlier solution
+no longer works. Validation runs the original's reference on the new cases and refuses if it passes. There are no levels, series or progression objects, and most exercises have no harder version.
+The reasons are in [progressive-difficulty.md](progressive-difficulty.md).
+
+**A request for a harder version is a practice session about an exercise.** While a session is open, its `exercise_id` names the exercise it is about; the answer replaces it. "There is none" is an answer too,
+and the reason stays visible at the exercise. No table or column was added.
+
 **Only the first concept of an exercise is judged.** A failure does not say which of several tagged concepts was the problem.
 
 **A race returns what it returned.** Results of overlapping calls are copied when each call ends. Before, an object that changed later could turn a wrong answer into a right one.

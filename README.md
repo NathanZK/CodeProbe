@@ -19,6 +19,8 @@ Open http://localhost:8321, connect a local git repository, and press **Start a 
 
 The first page suggests what to do next and why. After you pass, you see what to take along, a solution to compare with, and the next exercise.
 **Topics** groups the exercises by idea across your repositories; below that are the unexplored areas and a prompt with which any agent can extend the library.
+After solving an exercise alone you can go further with the same problem: a *harder version* changes one thing about its world, so that your solution no longer works.
+If there is none yet, ask for one. Your agent writes it, or says why this problem has none worth doing. A different problem is offered beside it.
 Some exercises are tagged *debugging*: the program is there, and one fault has to be found.
 
 ## Connect a coding agent
@@ -64,6 +66,7 @@ The contract for agents is [codeprobe/guide.md](codeprobe/guide.md), also printe
 | `validate FILE`, `publish FILE...` | check an exercise; check and add one or many. What is already in your library stays as it is |
 | `publish FILE --replace` | overwrite one published exercise, only when you ask for it. Its history stays |
 | `assign ID --reason TEXT` | answer the session with an existing exercise |
+| `no-harder ID --reason TEXT` | answer a request for a harder version: there is none worth doing |
 | `export ID [-o FILE]` | write an exercise to share; import it elsewhere with `publish --unverified` |
 
 ## Ready-made exercises
@@ -90,12 +93,14 @@ Calls that overlap cannot be edited. A failed case, in the result or in Attempts
 ## How evidence works
 
 Only submissions count, and only for the main concept of an exercise. Code that does not load does not. A solve within 24 hours of a hint or the solution counts as *assisted*.
-Unaided solves come back for review after 3, 6, 12, up to 60 days. There are no skill scores: the Progress page shows the facts and the rule
+Once you solved an exercise alone, failing its harder version, or needing help with it, takes nothing away from that; solving it alone counts.
+Help on the original within 24 hours also counts as help on its harder version. Unaided solves come back for review after 3, 6, 12, up to 60 days. There are no skill scores: the Progress page shows the facts and the rule
 that ranks each concept. Passing hidden cases is evidence of practice, not proof of production correctness.
 
 ## More
 
 - [docs/design.md](docs/design.md): decisions, alternatives, security model, limits
+- [docs/progressive-difficulty.md](docs/progressive-difficulty.md): harder versions of the same problem: why, when, and what was tested
 - [docs/verification.md](docs/verification.md): what was run, and what was not
 - [docs/acceptance-chessprobe.md](docs/acceptance-chessprobe.md): a full run on a large real repository
 - [docs/learning-review.md](docs/learning-review.md): how good the exercises are for learning, what reviews found, what only people can tell

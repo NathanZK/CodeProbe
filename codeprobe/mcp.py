@@ -34,6 +34,8 @@ TOOLS = {
                          ["exercise", "reason"], lambda exercise, reason: exercises.publish(exercise, reason)),
     "assign_exercise": ("Answer the open practice session with an existing exercise.", {"id": TEXT, "reason": TEXT}, ["id", "reason"],
                         lambda id, reason: learning.assign(id, reason)),
+    "no_harder_version": ("Answer a request for a harder version of an exercise: there is none worth doing.",
+                          {"id": TEXT, "reason": {**TEXT, "description": "Why; shown to the user."}}, ["id", "reason"], lambda id, reason: learning.no_harder(id, reason)),
     "export_exercise": ("A published exercise in full, as a model or for a variation.", {"id": TEXT}, ["id"], lambda id: store.exercise(id)),
 }
 

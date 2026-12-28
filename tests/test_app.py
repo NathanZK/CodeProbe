@@ -295,7 +295,7 @@ def test_mcp_server(lease):
         tool("get_brief"), "garbage", {"id": 3, "method": "no/such"}, tool("nonsense"), tool("validate_exercise"), tool("validate_exercise", exercise=broken),
         tool("publish_exercise", exercise=lease, reason="gap"), tool("get_history"), tool("export_exercise", id="ghost"))
     assert [r["id"] for r in replies] == [1, 2, "get_brief", None, 3, "nonsense", "validate_exercise", "validate_exercise", "publish_exercise", "get_history", "export_exercise"]
-    assert len(replies[1]["result"]["tools"]) == 11
+    assert len(replies[1]["result"]["tools"]) == 12
     assert "demo" in replies[2]["result"]["content"][0]["text"]
     assert "error" in replies[3] and replies[4]["error"]["code"] == -32601
     assert replies[5]["result"]["isError"] and replies[6]["result"]["isError"] and replies[10]["result"]["isError"]
