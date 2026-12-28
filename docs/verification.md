@@ -18,7 +18,7 @@ exercise accepted its reference solution, 12/12.
 
 ## Automated tests
 
-`uv run pytest -q`: **210 passed** on 2026-12-24, in four parts at the same time. `test_no_process_survives` looks at the whole computer, so it ran alone afterwards. They use the real sandbox, SQLite, git, HTTP server and processes. The Python suite does not
+`uv run pytest -q`: **242 passed** on 2026-12-29, in seven parts at the same time. `test_no_process_survives` looks at the whole computer, so it ran alone afterwards. They use the real sandbox, SQLite, git, HTTP server and processes. The Python suite does not
 cover the browser code.
 
 | Area | Covered |
@@ -122,3 +122,7 @@ a channel through error line numbers, and unclear thread errors. Not fixed: the 
 - `sandbox-exec` is deprecated by Apple. If it disappears, CodeProbe refuses to run code.
 - The agent you configure is not sandboxed by CodeProbe; its own permissions apply.
 - Hidden cases and solutions are plain files in `~/.codeprobe`.
+
+## Harder versions
+
+What was run for harder versions of an exercise, and what was not, is in [progressive-difficulty.md](progressive-difficulty.md#evidence).

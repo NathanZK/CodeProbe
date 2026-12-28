@@ -29,17 +29,27 @@ def public_exercise(ex):
     used = store.help_used(ex["id"])
     shown = max((h["n"] for h in used if h["kind"] == "hint"), default=0)
     keep = ("id", "title", "task", "difficulty", "concepts", "learning_objectives", "statement", "constraints", "entry", "starter_code",
-            "variant_of", "generated_by", "time_limit_s", "memory_mb")
-    subs = [s for s in learning.submissions() if s["exercise_id"] == ex["id"]]
+            "variant_of", "harder", "adds", "generated_by", "time_limit_s", "memory_mb")
+    everything = learning.submissions()
+    subs = [s for s in everything if s["exercise_id"] == ex["id"]]
     # The author's notes explain the mechanism, so they open with the solution.
     origin = {**ex["provenance"], "abstraction": None, "sources": [{"file": s["file"], "symbol": s["symbol"]} for s in ex["provenance"]["sources"]]}
     # Names for the input fields of a function exercise, taken from the signature the user already sees.
     params = next(([a.arg for a in n.args.args] for n in ast.parse(ex["starter_code"]).body
                    if ex["entry"]["kind"] == "function" and getattr(n, "name", None) == ex["entry"]["name"]), [])
-    return {**{k: ex[k] for k in keep if k in ex}, "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
+    original = None
+    if ex.get("harder") and store.exercise_path(ex["variant_of"]).exists():
+        before = [s for s in everything if s["exercise_id"] == ex["variant_of"]]
+        original = {"id": ex["variant_of"], "title": store.exercise(ex["variant_of"])["title"], "status": learning.exercise_status(before),
+                    "code": next((s["code"] for s in reversed(before) if s["accepted"]), None)}
+    solution_open = any(h["kind"] == "solution" for h in used) or any(s["accepted"] for s in subs)
+    further = learning.further(ex)
+    if further["none"] and not solution_open:
+        further["none"] = True  # there is a reason, but it may name the approach
+    return {**{k: ex[k] for k in keep if k in ex}, "original": original, "numbered": learning.numbered(ex, {e["id"]: e for e in store.exercises()}), "further": further, "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
             "examples": ex["tests"]["public"], "hidden_count": len(ex["tests"]["hidden"]),
             "hints": ex["hints"][:shown], "hint_count": len(ex["hints"]), "status": learning.exercise_status(subs),
-            "solution_open": any(h["kind"] == "solution" for h in used) or any(s["accepted"] for s in subs)}
+            "solution_open": solution_open}
 
 
 def session_view():
@@ -47,16 +57,24 @@ def session_view():
     session = store.session()
     if session and session["exercise_id"] and not store.exercise_path(session["exercise_id"]).exists():
         session = None  # the user deleted that exercise
-    return {"session": session, "agent": cfg["name"] if cfg else None, "prompt": agent.prompt(), "inbox": exercises.inbox_files(),
+    asked = store.exercise(session["exercise_id"]) if session and session["exercise_id"] and session["status"] != "ready" else None
+    return {"session": session, "agent": cfg["name"] if cfg else None, "prompt": agent.session_prompt(session), "harder_than": asked and asked["title"], "inbox": exercises.inbox_files(),
             "inbox_path": str(store.home() / "inbox")}
 
 
 def new_session(body):
     if not store.repos():
         raise store.UserError("Connect a repository first.")
-    current = store.open_session()
+    base = body.get("harder_than")
+    if base is not None:
+        store.exercise(str(base))  # it has to exist
+    if session_view()["session"] is None:
+        cancel_session({})  # an open request about a deleted exercise is not shown, so nobody could cancel it
+    current = store.open_session(base)
+    if current["exercise_id"] != base:
+        raise store.UserError("Another request is already open. Cancel it first, or wait for its exercise.")
     if current["status"] == "waiting":
-        agent.start(current["id"])
+        agent.start(current)
     return session_view()
 
 
@@ -89,10 +107,14 @@ def attempt(exercise_id, body, kind):
 
 def after(ex):
     """What to take along from a solved exercise, and where to go."""
-    following = learning.next_up(ex["id"])
     found = learning.library()
+    by_id = {e["id"]: e for e in found}
+    # Harder versions of one problem are offered as that. "Next" and "same idea" mean a different problem.
+    root = {i: [i, *learning.originals(e, by_id)][-1] for i, e in by_id.items()}
+    family = {i for i in root if root[i] == root[ex["id"]]}
+    following = learning.next_up(family)
     idea = next(e["idea"] for e in found if e["id"] == ex["id"])
-    skip = {ex["id"], following and following["exercise"]["id"]}
+    skip = family | {following and following["exercise"]["id"]}
     return {"objectives": ex["learning_objectives"], "takeaway": ex.get("takeaway"), "next": following, "idea": idea,
             "related": [e for e in found if idea and e["idea"] == idea and e["id"] not in skip][:3]}
 

@@ -90,6 +90,8 @@ def main():
             arg("--replace", action="store_true", help="overwrite the published exercise with this id; its history stays"))
     command("inbox", lambda a: exercises.import_inbox(), "validate and publish every file in the inbox folder")
     command("assign", lambda a: learning.assign(a.id, a.reason), "answer the open session with an existing exercise", arg("id"), arg("--reason", required=True))
+    command("no-harder", lambda a: learning.no_harder(a.id, a.reason), "settle that an exercise needs no harder version, and why", arg("id"),
+            arg("--reason", required=True, help="why; shown to the user"))
     command("list", lambda a: learning.library(), "list published exercises")
     command("export", export, "print or write a published exercise, including hidden tests", arg("id"), arg("--output", "-o"))
     command("agent", set_agent, "choose the agent the web app starts; see integrations/", arg("file"))

@@ -1,0 +1,3303 @@
+{
+  "schema_version": 2,
+  "id": "same-answer-in-any-order",
+  "title": "The Same Answer in Any Order",
+  "difficulty": "hard",
+  "concepts": [
+    "structural-comparison"
+  ],
+  "variant_of": "is-it-the-same-answer",
+  "harder": true,
+  "adds": "Programs may now return the entries of every list in any order. The tool only has to say whether two answers are the same.",
+  "learning_objectives": [
+    "Compare nested values whose lists have no order",
+    "Notice when \"about equal\" does not behave like \"equal\""
+  ],
+  "statement": "A test tool compares the answer of a program with the expected one. Both are made of `None`, booleans, numbers, strings, lists, and dictionaries with string keys. Many tasks do not care about order: \"return all points\", \"return the groups\". So the tool must accept the entries of a list **in any order**, at every level.\n\nImplement `same(want, got)`. It returns `True` if both are the same answer, and `False` otherwise.\n\n- `True` and `False` are not numbers. `True` is different from `1`.\n- Two whole numbers are the same if they are equal.\n- If at least one of two numbers is a float, they are the same if they are at most `0.000001` apart.\n- Two lists are the same if the entries of one can be put into some order in which each is the same as the entry of the other list at that place. So both have the same length, and every entry counts once: `[1, 1, 2]` is different from `[1, 2, 2]`.\n- Dictionaries are the same if they have the same keys, in any order, with the same values.\n- Values of different kinds are different.",
+  "constraints": [
+    "At most 1500 values in total on each side, and at most 200 entries in one list",
+    "Values are nested at most 20 levels deep",
+    "Numbers are finite. If a distance is very close to the limit, `abs(a - b) <= 0.000001` decides",
+    "A whole number that is compared with a float is at most 2^53"
+  ],
+  "requirements": [
+    {
+      "id": "kinds",
+      "text": "Booleans, numbers, strings, None, lists and dictionaries are never the same as each other"
+    },
+    {
+      "id": "numbers",
+      "text": "Whole numbers must be equal; with a float, a distance of 0.000001 is allowed"
+    },
+    {
+      "id": "any-order",
+      "text": "The entries of lists may come in any order, at every level"
+    },
+    {
+      "id": "once",
+      "text": "Every entry counts exactly once, also if several are the same"
+    },
+    {
+      "id": "some-order",
+      "text": "If any order makes two lists the same, they are the same, also when several entries fit one place"
+    },
+    {
+      "id": "keys",
+      "text": "Dictionaries need the same keys and the same values under them"
+    },
+    {
+      "id": "in-time",
+      "text": "The answer comes in time also if many entries fit many places"
+    }
+  ],
+  "entry": {
+    "kind": "function",
+    "name": "same"
+  },
+  "starter_code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    ...\n",
+  "hints": [
+    "Take three numbers a, b and c. If a is the same as b, and b the same as c, is a the same as c? What does that mean for sorting, or for taking the first entry that fits?",
+    "Suppose an entry finds its only fitting place taken. Is the answer already no? Who might be able to move?",
+    "Note for each entry which places fit. Give the entries places one after another. If all fitting places are taken, ask an owner to move to another place that fits, who may ask the next one. Within one such search, ask nobody twice."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "another order",
+        "args": [
+          [
+            [
+              1,
+              2
+            ],
+            [
+              "a"
+            ]
+          ],
+          [
+            [
+              "a"
+            ],
+            [
+              2,
+              1
+            ]
+          ]
+        ],
+        "expect": true,
+        "explanation": "Both the outer list and the inner list `[1, 2]` may be in any order."
+      },
+      {
+        "name": "every entry counts once",
+        "args": [
+          [
+            1,
+            1,
+            2
+          ],
+          [
+            1,
+            2,
+            2
+          ]
+        ],
+        "expect": false,
+        "explanation": "One `1` finds no partner, because the only `1` on the other side is taken."
+      },
+      {
+        "name": "dictionaries in a list",
+        "args": [
+          [
+            {
+              "id": 1,
+              "tags": [
+                "x",
+                "y"
+              ]
+            },
+            {
+              "id": 2,
+              "tags": []
+            }
+          ],
+          [
+            {
+              "tags": [],
+              "id": 2
+            },
+            {
+              "id": 1,
+              "tags": [
+                "y",
+                "x"
+              ]
+            }
+          ]
+        ],
+        "expect": true,
+        "explanation": "The entries change places, and so do the tags inside the first one."
+      }
+    ],
+    "hidden": [
+      {
+        "name": "true is not one",
+        "covers": [
+          "kinds"
+        ],
+        "edge": true,
+        "feedback": "A boolean was treated as a number.",
+        "args": [
+          [
+            1,
+            0
+          ],
+          [
+            false,
+            1
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "true and one in the same place",
+        "covers": [
+          "kinds"
+        ],
+        "feedback": "A boolean was treated as a number.",
+        "args": [
+          [
+            true
+          ],
+          [
+            1
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "nothing against something",
+        "covers": [
+          "once"
+        ],
+        "edge": true,
+        "args": [
+          [],
+          [
+            1
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "booleans in another order",
+        "covers": [
+          "kinds",
+          "any-order"
+        ],
+        "args": [
+          [
+            true,
+            1,
+            null
+          ],
+          [
+            null,
+            true,
+            1
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "an empty list and an empty dictionary",
+        "covers": [
+          "kinds"
+        ],
+        "edge": true,
+        "args": [
+          [
+            [],
+            {}
+          ],
+          [
+            {},
+            {}
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "nothing and false",
+        "covers": [
+          "kinds"
+        ],
+        "args": [
+          [
+            null
+          ],
+          [
+            false
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "text and number",
+        "covers": [
+          "kinds"
+        ],
+        "args": [
+          [
+            "1",
+            2
+          ],
+          [
+            2,
+            1
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "large whole numbers",
+        "covers": [
+          "numbers"
+        ],
+        "args": [
+          [
+            9007199254740993,
+            1
+          ],
+          [
+            1,
+            9007199254740992
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "a whole number and a float",
+        "covers": [
+          "numbers",
+          "any-order"
+        ],
+        "args": [
+          [
+            2,
+            1
+          ],
+          [
+            1.0000005,
+            2
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "exactly at the limit",
+        "covers": [
+          "numbers"
+        ],
+        "edge": true,
+        "args": [
+          [
+            1e-06,
+            5
+          ],
+          [
+            5,
+            0
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "a little too far apart",
+        "covers": [
+          "numbers"
+        ],
+        "feedback": "Two numbers more than 0.000001 apart were taken for the same.",
+        "args": [
+          [
+            0.0
+          ],
+          [
+            1.4e-06
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "large numbers a little apart",
+        "covers": [
+          "numbers"
+        ],
+        "feedback": "Two numbers more than 0.000001 apart were taken for the same.",
+        "args": [
+          [
+            10000.0
+          ],
+          [
+            10000.000005
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "letters in another order",
+        "covers": [
+          "any-order"
+        ],
+        "feedback": "Only lists may be in any order. A string is not a list.",
+        "args": [
+          [
+            "ab"
+          ],
+          [
+            "ba"
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "a space at the end",
+        "covers": [
+          "any-order"
+        ],
+        "feedback": "Two different strings were taken for the same.",
+        "args": [
+          [
+            "a "
+          ],
+          [
+            "a"
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "too far apart",
+        "covers": [
+          "numbers"
+        ],
+        "args": [
+          [
+            1.0,
+            2.0
+          ],
+          [
+            2.0,
+            1.000002
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "lists inside lists inside lists",
+        "covers": [
+          "any-order"
+        ],
+        "args": [
+          [
+            [
+              [
+                1,
+                2
+              ],
+              [
+                3
+              ]
+            ],
+            [
+              [
+                4
+              ]
+            ]
+          ],
+          [
+            [
+              [
+                4
+              ]
+            ],
+            [
+              [
+                3
+              ],
+              [
+                2,
+                1
+              ]
+            ]
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "lists under a key",
+        "covers": [
+          "any-order",
+          "keys"
+        ],
+        "args": [
+          {
+            "a": [
+              3,
+              1,
+              2
+            ],
+            "b": []
+          },
+          {
+            "b": [],
+            "a": [
+              1,
+              2,
+              3
+            ]
+          }
+        ],
+        "expect": true
+      },
+      {
+        "name": "the same entries in other groups",
+        "covers": [
+          "any-order"
+        ],
+        "feedback": "Entries of different inner lists were mixed.",
+        "args": [
+          [
+            [
+              1,
+              2
+            ],
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            [
+              1,
+              3
+            ],
+            [
+              2,
+              4
+            ]
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "one entry too many",
+        "covers": [
+          "once"
+        ],
+        "args": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            1,
+            1
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "one entry too few",
+        "covers": [
+          "once"
+        ],
+        "args": [
+          [
+            1,
+            2,
+            2
+          ],
+          [
+            2,
+            1
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "other repeated entries",
+        "covers": [
+          "once"
+        ],
+        "args": [
+          [
+            [
+              "a"
+            ],
+            [
+              "a"
+            ],
+            [
+              "b"
+            ]
+          ],
+          [
+            [
+              "b"
+            ],
+            [
+              "b"
+            ],
+            [
+              "a"
+            ]
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "nothing in the list",
+        "covers": [
+          "once"
+        ],
+        "edge": true,
+        "args": [
+          [],
+          []
+        ],
+        "expect": true
+      },
+      {
+        "name": "a missing key",
+        "covers": [
+          "keys"
+        ],
+        "args": [
+          [
+            {
+              "a": null
+            },
+            {
+              "b": 1
+            }
+          ],
+          [
+            {
+              "b": 1
+            },
+            {}
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "one key more on the other side",
+        "covers": [
+          "keys"
+        ],
+        "args": [
+          [
+            {}
+          ],
+          [
+            {
+              "a": 1
+            }
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "nothing under another key",
+        "covers": [
+          "keys"
+        ],
+        "args": [
+          {
+            "a": null
+          },
+          {
+            "b": null
+          }
+        ],
+        "expect": false
+      },
+      {
+        "name": "another key",
+        "covers": [
+          "keys"
+        ],
+        "args": [
+          [
+            {
+              "a": 1
+            }
+          ],
+          [
+            {
+              "b": 1
+            }
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "another value under a key",
+        "covers": [
+          "keys"
+        ],
+        "args": [
+          [
+            {
+              "a": 1,
+              "b": 2
+            }
+          ],
+          [
+            {
+              "a": 2,
+              "b": 1
+            }
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "a number that fits two places",
+        "covers": [
+          "some-order"
+        ],
+        "feedback": "The lists are the same in one order, and that order was not found.",
+        "args": [
+          [
+            0.0,
+            -6e-07
+          ],
+          [
+            -2e-07,
+            5e-07
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "the same numbers, the other way round",
+        "covers": [
+          "some-order"
+        ],
+        "feedback": "The lists are the same in one order, and that order was not found.",
+        "args": [
+          [
+            -6e-07,
+            0.0
+          ],
+          [
+            5e-07,
+            -2e-07
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "points that fit two places",
+        "covers": [
+          "some-order"
+        ],
+        "feedback": "The lists are the same in one order, and that order was not found.",
+        "args": [
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 6e-07,
+              "y": 6e-07
+            },
+            {
+              "x": 0.0,
+              "y": 1.2e-06
+            }
+          ],
+          [
+            {
+              "x": 6e-07,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 6e-07
+            },
+            {
+              "x": 6e-07,
+              "y": 1.2e-06
+            }
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "points in a ring",
+        "covers": [
+          "some-order"
+        ],
+        "feedback": "The lists are the same in one order, and that order was not found.",
+        "args": [
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-06,
+              "y": 1.2e-06
+            },
+            {
+              "x": 0.0,
+              "y": 1.2e-06
+            }
+          ],
+          [
+            {
+              "x": 6e-07,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-06,
+              "y": 6e-07
+            },
+            {
+              "x": 6e-07,
+              "y": 1.2e-06
+            },
+            {
+              "x": 0.0,
+              "y": 6e-07
+            }
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "every point fits somewhere, but not all at once",
+        "covers": [
+          "some-order",
+          "once"
+        ],
+        "feedback": "Two entries shared one partner.",
+        "args": [
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 1.2e-06
+            },
+            {
+              "x": 5.4e-06,
+              "y": 5.4e-06
+            },
+            {
+              "x": 5.4e-06,
+              "y": 5.4e-06
+            }
+          ],
+          [
+            {
+              "x": 0.0,
+              "y": 6e-07
+            },
+            {
+              "x": 5.4e-06,
+              "y": 5.4e-06
+            },
+            {
+              "x": 5.4e-06,
+              "y": 5.4e-06
+            },
+            {
+              "x": 5.4e-06,
+              "y": 5.4e-06
+            }
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "many have to move",
+        "covers": [
+          "some-order"
+        ],
+        "args": [
+          [
+            {
+              "x": 6e-07,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 5.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 8.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.02e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.08e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.14e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.26e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.32e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.38e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.44e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.5e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.56e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.62e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.68e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.74e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.86e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.92e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.98e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.04e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.1e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.16e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.22e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.28e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.34e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.46e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.52e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.58e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.64e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.7e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.76e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.82e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.88e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.94e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.06e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.12e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.18e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.24e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.36e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.42e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.48e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.54e-05,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            }
+          ],
+          [
+            {
+              "x": 3.54e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.48e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.42e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.36e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.24e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.18e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.12e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.06e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.94e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.88e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.82e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.76e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.7e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.64e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.58e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.52e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.46e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.34e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.28e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.22e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.16e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.1e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.04e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.98e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.92e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.86e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.74e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.68e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.62e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.56e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.5e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.44e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.38e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.32e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.26e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.14e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.08e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.02e-05,
+              "y": 0.0
+            },
+            {
+              "x": 9.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9e-06,
+              "y": 0.0
+            },
+            {
+              "x": 8.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 5.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3e-06,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6e-07,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            }
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "a long row in which everybody moves",
+        "covers": [
+          "some-order"
+        ],
+        "args": [
+          [
+            {
+              "x": 6e-07,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 5.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 8.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.02e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.08e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.14e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.26e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.32e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.38e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.44e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.5e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.56e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.62e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.68e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.74e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.86e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.92e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.98e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.04e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.1e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.16e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.22e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.28e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.34e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.46e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.52e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.58e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.64e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.7e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.76e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.82e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.88e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.94e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.06e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.12e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.18e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.24e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.36e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.42e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.48e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.54e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.6e-05,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            }
+          ],
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 6e-07,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 5.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 8.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.02e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.08e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.14e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.26e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.32e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.38e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.44e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.5e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.56e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.62e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.68e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.74e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.86e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.92e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.98e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.04e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.1e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.16e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.22e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.28e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.34e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.46e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.52e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.58e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.64e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.7e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.76e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.82e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.88e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.94e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.06e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.12e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.18e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.24e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.36e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.42e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.48e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.54e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.6e-05,
+              "y": 0.0
+            }
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "a long row with one gap",
+        "covers": [
+          "some-order",
+          "once"
+        ],
+        "args": [
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 8.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.08e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.2e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.32e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.44e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.56e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.68e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.92e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.04e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.16e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.28e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.4e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.52e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.64e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.76e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.88e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.12e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.24e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.36e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.48e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.6e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.72e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.84e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.96e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.08e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.2e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.32e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.44e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.56e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.68e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.8e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.92e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.04e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.16e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.28e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.4e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.52e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.64e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.76e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.88e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.12e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.24e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.36e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.48e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.6e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.72e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.84e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.96e-05,
+              "y": 0.0
+            },
+            {
+              "x": 7.08e-05,
+              "y": 0.0
+            }
+          ],
+          [
+            {
+              "x": 6e-07,
+              "y": 0.0
+            },
+            {
+              "x": 1.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 3e-06,
+              "y": 0.0
+            },
+            {
+              "x": 4.2e-06,
+              "y": 0.0
+            },
+            {
+              "x": 5.4e-06,
+              "y": 0.0
+            },
+            {
+              "x": 6.6e-06,
+              "y": 0.0
+            },
+            {
+              "x": 7.8e-06,
+              "y": 0.0
+            },
+            {
+              "x": 9e-06,
+              "y": 0.0
+            },
+            {
+              "x": 1.02e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.14e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.26e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.38e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.5e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.62e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.74e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.86e-05,
+              "y": 0.0
+            },
+            {
+              "x": 1.98e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.1e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.22e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.34e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.46e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.58e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.7e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.82e-05,
+              "y": 0.0
+            },
+            {
+              "x": 2.94e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.06e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.18e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.42e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.54e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.66e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.78e-05,
+              "y": 0.0
+            },
+            {
+              "x": 3.9e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.02e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.14e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.26e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.38e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.5e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.62e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.74e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.86e-05,
+              "y": 0.0
+            },
+            {
+              "x": 4.98e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.1e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.22e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.34e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.46e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.58e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.7e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.82e-05,
+              "y": 0.0
+            },
+            {
+              "x": 5.94e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.06e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.18e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.3e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.42e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.54e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.66e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.78e-05,
+              "y": 0.0
+            },
+            {
+              "x": 6.9e-05,
+              "y": 0.0
+            },
+            {
+              "x": 7.02e-05,
+              "y": 0.0
+            },
+            {
+              "x": 0.0003,
+              "y": 0.0
+            }
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "many equal points and too few partners",
+        "covers": [
+          "in-time",
+          "once"
+        ],
+        "feedback": "It took too long, or two entries shared one partner.",
+        "args": [
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            }
+          ],
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 3e-06,
+              "y": 3e-06
+            },
+            {
+              "x": 3e-06,
+              "y": 3e-06
+            }
+          ]
+        ],
+        "expect": false
+      },
+      {
+        "name": "a crowd in which two have little choice",
+        "covers": [
+          "in-time",
+          "some-order"
+        ],
+        "args": [
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 6e-07
+            },
+            {
+              "x": 6e-07,
+              "y": 0.0
+            }
+          ],
+          [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 6e-07,
+              "y": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 6e-07
+            },
+            {
+              "x": 6e-07,
+              "y": 6e-07
+            },
+            {
+              "x": 6e-07,
+              "y": 6e-07
+            }
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "two hundred entries that all fit",
+        "covers": [
+          "in-time"
+        ],
+        "args": [
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        ],
+        "expect": true
+      },
+      {
+        "name": "a deep answer",
+        "covers": [
+          "any-order"
+        ],
+        "args": [
+          [
+            [
+              [
+                [
+                  [
+                    [
+                      1
+                    ],
+                    2
+                  ],
+                  3
+                ],
+                4
+              ],
+              5
+            ],
+            6
+          ],
+          [
+            6,
+            [
+              5,
+              [
+                4,
+                [
+                  3,
+                  [
+                    2,
+                    [
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "expect": true
+      }
+    ]
+  },
+  "reference_solution": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits):\n    \"\"\"Can every entry i get a partner of its own from fits[i]?\"\"\"\n    owner = {}\n\n    def place(i, asked):\n        for j in fits[i]:\n            if j not in asked:\n                asked.add(j)\n                if j not in owner or place(owner[j], asked):\n                    owner[j] = i\n                    return True\n        return False\n\n    return all(place(i, set()) for i in range(len(fits)))\n",
+  "takeaway": "\"About equal\" is not a kind of equality: a can be close to b, and b to c, while a and c are far apart. So nothing can be sorted or grouped by it, and the first partner that fits may be the wrong one. When things have to be paired and one thing can fit several places, let earlier choices be changed: that is matching. Assigning people to shifts, orders to drivers or reviewers to papers has the same shape.",
+  "explanation": "**Why the earlier solution no longer works:** it compares entry 0 with entry 0. Now nobody knows which entries belong together, and finding that out is the whole problem.\n\n**Tempting: take the first entry that fits.** Without a tolerance this is right. With one it is not. Take `want = [0, -0.6]` and `got = [-0.2, 0.5]`, in millionths:\n\n1. `0` fits both. It takes `-0.2`.\n2. `-0.6` fits only `-0.2`, which is taken. The answer is \"different\".\n3. But `0` could have taken `0.5`.\n\n**Sorting first** helps for plain numbers. It fails for points, for lists inside lists, and wherever values of different kinds meet.\n\n**Why this works:** first note for each entry which partners fit. Then place the entries one by one. If every fitting partner is taken, ask its owner to take another one, who may ask the next owner. Each search asks nobody twice, so it is short. If it finds nothing, no order exists at all: the entries that were asked have fewer partners than they are.\n\n**Trying all orders** is right as well, but 24 equal points already have more orders than anybody can wait for.\n\n**The price:** all pairs are compared, so two lists with n entries need n² comparisons. Without floats one could give each value a normal form and count those.",
+  "wrong_solutions": [
+    {
+      "why": "The solution for lists in order: compares entry by entry",
+      "breaks": [
+        "any-order"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and all(same(w, g) for w, g in zip(want, got))\n    return want == got\n\n\ndef pairs_up(fits):\n    \"\"\"Can every entry i get a partner of its own from fits[i]?\"\"\"\n    owner = {}\n\n    def place(i, asked):\n        for j in fits[i]:\n            if j not in asked:\n                asked.add(j)\n                if j not in owner or place(owner[j], asked):\n                    owner[j] = i\n                    return True\n        return False\n\n    return all(place(i, set()) for i in range(len(fits)))\n"
+    },
+    {
+      "why": "Takes the first partner that fits and never changes its mind",
+      "breaks": [
+        "some-order"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits):\n    used = set()\n    for places in fits:\n        free = [j for j in places if j not in used]\n        if not free:\n            return False\n        used.add(free[0])\n    return True\n"
+    },
+    {
+      "why": "Lets the entries with the fewest partners choose first, and never changes its mind",
+      "breaks": [
+        "some-order"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits):\n    used = set()\n    for places in sorted(fits, key=len):\n        free = [j for j in places if j not in used]\n        if not free:\n            return False\n        used.add(free[0])\n    return True\n"
+    },
+    {
+      "why": "Sorts both lists by their text and compares entry by entry",
+      "breaks": [
+        "some-order"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and all(same(w, g) for w, g in zip(sorted(want, key=repr), sorted(got, key=repr)))\n    return want == got\n\n\ndef pairs_up(fits):\n    \"\"\"Can every entry i get a partner of its own from fits[i]?\"\"\"\n    owner = {}\n\n    def place(i, asked):\n        for j in fits[i]:\n            if j not in asked:\n                asked.add(j)\n                if j not in owner or place(owner[j], asked):\n                    owner[j] = i\n                    return True\n        return False\n\n    return all(place(i, set()) for i in range(len(fits)))\n"
+    },
+    {
+      "why": "Rounds the numbers, sorts and compares, so close numbers can fall on two sides of a limit",
+      "breaks": [
+        "some-order",
+        "numbers"
+      ],
+      "code": "def normal(value):\n    if isinstance(value, bool) or value is None or isinstance(value, str):\n        return repr(value)\n    if isinstance(value, (int, float)):\n        return repr(round(float(value), 6) + 0.0)\n    if isinstance(value, dict):\n        return \"{\" + \",\".join(f\"{key!r}:{normal(value[key])}\" for key in sorted(value)) + \"}\"\n    return \"[\" + \",\".join(sorted(normal(entry) for entry in value)) + \"]\"\n\n\ndef same(want, got):\n    return normal(want) == normal(got)\n"
+    },
+    {
+      "why": "Asks only whether every entry fits somewhere, so two can share one partner",
+      "breaks": [
+        "once"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and all(any(same(w, g) for g in got) for w in want) and all(any(same(w, g) for w in want) for g in got)\n    return want == got\n\n\ndef pairs_up(fits):\n    \"\"\"Can every entry i get a partner of its own from fits[i]?\"\"\"\n    owner = {}\n\n    def place(i, asked):\n        for j in fits[i]:\n            if j not in asked:\n                asked.add(j)\n                if j not in owner or place(owner[j], asked):\n                    owner[j] = i\n                    return True\n        return False\n\n    return all(place(i, set()) for i in range(len(fits)))\n"
+    },
+    {
+      "why": "Tries one order after the other",
+      "breaks": [
+        "in-time"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits, used=()):\n    if len(used) == len(fits):\n        return True\n    return any(pairs_up(fits, (*used, j)) for j in fits[len(used)] if j not in used)\n"
+    },
+    {
+      "why": "Asks only the first owner to move, not the next ones",
+      "breaks": [
+        "some-order"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits):\n    owner = {}\n    for i, places in enumerate(fits):\n        j = next((j for j in places if j not in owner), None)\n        if j is None:\n            for taken in places:\n                other = next((k for k in fits[owner[taken]] if k not in owner), None)\n                if other is not None:\n                    owner[other], j = owner[taken], taken\n                    break\n            else:\n                return False\n        owner[j] = i\n    return True\n"
+    },
+    {
+      "why": "Forgets the length, so an extra entry on one side is not noticed",
+      "breaks": [
+        "once"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits):\n    \"\"\"Can every entry i get a partner of its own from fits[i]?\"\"\"\n    owner = {}\n\n    def place(i, asked):\n        for j in fits[i]:\n            if j not in asked:\n                asked.add(j)\n                if j not in owner or place(owner[j], asked):\n                    owner[j] = i\n                    return True\n        return False\n\n    return all(place(i, set()) for i in range(len(fits)))\n"
+    },
+    {
+      "why": "Checks for numbers before booleans",
+      "breaks": [
+        "kinds"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits):\n    \"\"\"Can every entry i get a partner of its own from fits[i]?\"\"\"\n    owner = {}\n\n    def place(i, asked):\n        for j in fits[i]:\n            if j not in asked:\n                asked.add(j)\n                if j not in owner or place(owner[j], asked):\n                    owner[j] = i\n                    return True\n        return False\n\n    return all(place(i, set()) for i in range(len(fits)))\n"
+    },
+    {
+      "why": "Compares all numbers with a tolerance",
+      "breaks": [
+        "numbers"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(float(want) - float(got)) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return want.keys() == got.keys() and all(same(want[key], got[key]) for key in want)\n    if isinstance(want, list):\n        return len(want) == len(got) and pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits):\n    \"\"\"Can every entry i get a partner of its own from fits[i]?\"\"\"\n    owner = {}\n\n    def place(i, asked):\n        for j in fits[i]:\n            if j not in asked:\n                asked.add(j)\n                if j not in owner or place(owner[j], asked):\n                    owner[j] = i\n                    return True\n        return False\n\n    return all(place(i, set()) for i in range(len(fits)))\n"
+    },
+    {
+      "why": "Treats a missing key like None",
+      "breaks": [
+        "keys"
+      ],
+      "code": "def same(want, got) -> bool:\n    \"\"\"Return whether both are the same answer. Lists may be in any order.\"\"\"\n    if isinstance(want, bool) or isinstance(got, bool):\n        return want is got\n    if isinstance(want, (int, float)) and isinstance(got, (int, float)):\n        return abs(want - got) <= 0.000001  # whole numbers are at least 1 apart, or equal\n    if type(want) is not type(got):\n        return False\n    if isinstance(want, dict):\n        return all(same(want.get(key), got.get(key)) for key in want.keys() | got.keys())\n    if isinstance(want, list):\n        return len(want) == len(got) and pairs_up([[j for j, g in enumerate(got) if same(w, g)] for w in want])\n    return want == got\n\n\ndef pairs_up(fits):\n    \"\"\"Can every entry i get a partner of its own from fits[i]?\"\"\"\n    owner = {}\n\n    def place(i, asked):\n        for j in fits[i]:\n            if j not in asked:\n                asked.add(j)\n                if j not in owner or place(owner[j], asked):\n                    owner[j] = i\n                    return True\n        return False\n\n    return all(place(i, set()) for i in range(len(fits)))\n"
+    }
+  ],
+  "generated_by": "Claude Code",
+  "time_limit_s": 4,
+  "provenance": {
+    "repo": "CodeProbe",
+    "commit": "9d8e9d39bf7df32f467bbe172b9b3e3454071401",
+    "sources": [
+      {
+        "file": "codeprobe/sandbox.py",
+        "symbol": "equal",
+        "note": "compares values by kind, with a tolerance for floats"
+      },
+      {
+        "file": "codeprobe/exercise.schema.json",
+        "symbol": "expect_any",
+        "note": "lists the allowed answers when several are right"
+      }
+    ],
+    "abstraction": "Keeps the rules of `sandbox.equal`: booleans are no numbers, whole numbers are exact, floats have a tolerance. Lists in any order are an addition. The repository avoids the question: an exercise must define one order, or list every allowed answer in `expect_any`."
+  }
+}

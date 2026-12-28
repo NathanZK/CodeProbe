@@ -6,7 +6,7 @@ from importlib.resources import files
 
 from jsonschema import Draft202012Validator
 
-from . import mutation, sandbox, store
+from . import learning, mutation, sandbox, store
 from .store import UserError
 
 EXERCISE_SCHEMA = json.loads(files(__package__).joinpath("exercise.schema.json").read_text())
@@ -116,6 +116,9 @@ def validate(ex, unverified=False):
     if ex["schema_version"] == 2:
         errors += [f"public case {c['name']!r} needs an explanation: why is this the result?" for c in public if not c.get("explanation")]
     errors += untraced(ex)
+    original = None
+    if ex.get("harder") and ex["schema_version"] == 1:
+        errors.append("harder: needs schema_version 2, where every rule is named")
     if ex["schema_version"] == 2:
         others = {e["id"]: e for e in store.exercises() if e["id"] != ex["id"] and e["provenance"]["repo"] == ex["provenance"]["repo"]}
         same = [i for i, e in others.items() if e["concepts"][0] == ex["concepts"][0]]
@@ -123,6 +126,9 @@ def validate(ex, unverified=False):
             errors.append(f"{same[0]} already practises {ex['concepts'][0]}. If this one requires a different behaviour, set variant_of and adds; if not, it is a duplicate")
         if "variant_of" in ex and ex["variant_of"] not in others and not unverified:
             errors.append(f"variant_of: {ex['variant_of']} is not published")
+        original = others.get(ex["variant_of"]) if ex.get("harder") else None
+        if original and learning.LEVELS.index(ex["difficulty"]) < learning.LEVELS.index(original["difficulty"]):
+            errors.append(f"harder: this is labelled {ex['difficulty']}, but its original is {original['difficulty']}")
     racing = [c["name"] for c in public + hidden if any("race" in s for s in sandbox.steps_of(ex, c))]
     if ex.get("concurrent") and not racing:
         errors.append("concurrent exercises need at least one case with a race step")
@@ -192,6 +198,17 @@ def validate(ex, unverified=False):
             if not {c["name"] for c in hidden if r in c.get("covers", [])} & set(caught):
                 errors.append(f"requirement {r}: the hidden cases covering it accept wrong_solutions[{i}], which breaks it")
         only_by_race |= bool(caught) and set(caught) <= set(racing)
+    if original:
+        rivals = [e["id"] for e in store.exercises() if e.get("harder") and e["variant_of"] == original["id"] and e["id"] != ex["id"]]
+        if rivals:
+            report["warnings"].append(f"{original['id']} already has a harder version: {', '.join(rivals)}. Publish another one only if something else about the world changes")
+        result = sandbox.grade(ex, original["reference_solution"], hidden=True)
+        report["earlier_solution"] = {"passed": result["passed"], "total": result["total"], "rejected_by": [c["name"] for c in result["cases"] if c["status"] != "pass"]}
+        if result["status"] == "accepted":
+            errors.append(f"harder: the reference solution of {original['id']} already passes every case, so nothing has to be worked out again")
+        elif result["passed"] == 0:
+            report["warnings"].append(f"the reference solution of {original['id']} passes no case, so this shows nothing about whether its design still works. "
+                                      "Make sure that one wrong solution is that design, adapted to the new interface")
     if ex.get("concurrent") and not only_by_race:
         errors.append("concurrent exercises need a wrong solution that only race cases catch")
     if not errors:
@@ -263,6 +280,10 @@ def failure(case):
     return text
 
 
+NEXT = ("One step is left: could this problem go further? Follow 'A harder version' in the guide. If one change to its world makes a problem worth solving, "
+        "write and publish it. If the problem is complete as it is, say why: no-harder {id} --reason \"...\", or no_harder_version. Both are good answers.")
+
+
 def publish(ex, reason=None, unverified=False, replace=False, answer=True):
     report = validate(ex, unverified)
     if not report["ok"]:
@@ -278,11 +299,14 @@ def publish(ex, reason=None, unverified=False, replace=False, answer=True):
             report["errors"].append(f"exercise id {ex['id']!r} is taken by a different exercise; choose a new id")
             return {**report, "ok": False, "published": False}
     store.save_mutation(ex["id"], report["mutation"]["rejected"], report["mutation"]["total"])
-    return {**report, "published": True, "id": ex["id"], "answered_session": answer and is_new and store.answer_session(ex["id"], reason)}
+    done = {**report, "published": True, "id": ex["id"], "answered_session": answer and is_new and store.answer_session(ex["id"], reason)}
+    settled = ex.get("harder") or store.exercise(ex["id"]).get("no_harder") or any(e.get("harder") and e["variant_of"] == ex["id"] for e in store.exercises())
+    return done if settled else {**done, "next": NEXT.format(id=ex["id"])}
 
 
 def identical(a, b):
-    """Like ==, but 1, 1.0 and True are different."""
+    """Like ==, but 1, 1.0 and True are different. Whether a harder version is worth doing is said about an exercise, not part of it."""
+    a, b = ({k: v for k, v in ex.items() if k != "no_harder"} for ex in (a, b))
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 

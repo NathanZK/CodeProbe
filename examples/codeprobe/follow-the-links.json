@@ -1,0 +1,704 @@
+{
+  "schema_version": 2,
+  "id": "follow-the-links",
+  "title": "Inside the Folder, Links Included",
+  "difficulty": "medium",
+  "variant_of": "stay-inside-the-folder",
+  "harder": true,
+  "adds": "The disk now has links: a name can stand for another place, inside the folder or outside it.",
+  "concepts": [
+    "path-containment"
+  ],
+  "learning_objectives": [
+    "Decide about the place a path really reaches, not about its text",
+    "Follow a path whose parts can change where the rest of it leads"
+  ],
+  "statement": "A small web server delivers the files of one folder, and nothing else on the computer. This time the disk has **links**: names that stand for another place.\n\nImplement `locate(folder, request, links)`. `folder` is the absolute path of the folder, and `request` is the path from the browser. `links` is a dictionary with every link on the disk: from the absolute path of the link to its target. Return the real path of the file to deliver, or `None` if the request must be refused.\n\nLinks work as on any Unix system:\n\n- Whenever a path arrives at a link, it goes on at the target instead. That holds for every part of the path, also for the last one, and for paths inside targets.\n- A target that starts with `/` is an absolute path. Any other target starts in the folder that contains the link.\n- `..` means the folder above the one that has really been reached.\n- A name that is not in `links` is an ordinary file or folder. Whether it exists does not matter here.\n- Some links lead round in circles, so that a path never arrives. Such a request is refused.\n\nEverything else is as it would be without links:\n\n- The request is relative to the folder, whether or not it starts with `/`.\n- `.` means the same folder. Empty parts, as in `a//b`, mean nothing. `..` at the top of the disk (`/`) stays there.\n- In the request, `%` and two hexadecimal digits stand for a character: `%2e` is a dot and `%2F` is a slash. The request is decoded **once**. A `%` that is not followed by two hexadecimal digits stands for itself. Targets are not encoded.\n- A request may leave the folder on its way, as long as the file it finally reaches is below the folder.\n- The folder itself is not a file, so a request that ends there is refused.\n\nThe returned path contains no links and no `.`, `..` or empty parts.",
+  "constraints": [
+    "`folder` starts with `/`, has no `.`, `..` or empty parts, does not end with `/`, and no part of it is a link",
+    "The keys of `links` have no `.`, `..` or empty parts. Each is the place where the link really is, so no folder above it is a link",
+    "A request that arrives follows at most 100 links on its way, counting a link each time it is followed",
+    "Only decode characters from `%00` to `%7f`; other codes do not occur",
+    "At most 1000 characters in a request or a target; no target is empty"
+  ],
+  "requirements": [
+    {
+      "id": "follow",
+      "text": "Every link on the way is followed, also the last part and links inside targets"
+    },
+    {
+      "id": "reached",
+      "text": "`..` and relative targets start from the place that was really reached"
+    },
+    {
+      "id": "inside",
+      "text": "Only the place that is finally reached decides whether a request is refused"
+    },
+    {
+      "id": "circle",
+      "text": "A path that never arrives is refused; following the same link twice is no circle"
+    },
+    {
+      "id": "decode",
+      "text": "The request is decoded exactly once, and targets are not decoded"
+    }
+  ],
+  "entry": {
+    "kind": "function",
+    "name": "locate"
+  },
+  "starter_code": "def locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    ...\n",
+  "hints": [
+    "Take `docs/../a.txt`, where `docs` is a link to `/data/manual`. Which folder is `..` here, and at which moment can you know that?",
+    "You cannot tidy up the text first and look at links later. What do you know after each single part?",
+    "Keep two things: the place reached so far, and the parts that are still to come. What does a link do to each of them? How can you tell that you will never arrive?"
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "a link to a folder inside",
+        "explanation": "`docs` is a link, so the path goes on in `manual/v2`, which starts in the folder that contains the link. `intro.html` is looked for there.",
+        "args": [
+          "/srv/site",
+          "docs/intro.html",
+          {
+            "/srv/site/docs": "manual/v2"
+          }
+        ],
+        "expect": "/srv/site/manual/v2/intro.html"
+      },
+      {
+        "name": "a link that leads outside",
+        "explanation": "The request looks harmless, but the file it reaches is `/home/ann/notes.txt`.",
+        "args": [
+          "/srv/site",
+          "home/notes.txt",
+          {
+            "/srv/site/home": "/home/ann"
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "no links on the way",
+        "explanation": "Only `/srv/site/b` is a link. `/srv/site/a/b` is an ordinary folder, and `..` leads back to `a`.",
+        "args": [
+          "/srv/site",
+          "a//b/../c.txt",
+          {
+            "/srv/site/b": "/etc"
+          }
+        ],
+        "expect": "/srv/site/a/c.txt"
+      }
+    ],
+    "hidden": [
+      {
+        "name": "the folder above a link's target",
+        "covers": [
+          "reached"
+        ],
+        "feedback": "`..` after a link led to the wrong folder.",
+        "args": [
+          "/srv/site",
+          "docs/../index.html",
+          {
+            "/srv/site/docs": "manual/v2"
+          }
+        ],
+        "expect": "/srv/site/manual/index.html"
+      },
+      {
+        "name": "text that stays inside while the path does not",
+        "covers": [
+          "reached",
+          "inside"
+        ],
+        "edge": true,
+        "feedback": "A file outside the folder was delivered.",
+        "args": [
+          "/srv/site",
+          "docs/../secret.txt",
+          {
+            "/srv/site/docs": "/etc/app"
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "outside and back",
+        "covers": [
+          "reached",
+          "inside"
+        ],
+        "feedback": "The request ends inside the folder.",
+        "args": [
+          "/srv/site",
+          "shared/../site/a.txt",
+          {
+            "/srv/site/shared": "/srv/shared"
+          }
+        ],
+        "expect": "/srv/site/a.txt"
+      },
+      {
+        "name": "a file that is a link",
+        "covers": [
+          "follow"
+        ],
+        "feedback": "The last part of a path can be a link too.",
+        "args": [
+          "/srv/site",
+          "latest.txt",
+          {
+            "/srv/site/latest.txt": "2024/report.txt"
+          }
+        ],
+        "expect": "/srv/site/2024/report.txt"
+      },
+      {
+        "name": "a file that is a link to the outside",
+        "covers": [
+          "follow",
+          "inside"
+        ],
+        "edge": true,
+        "feedback": "A file outside the folder was delivered.",
+        "args": [
+          "/srv/site",
+          "passwords",
+          {
+            "/srv/site/passwords": "/etc/passwd"
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "a target that starts in a deeper folder",
+        "covers": [
+          "reached"
+        ],
+        "feedback": "A relative target starts in the folder that contains the link.",
+        "args": [
+          "/srv/site",
+          "x/l/f.txt",
+          {
+            "/srv/site/x/l": "../y"
+          }
+        ],
+        "expect": "/srv/site/y/f.txt"
+      },
+      {
+        "name": "a target that passes another link",
+        "covers": [
+          "follow"
+        ],
+        "feedback": "Targets can contain links.",
+        "args": [
+          "/srv/site",
+          "a/f.txt",
+          {
+            "/srv/site/a": "b/c",
+            "/srv/site/b": "real"
+          }
+        ],
+        "expect": "/srv/site/real/c/f.txt"
+      },
+      {
+        "name": "a link outside that leads back in",
+        "covers": [
+          "follow",
+          "inside"
+        ],
+        "feedback": "Links outside the folder count as well.",
+        "args": [
+          "/srv/site",
+          "l/in/f.txt",
+          {
+            "/srv/site/l": "/data",
+            "/data/in": "/srv/site/pub"
+          }
+        ],
+        "expect": "/srv/site/pub/f.txt"
+      },
+      {
+        "name": "a link to the folder itself",
+        "covers": [
+          "inside"
+        ],
+        "edge": true,
+        "feedback": "The folder itself is not a file.",
+        "args": [
+          "/srv/site",
+          "me",
+          {
+            "/srv/site/me": "."
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "through a link to the folder itself",
+        "covers": [
+          "follow",
+          "circle"
+        ],
+        "feedback": "Following a link twice is allowed.",
+        "args": [
+          "/srv/site",
+          "me/me/a.txt",
+          {
+            "/srv/site/me": "."
+          }
+        ],
+        "expect": "/srv/site/a.txt"
+      },
+      {
+        "name": "the same link twice",
+        "covers": [
+          "circle"
+        ],
+        "feedback": "Following a link twice is allowed.",
+        "args": [
+          "/srv/site",
+          "l/../l/f.txt",
+          {
+            "/srv/site/l": "d"
+          }
+        ],
+        "expect": "/srv/site/d/f.txt"
+      },
+      {
+        "name": "two links that point at each other",
+        "covers": [
+          "circle"
+        ],
+        "edge": true,
+        "args": [
+          "/srv/site",
+          "a/f.txt",
+          {
+            "/srv/site/a": "b",
+            "/srv/site/b": "a"
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "a circle that gets longer each time",
+        "covers": [
+          "circle"
+        ],
+        "edge": true,
+        "args": [
+          "/srv/site",
+          "a",
+          {
+            "/srv/site/a": "x/../a/y"
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "a hundred links in a row",
+        "covers": [
+          "circle",
+          "follow"
+        ],
+        "feedback": "A path with up to 100 links arrives.",
+        "args": [
+          "/srv/site",
+          "n0/f.txt",
+          {
+            "/srv/site/n0": "././././././././././././n1",
+            "/srv/site/n1": "././././././././././././n2",
+            "/srv/site/n2": "././././././././././././n3",
+            "/srv/site/n3": "././././././././././././n4",
+            "/srv/site/n4": "././././././././././././n5",
+            "/srv/site/n5": "././././././././././././n6",
+            "/srv/site/n6": "././././././././././././n7",
+            "/srv/site/n7": "././././././././././././n8",
+            "/srv/site/n8": "././././././././././././n9",
+            "/srv/site/n9": "././././././././././././n10",
+            "/srv/site/n10": "././././././././././././n11",
+            "/srv/site/n11": "././././././././././././n12",
+            "/srv/site/n12": "././././././././././././n13",
+            "/srv/site/n13": "././././././././././././n14",
+            "/srv/site/n14": "././././././././././././n15",
+            "/srv/site/n15": "././././././././././././n16",
+            "/srv/site/n16": "././././././././././././n17",
+            "/srv/site/n17": "././././././././././././n18",
+            "/srv/site/n18": "././././././././././././n19",
+            "/srv/site/n19": "././././././././././././n20",
+            "/srv/site/n20": "././././././././././././n21",
+            "/srv/site/n21": "././././././././././././n22",
+            "/srv/site/n22": "././././././././././././n23",
+            "/srv/site/n23": "././././././././././././n24",
+            "/srv/site/n24": "././././././././././././n25",
+            "/srv/site/n25": "././././././././././././n26",
+            "/srv/site/n26": "././././././././././././n27",
+            "/srv/site/n27": "././././././././././././n28",
+            "/srv/site/n28": "././././././././././././n29",
+            "/srv/site/n29": "././././././././././././n30",
+            "/srv/site/n30": "././././././././././././n31",
+            "/srv/site/n31": "././././././././././././n32",
+            "/srv/site/n32": "././././././././././././n33",
+            "/srv/site/n33": "././././././././././././n34",
+            "/srv/site/n34": "././././././././././././n35",
+            "/srv/site/n35": "././././././././././././n36",
+            "/srv/site/n36": "././././././././././././n37",
+            "/srv/site/n37": "././././././././././././n38",
+            "/srv/site/n38": "././././././././././././n39",
+            "/srv/site/n39": "././././././././././././n40",
+            "/srv/site/n40": "././././././././././././n41",
+            "/srv/site/n41": "././././././././././././n42",
+            "/srv/site/n42": "././././././././././././n43",
+            "/srv/site/n43": "././././././././././././n44",
+            "/srv/site/n44": "././././././././././././n45",
+            "/srv/site/n45": "././././././././././././n46",
+            "/srv/site/n46": "././././././././././././n47",
+            "/srv/site/n47": "././././././././././././n48",
+            "/srv/site/n48": "././././././././././././n49",
+            "/srv/site/n49": "././././././././././././n50",
+            "/srv/site/n50": "././././././././././././n51",
+            "/srv/site/n51": "././././././././././././n52",
+            "/srv/site/n52": "././././././././././././n53",
+            "/srv/site/n53": "././././././././././././n54",
+            "/srv/site/n54": "././././././././././././n55",
+            "/srv/site/n55": "././././././././././././n56",
+            "/srv/site/n56": "././././././././././././n57",
+            "/srv/site/n57": "././././././././././././n58",
+            "/srv/site/n58": "././././././././././././n59",
+            "/srv/site/n59": "././././././././././././n60",
+            "/srv/site/n60": "././././././././././././n61",
+            "/srv/site/n61": "././././././././././././n62",
+            "/srv/site/n62": "././././././././././././n63",
+            "/srv/site/n63": "././././././././././././n64",
+            "/srv/site/n64": "././././././././././././n65",
+            "/srv/site/n65": "././././././././././././n66",
+            "/srv/site/n66": "././././././././././././n67",
+            "/srv/site/n67": "././././././././././././n68",
+            "/srv/site/n68": "././././././././././././n69",
+            "/srv/site/n69": "././././././././././././n70",
+            "/srv/site/n70": "././././././././././././n71",
+            "/srv/site/n71": "././././././././././././n72",
+            "/srv/site/n72": "././././././././././././n73",
+            "/srv/site/n73": "././././././././././././n74",
+            "/srv/site/n74": "././././././././././././n75",
+            "/srv/site/n75": "././././././././././././n76",
+            "/srv/site/n76": "././././././././././././n77",
+            "/srv/site/n77": "././././././././././././n78",
+            "/srv/site/n78": "././././././././././././n79",
+            "/srv/site/n79": "././././././././././././n80",
+            "/srv/site/n80": "././././././././././././n81",
+            "/srv/site/n81": "././././././././././././n82",
+            "/srv/site/n82": "././././././././././././n83",
+            "/srv/site/n83": "././././././././././././n84",
+            "/srv/site/n84": "././././././././././././n85",
+            "/srv/site/n85": "././././././././././././n86",
+            "/srv/site/n86": "././././././././././././n87",
+            "/srv/site/n87": "././././././././././././n88",
+            "/srv/site/n88": "././././././././././././n89",
+            "/srv/site/n89": "././././././././././././n90",
+            "/srv/site/n90": "././././././././././././n91",
+            "/srv/site/n91": "././././././././././././n92",
+            "/srv/site/n92": "././././././././././././n93",
+            "/srv/site/n93": "././././././././././././n94",
+            "/srv/site/n94": "././././././././././././n95",
+            "/srv/site/n95": "././././././././././././n96",
+            "/srv/site/n96": "././././././././././././n97",
+            "/srv/site/n97": "././././././././././././n98",
+            "/srv/site/n98": "././././././././././././n99",
+            "/srv/site/n99": "end"
+          }
+        ],
+        "expect": "/srv/site/end/f.txt"
+      },
+      {
+        "name": "a neighbour with a similar name",
+        "covers": [
+          "inside"
+        ],
+        "edge": true,
+        "feedback": "A file outside the folder was delivered.",
+        "args": [
+          "/srv/site",
+          "l/f.txt",
+          {
+            "/srv/site/l": "../site-old"
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "an encoded link name",
+        "covers": [
+          "decode"
+        ],
+        "args": [
+          "/srv/site",
+          "%6cink/a.txt",
+          {
+            "/srv/site/link": "d"
+          }
+        ],
+        "expect": "/srv/site/d/a.txt"
+      },
+      {
+        "name": "a target with a percent sign",
+        "covers": [
+          "decode"
+        ],
+        "edge": true,
+        "feedback": "Targets are not encoded.",
+        "args": [
+          "/srv/site",
+          "l/a.txt",
+          {
+            "/srv/site/l": "50%25/x"
+          }
+        ],
+        "expect": "/srv/site/50%25/x/a.txt"
+      },
+      {
+        "name": "a request that decodes to a code",
+        "covers": [
+          "decode"
+        ],
+        "edge": true,
+        "feedback": "The request is decoded once.",
+        "args": [
+          "/srv/site",
+          "%2561.txt",
+          {
+            "/srv/site/a.txt": "/etc/passwd"
+          }
+        ],
+        "expect": "/srv/site/%61.txt"
+      },
+      {
+        "name": "above the top of the disk",
+        "covers": [
+          "reached"
+        ],
+        "edge": true,
+        "args": [
+          "/srv/site",
+          "root/../../srv/site/f.txt",
+          {
+            "/srv/site/root": "/"
+          }
+        ],
+        "expect": "/srv/site/f.txt"
+      },
+      {
+        "name": "a target that goes up after another link",
+        "covers": [
+          "reached",
+          "inside"
+        ],
+        "edge": true,
+        "feedback": "A file outside the folder was delivered.",
+        "args": [
+          "/srv/site",
+          "l/a.txt",
+          {
+            "/srv/site/l": "d/..",
+            "/srv/site/d": "/etc/app"
+          }
+        ],
+        "expect": null
+      },
+      {
+        "name": "a target that goes up inside the folder",
+        "covers": [
+          "reached"
+        ],
+        "feedback": "`..` in a target starts from the place that was reached too.",
+        "args": [
+          "/srv/site",
+          "l/a.txt",
+          {
+            "/srv/site/l": "d/../p",
+            "/srv/site/d": "manual/v2"
+          }
+        ],
+        "expect": "/srv/site/manual/p/a.txt"
+      },
+      {
+        "name": "a request that starts with a slash",
+        "covers": [
+          "follow"
+        ],
+        "edge": true,
+        "args": [
+          "/srv/site",
+          "/docs/a.txt",
+          {
+            "/srv/site/docs": "d"
+          }
+        ],
+        "expect": "/srv/site/d/a.txt"
+      },
+      {
+        "name": "encoded slashes",
+        "covers": [
+          "decode"
+        ],
+        "feedback": "Decode first; then the request has its parts.",
+        "args": [
+          "/srv/site",
+          "x%2F..%2Fdocs%2Fa.txt",
+          {
+            "/srv/site/docs": "d"
+          }
+        ],
+        "expect": "/srv/site/d/a.txt"
+      },
+      {
+        "name": "signs that are not codes",
+        "covers": [
+          "decode"
+        ],
+        "edge": true,
+        "args": [
+          "/srv/site",
+          "%+1/a+b.txt",
+          {}
+        ],
+        "expect": "/srv/site/%+1/a+b.txt"
+      },
+      {
+        "name": "the same link many times",
+        "covers": [
+          "circle"
+        ],
+        "feedback": "Following a link again is allowed.",
+        "args": [
+          "/srv/site",
+          "me/me/me/me/me/a.txt",
+          {
+            "/srv/site/me": "."
+          }
+        ],
+        "expect": "/srv/site/a.txt"
+      },
+      {
+        "name": "an absolute target with untidy parts",
+        "covers": [
+          "follow"
+        ],
+        "args": [
+          "/srv/site",
+          "l/f.txt",
+          {
+            "/srv/site/l": "/srv//./site/x/"
+          }
+        ],
+        "expect": "/srv/site/x/f.txt"
+      }
+    ]
+  },
+  "reference_solution": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), request.split(\"/\")[::-1], 0\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            if target.startswith(\"/\"):\n                path = []\n            todo += target.split(\"/\")[::-1]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n",
+  "takeaway": "A path is a set of instructions, not a place. Where links exist, its text says little about where it ends, so follow it first and decide about the result. The same holds for everything that is looked up in steps: redirects, aliases, host names. Check the final answer, not the question.",
+  "explanation": "Tempting: remove the `..` parts as text, then replace links. Take `docs/../secret.txt`, where `docs` is a link to `/etc/app`.\n\n1. As text, `docs/..` cancels out. What is left is `/srv/site/secret.txt`, which is inside.\n2. On the disk, `docs` leads to `/etc/app`. The folder above is `/etc`.\n3. The file is `/etc/secret.txt`. The check looked at another file than the one that is delivered.\n\nSo `..` can only be applied when everything before it has been followed. The solution keeps the place reached so far and a list of the parts still to come. An ordinary name moves the place. A link leaves the place where it is, because relative targets start there, and puts the parts of its target in front of the rest. Only the final place is compared with the folder.\n\nA path that never arrives cannot be recognised by a link that is seen twice: `l/../l` follows `l` twice and arrives. The solution counts, as real systems do.\n\n**Another way** is a function that resolves one link and calls itself, with a set of the links it is in the middle of. It finds circles exactly, but deep chains need a deep call stack.\n\n**Still missing for production:** somebody can change a link between the check and the moment the file is opened. Then the check is worth nothing. Safe servers open the file step by step, relative to a folder that is already open.",
+  "wrong_solutions": [
+    {
+      "why": "Removes `..` as text before it follows the links",
+      "breaks": [
+        "reached"
+      ],
+      "code": "import re\n\n\ndef locate(folder, request, links):\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n\n    def tidy(text):\n        parts = []\n        for part in text.split(\"/\"):\n            if part == \"..\":\n                parts = parts[:-1]\n            elif part not in (\"\", \".\"):\n                parts.append(part)\n        return parts\n\n    path = tidy(folder + \"/\" + request)\n    for _ in range(101):\n        for n in range(1, len(path) + 1):\n            here = \"/\" + \"/\".join(path[:n])\n            if here in links:\n                start = \"\" if links[here].startswith(\"/\") else \"/\".join(path[:n - 1])\n                path = tidy(start + \"/\" + links[here] + \"/\" + \"/\".join(path[n:]))\n                break\n        else:\n            break\n    else:\n        return None\n    home = folder.split(\"/\")[1:]\n    return \"/\" + \"/\".join(path) if len(path) > len(home) and path[:len(home)] == home else None\n"
+    },
+    {
+      "why": "The solution without links: decides about the text and never looks at the links",
+      "breaks": [
+        "follow",
+        "inside",
+        "reached"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the absolute path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path = list(home)\n    for part in request.split(\"/\"):\n        if part == \"..\":\n            if path:\n                path.pop()\n        elif part not in (\"\", \".\"):\n            path.append(part)\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Takes a link that is met a second time for a circle",
+      "breaks": [
+        "circle"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, seen = list(home), request.split(\"/\")[::-1], set()\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            here = \"/\" + \"/\".join([*path, part])\n            if here in seen:\n                return None\n            seen.add(here)\n            if target.startswith(\"/\"):\n                path = []\n            todo += target.split(\"/\")[::-1]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Starts relative targets in the served folder",
+      "breaks": [
+        "reached"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), request.split(\"/\")[::-1], 0\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            path = [] if target.startswith(\"/\") else list(home)\n            todo += target.split(\"/\")[::-1]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Refuses as soon as the path leaves the folder",
+      "breaks": [
+        "inside"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), request.split(\"/\")[::-1], 0\n    while todo:\n        if path[:len(home)] != home:\n            return None\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            if target.startswith(\"/\"):\n                path = []\n            todo += target.split(\"/\")[::-1]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Follows links on the way but not the last part",
+      "breaks": [
+        "follow"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), request.split(\"/\")[::-1], 0\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None or not todo:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            if target.startswith(\"/\"):\n                path = []\n            todo += target.split(\"/\")[::-1]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Does not look for links inside a target",
+      "breaks": [
+        "follow"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), request.split(\"/\")[::-1], 0\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            if target.startswith(\"/\"):\n                path = []\n            for step in target.split(\"/\"):\n                if step == \"..\":\n                    path = path[:-1]\n                elif step not in (\"\", \".\"):\n                    path = [*path, step]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Tidies up the text of each target before it follows it",
+      "breaks": [
+        "reached"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), request.split(\"/\")[::-1], 0\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            if target.startswith(\"/\"):\n                path = []\n            steps = []\n            for step in target.split(\"/\"):\n                if step == \"..\" and steps and steps[-1] != \"..\":\n                    steps.pop()\n                else:\n                    steps.append(step)\n            todo += steps[::-1]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Splits the request first and decodes the parts afterwards",
+      "breaks": [
+        "decode"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), [re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), p) for p in request.split(\"/\")][::-1], 0\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            if target.startswith(\"/\"):\n                path = []\n            todo += target.split(\"/\")[::-1]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Decodes the targets as well",
+      "breaks": [
+        "decode"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), request.split(\"/\")[::-1], 0\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            if target.startswith(\"/\"):\n                path = []\n            target = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), target)\n            todo += target.split(\"/\")[::-1]\n    if len(path) <= len(home) or path[:len(home)] != home:\n        return None\n    return \"/\" + \"/\".join(path)\n"
+    },
+    {
+      "why": "Compares the beginning of the text, so a neighbour with a longer name passes",
+      "breaks": [
+        "inside"
+      ],
+      "code": "import re\n\n\ndef locate(folder: str, request: str, links: dict) -> \"str | None\":\n    \"\"\"Return the real path of the file, or None if the request must be refused.\"\"\"\n    request = re.sub(\"%([0-9a-fA-F]{2})\", lambda m: chr(int(m[1], 16)), request)\n    home = folder.split(\"/\")[1:]\n    path, todo, followed = list(home), request.split(\"/\")[::-1], 0\n    while todo:\n        part = todo.pop()\n        if part == \"..\":\n            path = path[:-1]\n        elif part not in (\"\", \".\"):\n            target = links.get(\"/\" + \"/\".join([*path, part]))\n            if target is None:\n                path.append(part)\n                continue\n            followed += 1\n            if followed > 100:\n                return None\n            if target.startswith(\"/\"):\n                path = []\n            todo += target.split(\"/\")[::-1]\n    real = \"/\" + \"/\".join(path)\n    return real if real.startswith(folder) and real != folder else None\n"
+    }
+  ],
+  "generated_by": "Claude Opus",
+  "provenance": {
+    "repo": "CodeProbe",
+    "commit": "9d8e9d39bf7df32f467bbe172b9b3e3454071401",
+    "sources": [
+      {
+        "file": "codeprobe/server.py",
+        "symbol": "resolve",
+        "note": "static() follows links and `..` with Path.resolve, and compares only the result with the folder"
+      },
+      {
+        "file": "codeprobe/server.py",
+        "symbol": "is_relative_to",
+        "note": "the comparison by parts, after resolving"
+      }
+    ],
+    "abstraction": "The first exercise left links out. This one puts them back: `Handler.static` calls `resolve()`, which follows links and `..` together, before it compares. The dictionary of links stands for the disk. In the repository the operating system does the walk; the limit for circles is the exercise's own. Content types and missing files are left out."
+  }
+}

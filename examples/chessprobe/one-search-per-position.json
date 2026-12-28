@@ -1,0 +1,1846 @@
+{
+  "schema_version": 2,
+  "id": "one-search-per-position",
+  "title": "Only One Server Searches",
+  "difficulty": "hard",
+  "concepts": [
+    "idempotent-insert-and-adopt",
+    "lease-with-ownership-token"
+  ],
+  "variant_of": "one-verdict-per-move",
+  "harder": true,
+  "adds": "A search is now too expensive to do twice. The servers must agree on who does it, and that server can die on the way.",
+  "learning_objectives": [
+    "Let one of many servers do a piece of work, although any of them can die",
+    "Find the moments in which a claim says less than it seems to"
+  ],
+  "statement": "A chess site scores positions with a slow engine. Several servers share one table of scores. So far, two servers that wanted the same score both searched, and the first result counted. Now searches are expensive: normally **only one server may search**, and the others wait for its result.\n\nImplement `ScoreService(table, engine)` with one coroutine, `score(position)`. It returns the score of the position. The `support` module contains `Table` and `Engine`; read their docstrings first. All servers run your class. This time a position has only one number.\n\nA server can **claim** a position in the table. A claim ends when it is released, or by itself after 60 seconds, because a server can die at any time and then releases nothing.\n\n1. **One search.** While a server has a claim on a position and searches, nobody else searches for this position. And nobody starts a search for a position whose score is in the table already.\n2. **One truth.** The first score that is stored counts. All calls for a position return this number.\n3. **Nobody waits too long.** If the score is stored, a waiting call returns it at most 1 second later. If the claim ends and there is no score, one of the waiting calls starts its own search at most 1 second later.\n4. **A failure is not contagious.** If a search fails, the call that did it raises the `EngineError`, and no other call does. The others must not have to wait until its claim ends by itself.\n5. **Positions are independent.** Nobody waits because of another position.\n\nTwo calls on one server follow the same rules as calls on two servers.\n\nA search can take longer than 60 seconds. Its claim has then ended, and another server may search too. So two searches for one position can overlap in this case, and only in this case. Rule 2 still holds.",
+  "constraints": [
+    "Everything runs on one thread with asyncio. Another task can run only where your code awaits something that has to wait",
+    "Other servers share the table with you, but no memory and no locks",
+    "Scores are integers and can be 0. A stored score is never changed or removed",
+    "The table never fails. Calls are never cancelled",
+    "Time is simulated, and `asyncio.sleep` is exact. A call that waits sleeps between 0.5 and 1 second before it asks the table again. Asking the table takes no time, but other calls can come in between"
+  ],
+  "requirements": [
+    {
+      "id": "one-search",
+      "text": "While a claim is valid only its owner searches, and nobody searches for a score that is stored"
+    },
+    {
+      "id": "one-truth",
+      "text": "All calls for a position return the score that was stored first"
+    },
+    {
+      "id": "soon",
+      "text": "A waiting call returns at most one second after the score was stored"
+    },
+    {
+      "id": "dead",
+      "text": "When the claim of a dead server ends, exactly one of the others takes over within a second"
+    },
+    {
+      "id": "failure",
+      "text": "A failed search is raised by its own call only, and others can search at once"
+    },
+    {
+      "id": "independent",
+      "text": "A call never waits because of another position"
+    }
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "ScoreService"
+  },
+  "concurrent": true,
+  "time_limit_s": 10,
+  "starter_code": "from support import Engine, Table\n\n\nclass ScoreService:\n    def __init__(self, table: Table, engine: Engine):\n        ...\n\n    async def score(self, position: str) -> int:\n        \"\"\"Return the score of the position. Only one server searches for it.\"\"\"\n        ...\n",
+  "support_code": "\"\"\"The shared table and the chess engine. Every server has your class, with the same table and engine.\"\"\"\nimport asyncio\nfrom codeprobe import checkpoint, now\n\nCLAIM_SECONDS = 60\n\n\nclass EngineError(Exception):\n    \"\"\"A search failed.\"\"\"\n\n\nclass Table:\n    \"\"\"Shared by all servers. Each async method is atomic; anything may happen between two calls.\"\"\"\n\n    def __init__(self):\n        self._scores, self._claims, self._last_token = {}, {}, 0\n\n    async def read(self, position):\n        \"\"\"Return the stored score, or None.\"\"\"\n        await checkpoint(\"read\")\n        return self._scores.get(position)\n\n    async def store(self, position, score):\n        \"\"\"Store the score if the position has none. Return whether it was stored.\"\"\"\n        await checkpoint(\"store\")\n        if position in self._scores:\n            return False\n        self._scores[position] = score\n        return True\n\n    async def claim(self, position):\n        \"\"\"Return a token if nobody has a claim on the position, else None.\n        A claim ends when it is released, or by itself after CLAIM_SECONDS.\"\"\"\n        await checkpoint(\"claim\")\n        _, ends = self._claims.get(position, (None, 0))\n        if now() < ends:\n            return None\n        self._last_token += 1\n        self._claims[position] = (self._last_token, now() + CLAIM_SECONDS)\n        return self._last_token\n\n    async def release(self, position, token):\n        \"\"\"End the claim with this token. Does nothing if that claim has ended already.\"\"\"\n        await checkpoint(\"release\")\n        if self._claims.get(position, (None, 0))[0] == token:\n            del self._claims[position]\n\n    # Used by the tests.\n    def start(self, *servers):\n        \"\"\"Its arguments are further servers.\"\"\"\n\n    def before(self, seconds):\n        \"\"\"Is it at most this many seconds since the start?\"\"\"\n        return now() <= seconds\n\n\nclass Engine:\n    \"\"\"searches[position] lists [seconds, score] of successive searches; the last one repeats.\n    The score None stands for a failed search.\"\"\"\n\n    def __init__(self, searches):\n        self._searches, self._count = searches, {}\n\n    async def search(self, position):\n        \"\"\"Search for the score of the position. Slow. Can raise EngineError.\"\"\"\n        n = self._count[position] = self._count.get(position, 0) + 1\n        seconds, score = self._searches[position][min(n, len(self._searches[position])) - 1]\n        await checkpoint(\"search\")\n        if seconds:\n            await asyncio.sleep(seconds)\n        if score is None:\n            raise EngineError(position)\n        return score\n\n    # Used by the tests.\n    def count(self, position):\n        return self._count.get(position, 0)\n\n\ndef Other(table, engine):\n    \"\"\"Another server that runs your class.\"\"\"\n    import solution\n\n    return solution.ScoreService(table, engine)\n",
+  "hints": [
+    "A call that gets no claim has to wait. What can have happened when it looks again? There are more than two answers.",
+    "You looked into the table, found nothing, and then got the claim. How old is what you know about the table?",
+    "After getting the claim, read once more. And in which order do you store the score and release the claim? Think of a server that waits for exactly this moment. Then go through the ways in which a search can end."
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "searched once and then stored",
+        "explanation": "The first call searches for 3 seconds. The second finds the score in the table.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    3,
+                    40
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 40
+          },
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 40
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              3
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "two servers want the same score",
+        "explanation": "One searches, the other waits for it. A second search would have found 50.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    2,
+                    40
+                  ],
+                  [
+                    2,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "a server has died",
+        "explanation": "Somebody claimed the position and was never seen again. The claim ends after 60 seconds. Then the search takes 5.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    5,
+                    40
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "claim",
+            "args": [
+              "p"
+            ]
+          },
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 40
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              66
+            ],
+            "expect": true
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "one comes just after the other has finished",
+        "covers": [
+          "one-search"
+        ],
+        "feedback": "A search was done although its score was in the table already.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    0,
+                    40
+                  ],
+                  [
+                    0,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "three servers",
+        "covers": [
+          "one-search"
+        ],
+        "feedback": "The same search was done more than once.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    1,
+                    40
+                  ],
+                  [
+                    1,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              },
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s3"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "c": {
+                "on": "s3",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40,
+                "c": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "two calls on one server",
+        "covers": [
+          "one-search"
+        ],
+        "feedback": "The same search was done more than once.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    2,
+                    40
+                  ],
+                  [
+                    2,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          }
+        ]
+      },
+      {
+        "name": "whoever waits is told soon",
+        "covers": [
+          "soon"
+        ],
+        "feedback": "A call went on waiting although the score was in the table.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    10,
+                    40
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              11
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "stored, but the claim is still there",
+        "covers": [
+          "soon"
+        ],
+        "edge": true,
+        "feedback": "A call waited for a claim although the score was in the table.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    5,
+                    99
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "claim",
+            "args": [
+              "p"
+            ]
+          },
+          {
+            "on": "db",
+            "call": "store",
+            "args": [
+              "p",
+              40
+            ],
+            "expect": true
+          },
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 40
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 0
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              1
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "the first search fails",
+        "covers": [
+          "failure"
+        ],
+        "feedback": "After a failed search the others waited much too long, or got the error too.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    2,
+                    null
+                  ],
+                  [
+                    2,
+                    40
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "raises": "EngineError"
+                },
+                "b": 40
+              },
+              {
+                "a": 40,
+                "b": {
+                  "raises": "EngineError"
+                }
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 2
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              5
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "a failure on one server",
+        "covers": [
+          "failure"
+        ],
+        "feedback": "A failed search was raised by a call that did not do it, or its server gave up.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    2,
+                    null
+                  ],
+                  [
+                    2,
+                    40
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "raises": "EngineError"
+                },
+                "b": 40
+              },
+              {
+                "a": 40,
+                "b": {
+                  "raises": "EngineError"
+                }
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 2
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              5
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "failed after somebody took over",
+        "covers": [
+          "failure"
+        ],
+        "edge": true,
+        "feedback": "A search failed, and the call that did it did not say so.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    70,
+                    null
+                  ],
+                  [
+                    5,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": {
+                  "raises": "EngineError"
+                },
+                "b": 50
+              },
+              {
+                "a": 50,
+                "b": {
+                  "raises": "EngineError"
+                }
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "stored between two looks",
+        "covers": [
+          "soon"
+        ],
+        "feedback": "A score was returned more than a second after it had been stored.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    3.1,
+                    40
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              4.1
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "a slow search on one server",
+        "covers": [
+          "dead"
+        ],
+        "feedback": "The claim had ended, and a call on the same server did not take over.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    70,
+                    40
+                  ],
+                  [
+                    5,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 50,
+                "b": 50
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 2
+          }
+        ]
+      },
+      {
+        "name": "trying again after a failure",
+        "covers": [
+          "failure"
+        ],
+        "feedback": "After a failed search the next call waited much too long.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    1,
+                    null
+                  ],
+                  [
+                    1,
+                    null
+                  ],
+                  [
+                    1,
+                    40
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "raises": "EngineError"
+          },
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "raises": "EngineError"
+          },
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 40
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 3
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              5
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "the claim ends before the search does",
+        "covers": [
+          "one-truth"
+        ],
+        "feedback": "Two servers returned different scores for one position.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    70,
+                    40
+                  ],
+                  [
+                    5,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 50,
+                "b": 50
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 50
+          }
+        ]
+      },
+      {
+        "name": "the slow one is still the first",
+        "covers": [
+          "one-truth"
+        ],
+        "feedback": "Two servers returned different scores for one position.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    63,
+                    40
+                  ],
+                  [
+                    9,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 2
+          },
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 40
+          }
+        ]
+      },
+      {
+        "name": "a slow server is not dead yet",
+        "covers": [
+          "one-search"
+        ],
+        "feedback": "A second search began while the first still had its claim.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    55,
+                    40
+                  ],
+                  [
+                    5,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              56
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "two wait for a dead server",
+        "covers": [
+          "dead",
+          "one-search"
+        ],
+        "feedback": "After a server had died, the others did not take over, or both did.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    2,
+                    40
+                  ],
+                  [
+                    2,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "claim",
+            "args": [
+              "p"
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 40
+              }
+            ]
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              64
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "two positions",
+        "covers": [
+          "independent"
+        ],
+        "feedback": "One position had to wait for another.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    10,
+                    40
+                  ]
+                ],
+                "q": [
+                  [
+                    10,
+                    7
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "on": "db",
+            "call": "start",
+            "args": [
+              {
+                "$new": "Other",
+                "args": [
+                  {
+                    "$ref": "db"
+                  },
+                  {
+                    "$ref": "engine"
+                  }
+                ],
+                "$as": "s2"
+              }
+            ]
+          },
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "on": "s2",
+                "call": "score",
+                "args": [
+                  "q"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 7
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              11
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "two positions on one server",
+        "covers": [
+          "independent"
+        ],
+        "feedback": "One position had to wait for another.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    10,
+                    40
+                  ]
+                ],
+                "q": [
+                  [
+                    10,
+                    7
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "race": {
+              "a": {
+                "call": "score",
+                "args": [
+                  "p"
+                ]
+              },
+              "b": {
+                "call": "score",
+                "args": [
+                  "q"
+                ]
+              }
+            },
+            "expect_any": [
+              {
+                "a": 40,
+                "b": 7
+              }
+            ]
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              11
+            ],
+            "expect": true
+          }
+        ]
+      },
+      {
+        "name": "a score of zero",
+        "covers": [
+          "one-search"
+        ],
+        "edge": true,
+        "feedback": "The score 0 was taken for a missing one.",
+        "init": [
+          {
+            "$new": "Table",
+            "$as": "db"
+          },
+          {
+            "$new": "Engine",
+            "args": [
+              {
+                "p": [
+                  [
+                    2,
+                    0
+                  ],
+                  [
+                    2,
+                    50
+                  ]
+                ]
+              }
+            ],
+            "$as": "engine"
+          }
+        ],
+        "steps": [
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 0
+          },
+          {
+            "call": "score",
+            "args": [
+              "p"
+            ],
+            "expect": 0
+          },
+          {
+            "on": "engine",
+            "call": "count",
+            "args": [
+              "p"
+            ],
+            "expect": 1
+          },
+          {
+            "on": "db",
+            "call": "before",
+            "args": [
+              2
+            ],
+            "expect": true
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            token = await self.table.claim(position)\n            if token is None:\n                await asyncio.sleep(1)\n                continue\n            try:\n                if await self.table.read(position) is None:\n                    await self.table.store(position, await self.engine.search(position))\n                return await self.table.read(position)\n            finally:\n                await self.table.release(position, token)\n",
+  "takeaway": "A claim says that nobody else is working now. It does not say that the work is still to be done, so look again after getting it. Make the result visible before you give the claim back. And because a claim with a time limit can end while its owner is still working, the result itself must be safe if two arrive. Jobs on several servers, caches that are filled once and nightly reports all have this shape.",
+  "explanation": "**Why the earlier solution no longer works:** it searches, stores, and reads back what counts. All servers return the same number, but each of them may have searched. The table decides only when the work is done.\n\nSo a server asks for a claim first. That alone is not enough:\n\n1. Servers A and B read the table and find nothing.\n2. A gets the claim, searches, stores 40 and releases the claim.\n3. Only now does B ask for the claim. It is free, and B gets it.\n4. B searches again.\n\nB's look into the table was older than its claim. **After getting the claim, look again.** For the same reason A stores first and releases afterwards. In the other order B can get the claim, look, and still find nothing.\n\n**Waiting** is a loop: look, try to claim, sleep for a second. Each round answers all questions at once. Is the score there? Did the search fail? Did the server die? A look is needed also if the claim is refused, because a server can die between storing and releasing.\n\n**`finally`** releases the claim after a failed search as well. Without it, everybody waits for the rest of the 60 seconds.\n\n**Why still read back at the end?** A claim is only a guess that its owner is alive. If a search takes 70 seconds, somebody else has taken over, and there are two results. The table accepts the first, as before. The claim saves work; the table keeps the truth.\n\n**The price:** waiting calls ask the table every second. Databases can send a message instead. And a long search could renew its claim from time to time, so that 60 seconds need not be enough for everything.",
+  "wrong_solutions": [
+    {
+      "why": "The earlier solution: everybody searches, and the first result counts",
+      "breaks": [
+        "one-search"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        stored = await self.table.read(position)\n        if stored is None:\n            await self.table.store(position, await self.engine.search(position))\n            stored = await self.table.read(position)\n        return stored\n"
+    },
+    {
+      "why": "Does not look again after getting the claim",
+      "breaks": [
+        "one-search"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            token = await self.table.claim(position)\n            if token is None:\n                await asyncio.sleep(1)\n                continue\n            try:\n                await self.table.store(position, await self.engine.search(position))\n                return await self.table.read(position)\n            finally:\n                await self.table.release(position, token)\n"
+    },
+    {
+      "why": "Releases the claim before the score is stored",
+      "breaks": [
+        "one-search"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            token = await self.table.claim(position)\n            if token is None:\n                await asyncio.sleep(1)\n                continue\n            try:\n                stored = await self.table.read(position)\n                if stored is None:\n                    found = await self.engine.search(position)\n            finally:\n                await self.table.release(position, token)\n            if stored is None:\n                await self.table.store(position, found)\n            return await self.table.read(position)\n"
+    },
+    {
+      "why": "Releases the claim only if the search succeeded",
+      "breaks": [
+        "failure"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            token = await self.table.claim(position)\n            if token is None:\n                await asyncio.sleep(1)\n                continue\n            if await self.table.read(position) is None:\n                await self.table.store(position, await self.engine.search(position))\n            await self.table.release(position, token)\n            return await self.table.read(position)\n"
+    },
+    {
+      "why": "Returns the score it found itself, although another one was stored first",
+      "breaks": [
+        "one-truth"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            token = await self.table.claim(position)\n            if token is None:\n                await asyncio.sleep(1)\n                continue\n            try:\n                stored = await self.table.read(position)\n                if stored is None:\n                    stored = await self.engine.search(position)\n                    await self.table.store(position, stored)\n                return stored\n            finally:\n                await self.table.release(position, token)\n"
+    },
+    {
+      "why": "Uses a lock inside the object, which other servers do not share",
+      "breaks": [
+        "one-search"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n        self.locks = {}\n\n    async def score(self, position):\n        async with self.locks.setdefault(position, asyncio.Lock()):\n            if await self.table.read(position) is None:\n                await self.table.store(position, await self.engine.search(position))\n            return await self.table.read(position)\n"
+    },
+    {
+      "why": "Sleeps until the claim must have ended, instead of looking from time to time",
+      "breaks": [
+        "soon",
+        "failure"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            token = await self.table.claim(position)\n            if token is None:\n                await asyncio.sleep(60)\n                continue\n            try:\n                if await self.table.read(position) is None:\n                    await self.table.store(position, await self.engine.search(position))\n                return await self.table.read(position)\n            finally:\n                await self.table.release(position, token)\n"
+    },
+    {
+      "why": "Loses patience after ten seconds and searches without a claim",
+      "breaks": [
+        "one-search"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        for _ in range(10):\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            token = await self.table.claim(position)\n            if token is not None:\n                break\n            await asyncio.sleep(1)\n        try:\n            if await self.table.read(position) is None:\n                await self.table.store(position, await self.engine.search(position))\n            return await self.table.read(position)\n        finally:\n            await self.table.release(position, token)\n"
+    },
+    {
+      "why": "Asks for the claim before it looks, and so waits for the claim of a dead server although the score is there",
+      "breaks": [
+        "soon"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            token = await self.table.claim(position)\n            if token is None:\n                await asyncio.sleep(1)\n                continue\n            try:\n                if await self.table.read(position) is None:\n                    await self.table.store(position, await self.engine.search(position))\n                return await self.table.read(position)\n            finally:\n                await self.table.release(position, token)\n"
+    },
+    {
+      "why": "Uses one claim for all positions",
+      "breaks": [
+        "independent"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            token = await self.table.claim(\"engine\")\n            if token is None:\n                await asyncio.sleep(1)\n                continue\n            try:\n                if await self.table.read(position) is None:\n                    await self.table.store(position, await self.engine.search(position))\n                return await self.table.read(position)\n            finally:\n                await self.table.release(\"engine\", token)\n"
+    },
+    {
+      "why": "Waits for the score only and never tries to take over from a dead server",
+      "breaks": [
+        "dead"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        token = await self.table.claim(position)\n        for _ in range(0 if token else 100):\n            stored = await self.table.read(position)\n            if stored is not None:\n                return stored\n            await asyncio.sleep(1)\n        try:\n            if await self.table.read(position) is None:\n                await self.table.store(position, await self.engine.search(position))\n            return await self.table.read(position)\n        finally:\n            await self.table.release(position, token)\n"
+    },
+    {
+      "why": "Takes the score 0 for a missing one",
+      "breaks": [
+        "one-search"
+      ],
+      "code": "import asyncio\n\n\nclass ScoreService:\n    def __init__(self, table, engine):\n        self.table, self.engine = table, engine\n\n    async def score(self, position):\n        while True:\n            stored = await self.table.read(position)\n            if stored:\n                return stored\n            token = await self.table.claim(position)\n            if token is None:\n                await asyncio.sleep(1)\n                continue\n            try:\n                if not await self.table.read(position):\n                    await self.table.store(position, await self.engine.search(position))\n                return await self.table.read(position)\n            finally:\n                await self.table.release(position, token)\n"
+    }
+  ],
+  "generated_by": "Claude Code",
+  "provenance": {
+    "repo": "ChessProbe",
+    "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+    "sources": [
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/EngineAnalysisService.kt",
+        "symbol": "createOrAdoptAnalysis",
+        "note": "The first stored analysis counts; whoever loses the race takes it over"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+        "symbol": "claimDerivedProcessing",
+        "note": "A claim with a token and a time limit, so that one worker processes an archive"
+      },
+      {
+        "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+        "symbol": "failDerivedProcessing",
+        "note": "A failure ends the claim at once"
+      }
+    ],
+    "abstraction": "Combines two mechanisms that the repository uses in different places. `createOrAdoptAnalysis` lets the first stored analysis win and accepts that two servers may search for the same position. `DerivedProcessingCoordinator` guards other work with a claim that has a token and ends after 30 minutes. Guarding the engine search with such a claim is an addition. One score per position replaces the best score and the losses, and 60 seconds replace 30 minutes. Renewing a claim is left out."
+  }
+}

@@ -1,0 +1,2413 @@
+{
+  "schema_version": 2,
+  "id": "wait-for-several-files",
+  "title": "Waiting for Several Files",
+  "difficulty": "hard",
+  "variant_of": "who-waits-for-whom",
+  "harder": true,
+  "adds": "A task that waits for one file may now go on asking for others. It starts to work when it has all of them.",
+  "concepts": [
+    "deadlock-detection"
+  ],
+  "learning_objectives": [
+    "Find out who can block whom when everybody may wait for several things",
+    "Refuse a request that leads to a deadlock later, not only one that completes it now"
+  ],
+  "statement": "Tasks lock files before they change them. To save time, a task no longer stops at the first file that is taken: it asks for all the files it needs, one after the other, and may wait for several of them at once. As soon as it has every file it asked for, it does its work and gives the files back.\n\nIf tasks wait for each other, none of them ever starts. The lock service must refuse the request that makes this unavoidable.\n\nImplement `Locks()`:\n\n- `acquire(task, file)` asks for a file. It returns `\"held\"` if the task has the file now, or `\"waiting\"` if another task holds it.\n- `release(task, file)` gives a file back. The task that has waited longest for this file gets it at once, even if it still waits for other files. Return that task, or `None` if nobody waits for the file.\n\n**When to refuse.** Suppose that nobody asks for anything more, and that every task gives all its files back once it has everything it asked for. If with this request some task would still wait for ever, `acquire` raises `Deadlock`. Then the request has no effect: the task keeps what it holds and what it already waits for.\n\nFurther rules:\n\n- A task that asks for a file it already holds gets `\"held\"`, and nothing changes. One `release` is enough.\n- A task that asks again for a file it already waits for gets `\"waiting\"`, and keeps its place.\n- A task that waits for any file cannot release one: raise `ValueError` and change nothing. The same holds for releasing a file that the task does not hold.",
+  "constraints": [
+    "Tasks and files are strings, never empty",
+    "At most 200 tasks and 200 files at the same time",
+    "`Deadlock` comes from `support`"
+  ],
+  "requirements": [
+    {
+      "id": "several",
+      "text": "A task can hold files, wait for several others and still ask for more"
+    },
+    {
+      "id": "circle",
+      "text": "A request is refused if tasks would wait for each other through any of their files"
+    },
+    {
+      "id": "later",
+      "text": "A request is also refused if the tasks would block each other only after files have been passed on"
+    },
+    {
+      "id": "no-false-alarm",
+      "text": "A request that everybody can survive is accepted, however many tasks wait for the same one"
+    },
+    {
+      "id": "no-effect",
+      "text": "A refused, repeated or invalid call changes nothing"
+    },
+    {
+      "id": "turns",
+      "text": "A file goes to the task that asked for it first, and a task that still waits cannot release"
+    }
+  ],
+  "entry": {
+    "kind": "class",
+    "name": "Locks"
+  },
+  "starter_code": "from support import Deadlock\n\nclass Locks:\n\n    def __init__(self):\n        ...\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        ...\n\n    def release(self, task: str, file: str) -> 'str | None':\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        ...\n",
+  "support_code": "class Deadlock(Exception):\n    \"\"\"This wait could never end.\"\"\"\n",
+  "hints": [
+    "Draw the tasks with an arrow to everyone they have to wait for. How many arrows can leave one task now?",
+    "A file is held by h. First a asks for it, then b. Who has to finish before b gets the file?",
+    "From the task that would have to finish first, visit everyone who has to finish before it, and so on, each task once. What does it mean if you meet the task that is asking?"
+  ],
+  "tests": {
+    "public": [
+      {
+        "name": "a waiting task goes on asking",
+        "explanation": "`bob` waits for file 1 and still gets file 2, which is free. When `ann` gives file 1 back, `bob` has both and can work. Then he may release.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "ann",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "bob",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "bob",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "release",
+            "args": [
+              "ann",
+              "1"
+            ],
+            "expect": "bob"
+          },
+          {
+            "call": "release",
+            "args": [
+              "bob",
+              "2"
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "two tasks that need each other's file",
+        "explanation": "With the last request, `ann` would wait for `bob` and `bob` for `ann`. Neither would ever have both files.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "ann",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "bob",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "ann",
+              "2"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "bob",
+              "1"
+            ],
+            "raises": "Deadlock"
+          }
+        ]
+      },
+      {
+        "name": "nothing is given back too early",
+        "explanation": "While `bob` waits for file 1 he has not worked yet, so he cannot release file 2.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "ann",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "bob",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "bob",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "release",
+            "args": [
+              "bob",
+              "2"
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "release",
+            "args": [
+              "ann",
+              "1"
+            ],
+            "expect": "bob"
+          },
+          {
+            "call": "release",
+            "args": [
+              "bob",
+              "2"
+            ],
+            "expect": null
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      {
+        "name": "a circle through the file asked for last",
+        "covers": [
+          "circle"
+        ],
+        "feedback": "A circle was not noticed.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "3"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "3"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "2"
+            ],
+            "raises": "Deadlock"
+          }
+        ]
+      },
+      {
+        "name": "a circle through the file asked for first",
+        "covers": [
+          "circle"
+        ],
+        "feedback": "A circle was not noticed.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "3"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "3"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "2"
+            ],
+            "raises": "Deadlock"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "2"
+            ],
+            "raises": "Deadlock"
+          }
+        ]
+      },
+      {
+        "name": "a circle of five tasks",
+        "covers": [
+          "circle"
+        ],
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "3"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "d",
+              "4"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "e",
+              "5"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "2"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "3"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "4"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "d",
+              "5"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "e",
+              "1"
+            ],
+            "raises": "Deadlock"
+          }
+        ]
+      },
+      {
+        "name": "two tasks in the same queue",
+        "covers": [
+          "later",
+          "no-effect"
+        ],
+        "edge": true,
+        "feedback": "This request was accepted, and later two tasks wait for each other for ever.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "h",
+              "f"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "x",
+              "g"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "w",
+              "f"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "x",
+              "f"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "w",
+              "g"
+            ],
+            "raises": "Deadlock"
+          },
+          {
+            "call": "release",
+            "args": [
+              "h",
+              "f"
+            ],
+            "expect": "w"
+          },
+          {
+            "call": "release",
+            "args": [
+              "w",
+              "f"
+            ],
+            "expect": "x"
+          }
+        ]
+      },
+      {
+        "name": "joining a queue behind somebody who needs you",
+        "covers": [
+          "later"
+        ],
+        "edge": true,
+        "feedback": "This request was accepted, and later two tasks wait for each other for ever.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "h",
+              "f"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "x",
+              "g"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "w",
+              "g"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "w",
+              "f"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "x",
+              "f"
+            ],
+            "raises": "Deadlock"
+          },
+          {
+            "call": "release",
+            "args": [
+              "x",
+              "g"
+            ],
+            "expect": "w"
+          },
+          {
+            "call": "release",
+            "args": [
+              "h",
+              "f"
+            ],
+            "expect": "w"
+          }
+        ]
+      },
+      {
+        "name": "the same queue in the other order",
+        "covers": [
+          "no-false-alarm",
+          "turns"
+        ],
+        "feedback": "Here everybody gets everything, one after the other.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "h",
+              "f"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "x",
+              "g"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "x",
+              "f"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "w",
+              "f"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "w",
+              "g"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "release",
+            "args": [
+              "h",
+              "f"
+            ],
+            "expect": "x"
+          },
+          {
+            "call": "release",
+            "args": [
+              "x",
+              "g"
+            ],
+            "expect": "w"
+          },
+          {
+            "call": "release",
+            "args": [
+              "x",
+              "f"
+            ],
+            "expect": "w"
+          },
+          {
+            "call": "release",
+            "args": [
+              "w",
+              "f"
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a queue in the middle of a longer way",
+        "covers": [
+          "later",
+          "circle"
+        ],
+        "feedback": "This request was accepted, and later some tasks wait for each other for ever.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "h",
+              "f"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "x",
+              "g"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "y",
+              "k"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "w",
+              "f"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "x",
+              "f"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "y",
+              "g"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "w",
+              "k"
+            ],
+            "raises": "Deadlock"
+          }
+        ]
+      },
+      {
+        "name": "two ways to the same task",
+        "covers": [
+          "no-false-alarm",
+          "several"
+        ],
+        "edge": true,
+        "feedback": "Two ways to one task are no circle.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "d",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "d",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "3"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "4"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "2"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "3"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "4"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "release",
+            "args": [
+              "d",
+              "1"
+            ],
+            "expect": "b"
+          },
+          {
+            "call": "release",
+            "args": [
+              "d",
+              "2"
+            ],
+            "expect": "c"
+          },
+          {
+            "call": "release",
+            "args": [
+              "b",
+              "3"
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "release",
+            "args": [
+              "c",
+              "4"
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "3"
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "many ways through many tasks",
+        "covers": [
+          "no-false-alarm",
+          "circle"
+        ],
+        "feedback": "Following every single way takes too long.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "t0",
+              "x0"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t0",
+              "y0"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t1",
+              "x1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t1",
+              "y1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t2",
+              "x2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t2",
+              "y2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t3",
+              "x3"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t3",
+              "y3"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t4",
+              "x4"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t4",
+              "y4"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t5",
+              "x5"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t5",
+              "y5"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t6",
+              "x6"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t6",
+              "y6"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t7",
+              "x7"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t7",
+              "y7"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t8",
+              "x8"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t8",
+              "y8"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t9",
+              "x9"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t9",
+              "y9"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t10",
+              "x10"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t10",
+              "y10"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t11",
+              "x11"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t11",
+              "y11"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t12",
+              "x12"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t12",
+              "y12"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t13",
+              "x13"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t13",
+              "y13"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t14",
+              "x14"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t14",
+              "y14"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t15",
+              "x15"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t15",
+              "y15"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t16",
+              "x16"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t16",
+              "y16"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t17",
+              "x17"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t17",
+              "y17"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t18",
+              "x18"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t18",
+              "y18"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t19",
+              "x19"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t19",
+              "y19"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t20",
+              "x20"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t20",
+              "y20"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t21",
+              "x21"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t21",
+              "y21"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t22",
+              "x22"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t22",
+              "y22"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t23",
+              "x23"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t23",
+              "y23"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t24",
+              "x24"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t24",
+              "y24"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t25",
+              "x25"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t25",
+              "y25"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t0",
+              "x1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t0",
+              "y1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t1",
+              "x2"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t1",
+              "y2"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t2",
+              "x3"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t2",
+              "y3"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t3",
+              "x4"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t3",
+              "y4"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t4",
+              "x5"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t4",
+              "y5"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t5",
+              "x6"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t5",
+              "y6"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t6",
+              "x7"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t6",
+              "y7"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t7",
+              "x8"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t7",
+              "y8"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t8",
+              "x9"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t8",
+              "y9"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t9",
+              "x10"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t9",
+              "y10"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t10",
+              "x11"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t10",
+              "y11"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t11",
+              "x12"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t11",
+              "y12"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t12",
+              "x13"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t12",
+              "y13"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t13",
+              "x14"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t13",
+              "y14"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t14",
+              "x15"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t14",
+              "y15"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t15",
+              "x16"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t15",
+              "y16"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t16",
+              "x17"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t16",
+              "y17"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t17",
+              "x18"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t17",
+              "y18"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t18",
+              "x19"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t18",
+              "y19"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t19",
+              "x20"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t19",
+              "y20"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t20",
+              "x21"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t20",
+              "y21"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t21",
+              "x22"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t21",
+              "y22"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t22",
+              "x23"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t22",
+              "y23"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t23",
+              "x24"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t23",
+              "y24"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t24",
+              "x25"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t24",
+              "y25"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "new",
+              "x0"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "new",
+              "y0"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "t25",
+              "x0"
+            ],
+            "raises": "Deadlock"
+          },
+          {
+            "call": "release",
+            "args": [
+              "t25",
+              "x25"
+            ],
+            "expect": "t24"
+          }
+        ]
+      },
+      {
+        "name": "a refused request leaves no trace",
+        "covers": [
+          "no-effect"
+        ],
+        "feedback": "Something of the refused request was kept.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "3"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "2"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "raises": "Deadlock"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "3"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "release",
+            "args": [
+              "c",
+              "3"
+            ],
+            "expect": "b"
+          },
+          {
+            "call": "release",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": null
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "1"
+            ],
+            "expect": "held"
+          }
+        ]
+      },
+      {
+        "name": "asking twice keeps one place",
+        "covers": [
+          "no-effect",
+          "turns"
+        ],
+        "edge": true,
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "b"
+          },
+          {
+            "call": "release",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "c"
+          },
+          {
+            "call": "release",
+            "args": [
+              "c",
+              "1"
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "a held file is not counted twice",
+        "covers": [
+          "no-effect"
+        ],
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "b"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "release",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": null
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          }
+        ]
+      },
+      {
+        "name": "one of two files is not enough",
+        "covers": [
+          "turns",
+          "several"
+        ],
+        "edge": true,
+        "feedback": "A task that still waits for a file cannot release another.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "2"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "c"
+          },
+          {
+            "call": "release",
+            "args": [
+              "c",
+              "1"
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "release",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "c"
+          },
+          {
+            "call": "release",
+            "args": [
+              "c",
+              "1"
+            ],
+            "expect": null
+          }
+        ]
+      },
+      {
+        "name": "the new holder counts",
+        "covers": [
+          "several",
+          "no-false-alarm"
+        ],
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "b"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "2"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "3"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "3"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "release",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "a"
+          },
+          {
+            "call": "release",
+            "args": [
+              "b",
+              "3"
+            ],
+            "expect": "a"
+          }
+        ]
+      },
+      {
+        "name": "a circle after a file has moved on",
+        "covers": [
+          "circle",
+          "no-effect"
+        ],
+        "feedback": "Who holds the file now?",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "2"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "c"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "2"
+            ],
+            "raises": "Deadlock"
+          },
+          {
+            "call": "release",
+            "args": [
+              "c",
+              "1"
+            ],
+            "expect": "b"
+          }
+        ]
+      },
+      {
+        "name": "a queue that is met twice, further back the second time",
+        "covers": [
+          "later",
+          "circle"
+        ],
+        "edge": true,
+        "feedback": "This request was accepted, and later some tasks wait for each other for ever.",
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "e",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "1"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "4"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "d",
+              "5"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "5"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "e",
+              "4"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "4"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "d",
+              "4"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "c",
+              "1"
+            ],
+            "raises": "Deadlock"
+          }
+        ]
+      },
+      {
+        "name": "a task and a file with the same name",
+        "covers": [
+          "circle"
+        ],
+        "edge": true,
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "c"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "c"
+            ],
+            "expect": "waiting"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "b",
+              "b"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "b"
+            ],
+            "raises": "Deadlock"
+          }
+        ]
+      },
+      {
+        "name": "releasing what one does not hold",
+        "covers": [
+          "no-effect"
+        ],
+        "edge": true,
+        "init": [],
+        "steps": [
+          {
+            "call": "acquire",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": "held"
+          },
+          {
+            "call": "release",
+            "args": [
+              "b",
+              "1"
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "2"
+            ],
+            "raises": "ValueError"
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "expect": null
+          },
+          {
+            "call": "release",
+            "args": [
+              "a",
+              "1"
+            ],
+            "raises": "ValueError"
+          }
+        ]
+      }
+    ]
+  },
+  "reference_solution": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        seen = set()\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, ()):\n                    line = self.queues[wanted]\n                    before += [self.holder[wanted], *line[:line.index(other)]]\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n",
+  "takeaway": "Whoever stands before you in a queue blocks you as surely as whoever holds the thing now. To see a deadlock coming, count everyone who must finish first, also those whose turn is still to come. Look for this wherever work waits for several things at once: database locks, connection pools, jobs with dependencies.",
+  "explanation": "Two steps of the simpler solution stop working.\n\n**One way becomes many.** A task had one file it waited for, so there was one way to follow. Now a task can wait for several, and any of them can close a circle. So visit everyone who can be reached, each task only once. Without that memory, 25 tasks with two waits each already have more than 30 million ways.\n\n**The holder is not the only one in the way.** Follow only the holders, and this passes:\n\n1. h holds `f`, and x holds `g`.\n2. w asks for `f`, then x asks for `f`. Both wait for h.\n3. w asks for `g` and waits for x. There is no circle: w and x both wait for h, and w for x.\n4. h releases `f`. It goes to w, who asked first. Now x waits for w, and w still waits for x.\n\nNobody asked for anything in step 4, so there was no request left to refuse. The mistake was made in step 3: x always had to wait for w too, because w was before x in the queue.\n\nSo a waiting task has arrows to the holder and to everyone before it in the queue. When a file moves on, arrows only disappear, and no new circle can appear. If there is no circle, somebody waits for nobody, can work and release, and so on until all are done.\n\nBefore, this could not happen: a waiting task could not ask for anything else.\n\n**Another way** is to play it through for each request: let everyone who has everything give it back, again and again, and see who is left. That is easier to trust, and slower.\n\n**Still missing for production:** tasks that die while they hold files, and files that several tasks may read together.",
+  "wrong_solutions": [
+    {
+      "why": "Follows the holders only, and forgets who is before a task in the queue",
+      "breaks": [
+        "later"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file]]\n        seen = set()\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, ()):\n                    before.append(self.holder[wanted])\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "Looks at the queue of the new request, but not at the queues on the way",
+      "breaks": [
+        "later"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        seen = set()\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, ()):\n                    before.append(self.holder[wanted])\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "The solution for one wait per task, with the check for waiting tasks removed: it remembers only the last file",
+      "breaks": [
+        "circle"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder, self.queues, self.waits_for, self.open = {}, {}, {}, {}\n\n    def acquire(self, task, file):\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        if task in self.queues.setdefault(file, []):\n            return \"waiting\"\n        other, seen = self.holder[file], set()\n        while other in self.waits_for and other not in seen:\n            seen.add(other)\n            other = self.holder[self.waits_for[other]]\n        if other == task:\n            raise Deadlock\n        self.queues[file].append(task)\n        self.waits_for[task] = file\n        self.open[task] = self.open.get(task, 0) + 1\n        return \"waiting\"\n\n    def release(self, task, file):\n        if self.open.get(task) or self.holder.get(file) != task:\n            raise ValueError\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.open[following] -= 1\n        if self.waits_for.get(following) == file:\n            del self.waits_for[following]\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "The solution for one wait per task: a waiting task may not ask",
+      "breaks": [
+        "several"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.waits_for = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if task in self.waits_for:\n            raise ValueError(f\"{task} is waiting\")\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        other = self.holder[file]\n        while other in self.waits_for:\n            other = self.holder[self.waits_for[other]]\n        if other == task:\n            raise Deadlock\n        self.queues.setdefault(file, []).append(task)\n        self.waits_for[task] = file\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if task in self.waits_for or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        del self.waits_for[following]\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "Counts everyone in a queue, also those who come later, and refuses harmless requests",
+      "breaks": [
+        "no-false-alarm"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        seen = set()\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, ()):\n                    line = self.queues[wanted]\n                    before += [self.holder[wanted], *(t for t in line if t != other)]\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "Visits every queue only once, although a later task in it has more tasks before it",
+      "breaks": [
+        "later"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        seen, done = set(), set()\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, set()) - done:\n                    done.add(wanted)\n                    line = self.queues[wanted]\n                    before += [self.holder[wanted], *line[:line.index(other)]]\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "Takes a task that is met twice for a circle",
+      "breaks": [
+        "no-false-alarm"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        seen = set()\n        while before:\n            other = before.pop()\n            if other == task or other in seen:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, ()):\n                    line = self.queues[wanted]\n                    before += [self.holder[wanted], *line[:line.index(other)]]\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "Follows every way again and again",
+      "breaks": [
+        "no-false-alarm"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other:\n                for wanted in self.wants.get(other, ()):\n                    line = self.queues[wanted]\n                    before += [self.holder[wanted], *line[:line.index(other)]]\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "Joins the queue before it looks for a circle, and stays there when it is refused",
+      "breaks": [
+        "no-effect"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        seen = set()\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, ()):\n                    line = self.queues[wanted]\n                    before += [self.holder[wanted], *line[:line.index(other)]]\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "Lets a task release a file while it waits for another",
+      "breaks": [
+        "turns"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        seen = set()\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, ()):\n                    line = self.queues[wanted]\n                    before += [self.holder[wanted], *line[:line.index(other)]]\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    },
+    {
+      "why": "Gives the file to the task that asked last",
+      "breaks": [
+        "turns"
+      ],
+      "code": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.wants = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        queue = self.queues.setdefault(file, [])\n        if task in queue:\n            return \"waiting\"\n        before = [self.holder[file], *queue]\n        seen = set()\n        while before:\n            other = before.pop()\n            if other == task:\n                raise Deadlock\n            if other not in seen:\n                seen.add(other)\n                for wanted in self.wants.get(other, ()):\n                    line = self.queues[wanted]\n                    before += [self.holder[wanted], *line[:line.index(other)]]\n        queue.append(task)\n        self.wants.setdefault(task, set()).add(file)\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if self.wants.get(task) or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop()\n        self.wants[following].remove(file)\n        self.holder[file] = following\n        return following\n"
+    }
+  ],
+  "generated_by": "Claude Opus",
+  "provenance": {
+    "repo": "CodeProbe",
+    "commit": "9d8e9d39bf7df32f467bbe172b9b3e3454071401",
+    "sources": [
+      {
+        "file": "codeprobe/sandbox.py",
+        "symbol": "deadlock",
+        "note": "run_race reports a deadlock when no task can continue and no timer is left"
+      }
+    ],
+    "abstraction": "CodeProbe recognises a deadlock only when nothing can continue any more. The first exercise asked for a warning before that, and allowed each task one wait. This one drops that assumption. The harder situation is not in the repository; it comes from the exercise itself, and is what database servers face when a transaction waits behind others for several locks."
+  }
+}
