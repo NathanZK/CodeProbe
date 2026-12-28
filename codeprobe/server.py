@@ -42,10 +42,14 @@ def public_exercise(ex):
         before = [s for s in everything if s["exercise_id"] == ex["variant_of"]]
         original = {"id": ex["variant_of"], "title": store.exercise(ex["variant_of"])["title"], "status": learning.exercise_status(before),
                     "code": next((s["code"] for s in reversed(before) if s["accepted"]), None)}
-    return {**{k: ex[k] for k in keep if k in ex}, "original": original, "numbered": learning.numbered(ex, {e["id"]: e for e in store.exercises()}), "further": learning.further(ex), "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
+    solution_open = any(h["kind"] == "solution" for h in used) or any(s["accepted"] for s in subs)
+    further = learning.further(ex)
+    if further["none"] and not solution_open:
+        further["none"] = True  # there is a reason, but it may name the approach
+    return {**{k: ex[k] for k in keep if k in ex}, "original": original, "numbered": learning.numbered(ex, {e["id"]: e for e in store.exercises()}), "further": further, "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
             "examples": ex["tests"]["public"], "hidden_count": len(ex["tests"]["hidden"]),
             "hints": ex["hints"][:shown], "hint_count": len(ex["hints"]), "status": learning.exercise_status(subs),
-            "solution_open": any(h["kind"] == "solution" for h in used) or any(s["accepted"] for s in subs)}
+            "solution_open": solution_open}
 
 
 def session_view():
@@ -62,8 +66,8 @@ def new_session(body):
     if not store.repos():
         raise store.UserError("Connect a repository first.")
     base = body.get("harder_than")
-    if base is not None and learning.further(store.exercise(str(base))) is None:
-        raise store.UserError("Solve it without help first. Then a harder version can build on it.")
+    if base is not None:
+        store.exercise(str(base))  # it has to exist
     if session_view()["session"] is None:
         cancel_session({})  # an open request about a deleted exercise is not shown, so nobody could cancel it
     current = store.open_session(base)

@@ -199,6 +199,9 @@ def validate(ex, unverified=False):
                 errors.append(f"requirement {r}: the hidden cases covering it accept wrong_solutions[{i}], which breaks it")
         only_by_race |= bool(caught) and set(caught) <= set(racing)
     if original:
+        rivals = [e["id"] for e in store.exercises() if e.get("harder") and e["variant_of"] == original["id"] and e["id"] != ex["id"]]
+        if rivals:
+            report["warnings"].append(f"{original['id']} already has a harder version: {', '.join(rivals)}. Publish another one only if something else about the world changes")
         result = sandbox.grade(ex, original["reference_solution"], hidden=True)
         report["earlier_solution"] = {"passed": result["passed"], "total": result["total"], "rejected_by": [c["name"] for c in result["cases"] if c["status"] != "pass"]}
         if result["status"] == "accepted":
@@ -277,6 +280,10 @@ def failure(case):
     return text
 
 
+NEXT = ("One step is left: could this problem go further? Follow 'A harder version' in the guide. If one change to its world makes a problem worth solving, "
+        "write and publish it. If the problem is complete as it is, say why: no-harder {id} --reason \"...\", or no_harder_version. Both are good answers.")
+
+
 def publish(ex, reason=None, unverified=False, replace=False, answer=True):
     report = validate(ex, unverified)
     if not report["ok"]:
@@ -292,11 +299,14 @@ def publish(ex, reason=None, unverified=False, replace=False, answer=True):
             report["errors"].append(f"exercise id {ex['id']!r} is taken by a different exercise; choose a new id")
             return {**report, "ok": False, "published": False}
     store.save_mutation(ex["id"], report["mutation"]["rejected"], report["mutation"]["total"])
-    return {**report, "published": True, "id": ex["id"], "answered_session": answer and is_new and store.answer_session(ex["id"], reason)}
+    done = {**report, "published": True, "id": ex["id"], "answered_session": answer and is_new and store.answer_session(ex["id"], reason)}
+    settled = ex.get("harder") or store.exercise(ex["id"]).get("no_harder") or any(e.get("harder") and e["variant_of"] == ex["id"] for e in store.exercises())
+    return done if settled else {**done, "next": NEXT.format(id=ex["id"])}
 
 
 def identical(a, b):
-    """Like ==, but 1, 1.0 and True are different."""
+    """Like ==, but 1, 1.0 and True are different. Whether a harder version is worth doing is said about an exercise, not part of it."""
+    a, b = ({k: v for k, v in ex.items() if k != "no_harder"} for ex in (a, b))
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 

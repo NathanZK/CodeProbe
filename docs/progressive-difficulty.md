@@ -1,6 +1,6 @@
 # Harder versions of the same problem
 
-2026-12-29. Whoever solves an exercise alone can go on with the same problem in a harder world, if there is one worth doing.
+2026-12-29. A problem can go on in a harder world, if there is one worth doing. Whoever writes an exercise settles that.
 
 Marks: **Seen** = read or run. **Reported** = somebody else's result. **Judgement** = ours, may be wrong.
 
@@ -12,29 +12,43 @@ An exercise is a harder version of another if **one thing about its world change
 |---|---|---|
 | `variant_of` | which problem it grew out of | no |
 | `adds` | what changed, as the learner reads it before starting | no |
-| `harder: true` | the earlier solution no longer works; offer this to whoever solved the original alone | **yes, the only one** |
+| `harder: true` | the earlier solution no longer works | **yes** |
+| `no_harder` | why this problem needs none | **yes** |
 
 It is an ordinary exercise in every other way: own statement, rules, cases, reference, difficulty and provenance. The original is not touched.
 A harder version can have a harder version. There are no levels, series, limits or progress bars.
 
 **What the learner sees**
 
-1. Solves the original alone. Under the result and at the end of the description: *Go further with this problem*, with what changes. Beside it, a different problem.
-2. Opens the harder version. The change comes first. *Start from my solution* puts their own accepted code into the editor.
-3. If there is none yet: *Ask for a harder version*. The connected agent writes one, or answers that there is none worth doing, and why. The reason stays at the exercise.
+1. Every exercise ends with *Go further with this problem*: its harder version and what changes, or that the problem is complete as it is. A different problem stands beside it after solving.
+2. In the harder version the change comes first. *Start from my solution* puts their own accepted code into the editor, if there is any.
+3. Older exercises may have no decision yet. *Ask for a harder version* gets one.
 
-**What to do next**
+**Nothing has to be earned.** A harder version is an exercise of its own, with its own attempts, help and result. It can be opened, and asked for, before solving the original, after solving it alone or after solving it with help.
+The first page only puts things in order: the original before its harder version, and once that is solved, a different problem before the harder version. Help does not change this.
+Help keeps its meaning for the exercise it was used on: that one comes back for another try, and its concept counts as *solved with help*.
 
-| After | Offered |
-|---|---|
-| solved alone | the harder version and a different problem, side by side |
-| solved with help | a different problem. The original comes back after a day |
-| failed the harder version | nothing is taken away. It stays open, and the first page suggests a different problem |
-| the original is due for review | the original, not the harder version |
-| no harder version | a different problem |
+**Evidence.** A harder version can add to what the original showed, never take it away. It counts for the concept only if it went at least as well: after an unaided solve, an unaided pass counts; after a solve with help, any pass does.
+Failures are in the history and change nothing else. If the harder version is mainly about *another* concept, it is judged there like any exercise.
 
-**Evidence.** Once the original was solved alone, only an unaided pass of its harder version counts for the concept; a failure or a pass with help is in the history and changes nothing else.
-Help on the original within a day is also help on the harder version, which contains it. If the harder version is mainly about *another* concept, it is judged there like any exercise.
+## Part of writing every exercise
+
+An agent that writes an exercise also settles whether the problem goes further. Nobody has to ask.
+
+1. Write, validate and **publish the original**. The user can start.
+2. Judge it, by the table in the guide.
+3. Publish the harder version, or say why the problem is complete: `no-harder <id> --reason "..."`.
+
+| Question | Decision | Why |
+|---|---|---|
+| Before or after the original is published? | after | Its solution and cases are final, so there is something to judge. A weak or failed harder version cannot delay or damage it. And nobody is tempted to hold a rule back for part two |
+| How is it made the default? | the prompts and the guide say so, and `publish` answers with the open step as `next` | Any agent sees that, also one that skims the guide |
+| Is a missing decision an error? | no | An exercise is valid without one. Forcing an answer would invite invented harder versions |
+| Where does the reason live? | in the exercise, as `no_harder`; for a harder version in `adds` and at the start of its `explanation` | It travels with the file. The browser gets it once the solution is open, because it may name the approach |
+| How far? | one step per run | Otherwise every II asks for a III that nobody has tried II for |
+| Duplicates? | validation names a harder version that exists already; the guide asks to look at the library first | Two are allowed, if two different things about the world change |
+
+There is no target number, and both endings are called good answers wherever the agent reads about them.
 
 ## Numbered families
 
@@ -62,8 +76,8 @@ the solution before it no longer works. It does not say that the level rises; th
 | ... rather than always moving on | **changed** | One growing problem is still one example. [Comparing two different cases](https://deepblue.lib.umich.edu/items/196ea13e-fb69-4a74-a6f9-864c81aed465) helps people carry an idea over (reported). So a different problem always stands beside it, and "same idea" no longer lists versions of the same problem |
 | A harder version grows best from what the first one simplified | **kept** | All four examples do. The repository gives the mechanism, not necessarily the harder situation |
 | Every question can have one | **rejected** | "None" is an answer with a reason |
-| It is prepared together with the question | **rejected** | Only when somebody asks, or while extending a library. Otherwise agents complete series nobody wants |
-| The learner must solve the first one alone | **kept for suggesting, not for opening** | Before that, the app points to the original. Nothing is locked |
+| It is prepared together with the question | **kept, after first being rejected** | We feared series that nobody wants. The answer to that is an honest "complete", not waiting for a request |
+| The learner must solve the first one alone | **rejected** | Help says something about that exercise, not about who may try the next one. An earlier version of this change hid the offer until then |
 | Harder means more rules | **rejected** | The test is whether the earlier *idea* fails. More branches are only longer |
 | It must have a higher label | **rejected** | Only a lower one is refused |
 | It can teach a concept the first did not need | **kept** | Its main concept may differ |
@@ -98,7 +112,7 @@ The linked problem pages were opened in a browser on 2026-12-29 without an accou
 **Different on purpose:**
 
 - LeetCode's numbers mix real extensions with other problems of the same name. Here the claim is tested: the original's reference runs on the new cases, and a version that it passes is refused.
-- LeetCode links "similar questions" to everybody. Here the harder version waits until the first is solved alone, and failing it costs nothing.
+- LeetCode links "similar questions" to everybody. Here the page says what changes in the next one, and failing it costs nothing.
 - Follow-up questions are not graded there. Here the next question is a full exercise or it does not exist.
 - Limits are raised there to force a better algorithm. Here bigger numbers count only if the idea breaks. Most of our changes are about the world: links, several waits, a crash between two changes.
 
@@ -168,13 +182,30 @@ Done in a browser with the real server, sandbox and database:
 
 *Which Team Owns This File?* and *The Smallest Set of Tests* were solved through the HTTP interface, not by typing. The agents were given the prompt by hand; **the shipped Claude Code and Codex adapters were not started for this kind of request**.
 
+### Agents that were not asked for it
+
+Three Sonnet agents got the app's ordinary prompt for a practice session, each with an empty library for one repository. All three published the original first and then settled it, without another request.
+They were not told what was being tested, but two of their reports mention this requirement, so they may have known of it. Three runs show that the workflow carries it, not how often it happens.
+
+| Repository | Original | Settled | Our reading |
+|---|---|---|---|
+| CodeProbe | *The Clock That Waits for You* (easy) | complete: repeating or many more timers keep the same loop | convincing |
+| ChessProbe | *The Answer Sent Twice* (easy) | *A Point for Every Answer* (medium): each answer now also earns a point in another record, and calls can fail | strong: the insert that solved the first one is what now loses the point |
+| simple-mq | *A Queue With Limited Room* (easy) | *Processes That Die Midway* (medium): a process can be killed between two calls | good for whoever counted places; mostly solved already for whoever used numbered places |
+
+Both pairs passed every check. They were read by us, not solved blind or attacked, and are not among the examples. The runs took 1.5 to 4 minutes; the two with a harder version used 10 to 25 % more tokens than the one without.
+
+Of the 22 exercises that existed before, five are judged. The other 17 have no decision, and we did not guess: the app says so and offers to ask.
+
 ## Limits
 
-- Whether a change is worth it is an agent's opinion. The one agent that found something and the one that found nothing are two cases, not a rate.
+- Validation runs only the original's *reference* on the new cases. Another correct design for the original may already pass. The guide asks authors to think of those.
+
+- Whether a change is worth it is an agent's opinion. Three of five agents found a harder version. That is far too few for a rate, and agents may lean towards producing something.
 - If the interface changes, CodeProbe cannot run the earlier solution on the new cases. It warns, and the author must add the earlier design as a wrong solution.
 - *Hard* is the author's label. The blind solver thought two of them were medium.
-- Older copies of CodeProbe refuse files with `harder`.
+- Older copies of CodeProbe refuse files with `harder` or `no_harder`.
 
 ## Not built
 
-Levels, authored series and progress bars; preparing harder versions in advance; hiding or locking them; automatic judging of whether one is worthwhile; links for "related" and "transfer"; a check that rule names carry over; a mastery score.
+Levels, authored series and progress bars; hiding or locking harder versions; a separate system for writing them; automatic judging of whether one is worthwhile; links for "related" and "transfer"; a check that rule names carry over; a mastery score.

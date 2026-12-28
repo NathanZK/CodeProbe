@@ -17,7 +17,7 @@ Every operation exists twice. Use whichever you have:
 | Check an exercise | `codeprobe validate ex.json` | `validate_exercise` |
 | Publish an exercise | `codeprobe publish ex.json --reason "..."` | `publish_exercise` |
 | Use an existing exercise | `codeprobe assign <id> --reason "..."` | `assign_exercise` |
-| No harder version is worth doing | `codeprobe no-harder <id> --reason "..."` | `no_harder_version` |
+| Settle that no harder version is worth doing | `codeprobe no-harder <id> --reason "..."` | `no_harder_version` |
 | Read a published exercise | `codeprobe export <id>` | `export_exercise` |
 
 If your own sandbox blocks `sandbox-exec`, `validate` fails with a sandbox error: use the MCP server, or the file drop.
@@ -34,6 +34,8 @@ problems appear next to it in `<id>.report.json`.
    CodeProbe refuses to assign one that is solved and not due for review, or that was failed within the last day. After a recent
    failure, write a smaller variation that isolates the rule behind the failed cases, or practise the missing prerequisite.
 5. `reason` is shown to the user. Say what evidence led here, in one or two sentences. Do not reveal the approach.
+6. A new exercise is finished when it is settled whether it goes further. Publish it first, so the user can start. Then follow *A harder version*, which ends
+   with a second exercise or with `no-harder` and a reason. This is part of writing every exercise; do not ask the user about it. An assigned exercise needs nothing.
 
 If the brief's session names an `exercise_id` while it is open, the user wants a harder version of that exercise: follow *A harder version* instead.
 
@@ -69,7 +71,7 @@ The test: would someone who solved the first one still have to work something ou
 When the user asks for more exercises instead of a practice session:
 
 1. Read `coverage`. Work on topics that are not explored, then on concepts without an exercise, most important first.
-2. Explore a topic, save the map, then write exercises for it. Validate each one, repair it, publish it, and go on to the next.
+2. Explore a topic, save the map, then write exercises for it. Validate each one, repair it, publish it, settle whether it goes further, and go on to the next.
    A map you save adds to the saved one; `concepts --replace` also drops what is missing from it.
 3. A second exercise on a concept needs `variant_of` and `adds`: the behaviour it requires that the first does not. CodeProbe refuses it otherwise.
 4. Skip concepts that make no good exercise, such as a formula, a configuration or a framework feature. Say why in the concept's `no_exercise`.
@@ -77,11 +79,22 @@ When the user asks for more exercises instead of a practice session:
 
 ## A harder version
 
-Somebody solved an exercise alone and wants to go on with the same problem. A harder version changes **one thing about its world, so that the solution they have
-no longer works** and they must think again. It is a new exercise with its own statement, cases and reference; the original stays as it is.
+Every exercise is judged once: does its problem go further? A harder version changes **one thing about its world, so that the solution to the original
+no longer works** and one must think again. It is a new exercise with its own statement, cases and reference; the original stays as it is.
 
-Many exercises have no such version, and then the right answer is `no-harder` with the reason. The user reads it: say what you considered and why
-it would only be more of the same, in two or three sentences. You may name the approach, since they found it. Nothing is lost, because CodeProbe suggests a different problem anyway.
+You judge after publishing the original, when its solution, cases and explanation are final. **Never weaken or cut an original to leave room for a second one**, and
+never move a rule out of it. If a rule belongs to the problem, it belongs into the original.
+
+There are two good endings, and no number of either to reach:
+
+- **It goes further.** Write and publish the harder version, steps 1 to 3. `adds` says what changes; begin its `explanation` with why the solution to the original no longer works.
+- **It is complete.** Many problems are, at every difficulty. Run `no-harder` with the reason. The user reads it once the solution is open: say what you considered and why
+  it would only be more of the same, in two or three sentences. You may name the approach.
+
+`answered_session` is false at this point, because the original has already answered the session.
+If a harder version turns out weak while you write it, stop and settle on `no-harder`. The original is already published and loses nothing.
+Before you write one, look at the library: if another exercise already asks for the same thing, name that one in the reason instead of writing it again.
+Go one step only. Do not judge the harder version again in the same run; somebody can ask for more after trying it.
 
 **1. Collect candidates.** What did the original assume or leave out?
 
@@ -100,8 +113,9 @@ The harder situation does not have to exist in the repository. `provenance` stil
 | One more branch, field or check repairs it, or one more thing to remember in the same search | only longer. Drop it |
 | It still works, with bigger numbers or another output | the same exercise. Drop it |
 | An old rule has to go, such as "exact" for "fast enough" | a different problem. Perhaps an ordinary new exercise |
-| The cases cannot show the difference | drop it |
+| The cases cannot show the difference, or the new rule cannot be stated plainly | drop it |
 
+Think of the other correct designs for the original, too: a change that only defeats the reference is no step for whoever chose another one.
 Take the one with the most to work out, not the one with the most rules. An exercise that is harder because it is longer is a worse exercise.
 
 **3. Write it.** Export the original first. Set `variant_of`, `"harder": true` and `adds`.
@@ -115,7 +129,7 @@ Take the one with the most to work out, not the one with the most rules. An exer
 - The main concept can be another one than the original's, if that is what is now hard.
 - `difficulty` follows the same definitions as for any exercise, not the distance from the original. Two mediums in a row are fine.
 
-Write a harder version only when somebody asks for it or while extending a library, never to complete a series.
+In your last message say in one sentence why the problem goes further, or why it is complete.
 
 ## What makes a good exercise
 
@@ -606,7 +620,7 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
  "generated_by": "your agent name",
  "provenance": {
   "repo": "name-from-brief",
-  "commit": "full-sha-from-brief",
+  "commit": "full-sha-of-head-from-brief",
   "sources": [
    {
     "file": "src/Retry.kt",

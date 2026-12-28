@@ -233,13 +233,12 @@ def answer_session(exercise_id, reason):
                            "AND (exercise_id IS NULL OR exercise_id = ?)", (exercise_id, reason, ex["variant_of"] if ex.get("harder") else None)).rowcount > 0
 
 
-def answer_no_harder(exercise_id, reason):
+def save_no_harder(exercise_id, reason):
+    """The reason belongs to the exercise, so it travels with it. Tells whether it also answered an open request."""
+    ex, path = exercise(exercise_id), exercise_path(exercise_id)
+    published = path.stat()
+    write_atomic(path, json.dumps({**ex, "no_harder": reason}, indent=2, ensure_ascii=False))
+    os.utime(path, ns=(published.st_atime_ns, published.st_mtime_ns))  # the library is in the order of publishing
     with db() as con:
         return con.execute("UPDATE sessions SET status = 'none', reason = ?, detail = NULL WHERE status IN ('waiting', 'running') AND exercise_id = ?",
                            (reason, exercise_id)).rowcount > 0
-
-
-def no_harder_reason(exercise_id):
-    with db() as con:
-        row = con.execute("SELECT reason FROM sessions WHERE status = 'none' AND exercise_id = ? ORDER BY id DESC LIMIT 1", (exercise_id,)).fetchone()
-    return row and row["reason"]

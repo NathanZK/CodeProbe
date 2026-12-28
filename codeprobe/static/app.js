@@ -446,9 +446,8 @@ function gutter(direction, container, property) {
   return el;
 }
 
-/** The same problem in a harder world, once it was solved alone: the versions there are, or a way to ask for one. */
+/** The same problem in a harder world: the versions there are, or why there is none, or a way to ask for one. */
 function furtherCard(ex) {
-  if (!ex.further) return null;
   const { harder, none } = ex.further;
   const problem = h('p', { cls: 'error-text', role: 'alert' });
   const ask = async (event) => {
@@ -457,7 +456,7 @@ function furtherCard(ex) {
   };
   return h('div', { cls: 'further' }, h('h3', {}, 'Go further with this problem'),
     harder.length ? harder.map((e) => [h('p', {}, exerciseLink(e)), h('p', {}, 'What changes: ', markdownInline(e.adds))])
-      : [h('p', { cls: 'muted' }, none ? ['An agent looked for a harder version and advises against one: ', none] : 'There is no harder version yet. An agent can look for one; not every problem has one.'),
+      : [h('p', { cls: 'muted' }, none === true ? 'An agent found that this problem needs no harder version. The reason opens with the solution, because it may give the approach away.' : none ? ['This problem is complete as it is: ', none] : 'There is no harder version yet. An agent can look for one; not every problem has one.'),
         h('button', { onclick: ask }, none ? 'Ask again' : 'Ask for a harder version')], problem);
 }
 
@@ -467,7 +466,7 @@ function afterCard(ex, after, showSolution) {
     after.takeaway ? [h('h3', {}, 'Take this along'), markdown(after.takeaway)] : [h('h3', {}, 'You practised'), h('ul', {}, after.objectives.map((o) => h('li', {}, o)))],
     h('p', {}, h('button', { onclick: showSolution }, 'Compare with the solution')),
     furtherCard(ex),
-    after.next ? [h('h3', {}, ex.further ? 'Or a different problem' : 'Next'), h('p', {}, exerciseLink(after.next.exercise), h('span', { cls: 'muted' }, ` ${after.next.why}`))] : h('p', {}, 'Nothing else is open or due.'),
+    after.next ? [h('h3', {}, 'Or a different problem'), h('p', {}, exerciseLink(after.next.exercise), h('span', { cls: 'muted' }, ` ${after.next.why}`))] : h('p', {}, 'Nothing else is open or due.'),
     after.related.length ? [h('h3', {}, `Same idea: ${after.idea.toLowerCase()}`), after.related.map((e) => h('div', {}, exerciseLink(e)))] : null);
 }
 
@@ -498,7 +497,7 @@ async function solve(id) {
       return [h('h1', {}, ex.title), h('p', {}, h('span', { cls: ex.difficulty }, ex.difficulty), ' ', ex.status !== 'new' ? h('span', { cls: `tag ${colour}` }, label) : null, familyTag(ex), ex.concurrent ? h('span', { cls: 'tag' }, 'concurrent') : null, ex.task === 'fix' ? h('span', { cls: 'tag' }, 'debugging: the code in the editor has a fault') : null),
         ex.harder ? h('div', { cls: 'original' }, h('p', {}, ex.original ? ['The same problem as ', h('a', { href: `#/e/${ex.original.id}` }, ex.original.title), ', in a harder world. '] : null, h('strong', {}, 'What changes: '), markdownInline(ex.adds)),
           ex.original && ex.original.code ? h('button', { onclick: startFromMine }, 'Start from my solution') : null,
-          ex.original && ex.original.status !== 'solved' ? h('p', { cls: 'muted' }, 'You have not solved that one without help yet. It is the better place to start.') : null) : null,
+          ex.original && !ex.original.status.startsWith('solved') ? h('p', { cls: 'muted' }, 'You have not solved that one yet. This one stands on its own, so you can start with either.') : null) : null,
         markdown(ex.statement), h('h3', {}, 'Examples'),
         ex.examples.map((c, i) => h('div', {}, h('p', {}, h('strong', {}, `${i + 1}. `), c.name), caseBody(ex, c), c.explanation ? h('p', { cls: 'muted' }, markdownInline(c.explanation)) : null)),
         h('h3', {}, 'Constraints'), h('ul', {}, ex.constraints.map((c) => h('li', {}, markdownInline(c))), h('li', {}, `${ex.time_limit_s || 2} s CPU and ${ex.memory_mb || 256} MB per case`)),

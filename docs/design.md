@@ -58,7 +58,7 @@ or assigning a solved one. Both are now refused by code.
 a learner wants those together. So each concept names its idea in plain words, freely, and the same words are reused across repositories.
 
 **A next exercise without an agent.** `next_up` ranks published exercises with the same evidence the agent gets: failed first, then due for review, then solved with help, then new.
-New ones start easy; medium needs two easy ones solved alone, hard needs two medium ones. An exercise solved with help comes back after a day, not at once: a pass right after reading the solution shows memory. The thresholds are a guess. The agent stays the better chooser, because it can write what is missing.
+New ones start easy; medium comes after two easy ones, hard after two medium ones, solved with or without help. An exercise solved with help comes back after a day, not at once: a pass right after reading the solution shows memory. The thresholds are a guess. The agent stays the better chooser, because it can write what is missing.
 
 **A harder version is an ordinary exercise with one mark.** `variant_of` says which problem it belongs to, `adds` what changed in the world, and `harder` that the earlier solution
 no longer works. Validation runs the original's reference on the new cases and refuses if it passes. There are no levels, series or progression objects, and most exercises have no harder version.
@@ -66,7 +66,11 @@ The app shows it as *Title II* beside its own title. That number is worked out f
 The reasons are in [progressive-difficulty.md](progressive-difficulty.md).
 
 **A request for a harder version is a practice session about an exercise.** While a session is open, its `exercise_id` names the exercise it is about; the answer replaces it. "There is none" is an answer too,
-and the reason stays visible at the exercise. No table or column was added.
+and the reason is kept in the exercise. No table or column was added.
+
+**Whoever writes an exercise settles whether it goes further.** It is published first, then judged. `publish` answers with that open step, but an exercise without a decision is valid: forcing one would invite invented harder versions.
+
+**Help is evidence, not a key.** It says how one exercise went. It never decides which other exercise is shown, can be opened or asked for.
 
 **Only the first concept of an exercise is judged.** A failure does not say which of several tagged concepts was the problem.
 

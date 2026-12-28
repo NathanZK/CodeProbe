@@ -39,14 +39,16 @@ def submissions():
     """Graded submissions, oldest first, each marked with whether help was used in the 24 hours before.
 
     Code that does not load says nothing about the concept, so it does not count."""
-    helps, exercises = store.help_used(), {e["id"]: e for e in store.exercises()}
-    # A harder version contains its original, so help on that one helped here too.
-    same = {i: {i, *originals(e, exercises)} for i, e in exercises.items()}
+    helps = store.help_used()
     rows = [a for a in store.attempts(kind="submit", limit=-1) if a["status"] not in ("running", "interrupted", "load_error")]
     for a in rows:
         a["accepted"] = a["status"] == "accepted"
-        a["helped"] = any(h["exercise_id"] in same.get(a["exercise_id"], {a["exercise_id"]}) and 0 <= a["created"] - h["at"] < DAY for h in helps)
+        a["helped"] = any(h["exercise_id"] == a["exercise_id"] and 0 <= a["created"] - h["at"] < DAY for h in helps)
     return rows[::-1]
+
+
+def worth(submission):
+    return 0 if not submission["accepted"] else 1 if submission["helped"] else 2
 
 
 def exercise_status(subs):
@@ -77,9 +79,9 @@ def evidence(now=None):
         mine = [s for s in subs if s["exercise_id"] in ids]
         accepted = [s for s in mine if s["accepted"]]
         alone = [s for s in accepted if not s["helped"]]
-        # Whoever solved the original alone loses nothing by failing a harder version, or by needing help with it.
-        proven = {s["exercise_id"] for s in alone}
-        counted = [s for s in mine if s["accepted"] and not s["helped"] or not proven & set(originals(exercises[s["exercise_id"]], exercises))]
+        # A harder version can add to what the original showed, never take it away: it counts if it went at least as well.
+        best_solve = {s["exercise_id"]: worth(s) for s in sorted(accepted, key=worth)}
+        counted = [s for s in mine if worth(s) >= max((best_solve.get(i, 0) for i in originals(exercises[s["exercise_id"]], exercises)), default=0)]
         days = len({day(s["created"]) for s in alone})
         # Review gaps double with every separate day of unaided success: 3, 6, 12 ... 60 days.
         due = alone[-1]["created"] + min(3 * 2 ** (days - 1), 60) * DAY if alone else None
@@ -119,19 +121,20 @@ def evidence(now=None):
 def recommend(found):
     """Order concepts by what the evidence suggests. Each entry says why it is there."""
     proven = {(c["repo"], c["concept"]) for c in found if c["status"] in ("independent", "due_for_review")}
+    practised = proven | {(c["repo"], c["concept"]) for c in found if c["status"] == "assisted"}
     blocked_by = {(c["repo"], p): c["concept"] for c in found if c["status"] == "struggling" for p in c["prerequisites"] if (c["repo"], p) not in proven}
     ranked = []
     for c in found:
         if c["no_exercise"] and not c["facts"]["exercises_available"]:
             continue
-        key, missing = (c["repo"], c["concept"]), [p for p in c["prerequisites"] if (c["repo"], p) not in proven]
+        key, missing = (c["repo"], c["concept"]), [p for p in c["prerequisites"] if (c["repo"], p) not in practised]
         rank = ORDER.index(c["status"])
         why = {
             "struggling": f"The last submission failed ({c['facts']['failed_submissions']} failed so far).",
             "due_for_review": f"Solved unaided, but not since {c['facts']['last_practised']}. Check retention.",
             "assisted": "Solved only with hints or the solution, so independent ability is not shown yet.",
             "never_practised": f"Never practised. Importance {c['importance']} of 3, seen in {c['places_in_repo']} place(s).",
-            "independent": f"Solved unaided. Next review {c['facts']['review_due']}; a harder variation would stretch it.",
+            "independent": f"Solved unaided. Next review {c['facts']['review_due']}.",
         }[c["status"]]
         if key in blocked_by and c["status"] != "struggling":
             rank, why = -1, f"Prerequisite of {blocked_by[key]}, which is failing. {why}"
@@ -148,7 +151,7 @@ def library():
     return [{
         "id": e["id"], "title": e["title"], "difficulty": e["difficulty"], "concepts": e["concepts"], "repo": e["provenance"]["repo"],
         "variant_of": e.get("variant_of"), "concurrent": e.get("concurrent", False), "generated_by": e.get("generated_by"),
-        "harder": e.get("harder", False), "numbered": numbered(e, by_id), "adds": e.get("adds"), "requirements": len(e.get("requirements", [])), "hidden_cases": len(e["tests"]["hidden"]), "mutants_rejected": scores.get(e["id"]),
+        "harder": e.get("harder", False), "numbered": numbered(e, by_id), "no_harder": "no_harder" in e, "adds": e.get("adds"), "requirements": len(e.get("requirements", [])), "hidden_cases": len(e["tests"]["hidden"]), "mutants_rejected": scores.get(e["id"]),
         "idea": ideas.get((e["provenance"]["repo"], e["concepts"][0])),
         "task": e.get("task", "write"), "status": exercise_status([s for s in subs if s["exercise_id"] == e["id"]]),
     } for e in everything]
@@ -157,15 +160,15 @@ def library():
 def next_up(exclude=(), now=None):
     """The published exercise to do next, with the reason in words for the learner. None when nothing is new, open or due.
 
-    Concepts come in the order of `recommend`, but the level must have been earned: medium after two easy exercises solved
-    unaided, hard after two medium ones, and within an idea the easier ones come first. Harder ones are offered only when nothing else is left."""
+    Concepts come in the order of `recommend`, but levels build on each other: medium after two easy exercises solved,
+    hard after two medium ones, and within an idea the easier ones come first. Help makes no difference to that. It is an order, not a gate: nothing is left out."""
     now = now or time.time()
     found, exercises = recommend(evidence(now)), library()
     # A pass now would still count as assisted, and would only test memory.
     just_helped = {s["exercise_id"] for s in submissions() if s["accepted"] and s["helped"] and now - s["created"] < DAY}
-    by_id, state = {e["id"]: e for e in exercises}, {(c["repo"], c["concept"]): c["status"] for c in found}
+    by_id = {e["id"]: e for e in exercises}
     untried = {e["id"] for e in exercises if e["status"] == "new"}
-    solved = Counter(e["difficulty"] for e in exercises if e["status"] == "solved")
+    solved = Counter(e["difficulty"] for e in exercises if e["status"].startswith("solved"))
     earned = 2 if solved["medium"] + solved["hard"] >= 2 else 1 if sum(solved.values()) >= 2 else 0
     options = []
     for place, c in enumerate(found):
@@ -174,16 +177,15 @@ def next_up(exclude=(), now=None):
             if e["concepts"][0] != c["concept"] or e["repo"] != c["repo"] or e["id"] in exclude or e["id"] in just_helped:
                 continue
             before = by_id.get(e["variant_of"]) if e.get("harder") else None
-            if before and (before["status"] != "solved" or state.get((before["repo"], before["concepts"][0])) != "independent"):
-                continue  # first the original: alone, and again when it is due
             if e["status"] in ("new", "attempted") or repeat:
                 level = LEVELS.index(e["difficulty"])
                 new, too_hard = e["status"] == "new", e["status"] == "new" and level > earned
                 # The very first exercise has no overlapping calls and nothing to debug. A variation comes
                 # after its original, which it may give away. Within an idea the easier ones come first.
-                later = new and (not solved and (e["concurrent"] or e["task"] == "fix") or e["variant_of"] in untried
+                # Trying the original again, or reviewing it, comes before its harder version.
+                later = new and (before and (repeat or not before["status"].startswith("solved")) or not solved and (e["concurrent"] or e["task"] == "fix") or e["variant_of"] in untried
                                  or e["idea"] is not None and any(o["idea"] == e["idea"] and o["id"] in untried and LEVELS.index(o["difficulty"]) < level for o in exercises))
-                options.append(((too_hard, later, level if too_hard else place, e["status"] == "solved", level, place), e, c))
+                options.append(((too_hard, bool(later), level if too_hard else place, e["status"] == "solved", level, place), e, c))
     if not options:
         return None
     _, e, c = min(options, key=lambda o: o[0])
@@ -194,24 +196,21 @@ def next_up(exclude=(), now=None):
         "never_practised": "New for you.",
         "independent": "You solved a related one alone. This one asks for something more.",
     }[c["status"]]
+    if e["status"] == "new" and e.get("harder") and e["variant_of"] in by_id:
+        why = f"It continues {by_id[e['variant_of']]['title']}, in a harder world."
     return {"exercise": e, "status": c["status"], "why": why}
 
 
 def further(ex):
-    """Where a solved exercise can continue: its harder versions, or why an agent found none. None before it is solved alone."""
-    found = library()
-    if next(e["status"] for e in found if e["id"] == ex["id"]) != "solved":
-        return None
-    return {"harder": [e for e in found if e["harder"] and e["variant_of"] == ex["id"]], "none": store.no_harder_reason(ex["id"])}
+    """Where an exercise can continue: its harder versions, or why an agent found none."""
+    return {"harder": [e for e in library() if e["harder"] and e["variant_of"] == ex["id"]], "none": ex.get("no_harder")}
 
 
 def no_harder(exercise_id, reason):
-    """Answer a request for a harder version: there is none worth doing."""
+    """Settle that an exercise needs no harder version. Also answers the open request for one, if there is one."""
     if not reason.strip():
         raise store.UserError("Say why: the user reads the reason")
-    if not store.answer_no_harder(exercise_id, reason):
-        raise store.UserError(f"No open request for a harder version of {exercise_id}")
-    return {"no_harder_version": exercise_id, "answered_session": True}
+    return {"no_harder_version": exercise_id, "answered_session": store.save_no_harder(exercise_id, reason)}
 
 
 def coverage(name=None):
