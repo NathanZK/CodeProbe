@@ -282,7 +282,7 @@
    "topic": "ch06",
    "importance": 1,
    "prerequisites": [],
-   "summary": "A page should mean users are affected and someone must act. Cause alerts that fire together bury the one that matters.",
+   "summary": "A page should mean that users are affected or soon will be, and that someone must act. Cause alerts that fire together bury the one that matters.",
    "sources": [
     {
      "ref": "sre-ch6",
@@ -319,7 +319,7 @@
    "topic": "ch21",
    "importance": 2,
    "prerequisites": [],
-   "summary": "A client compares what it asked for with what the backend accepted over a recent window and drops some requests itself once it asks for more than K times that. Rejections stop costing the backend. Sparse clients learn too little for it to work. Trade-off: larger K wastes backend work but notices recovery sooner.",
+   "summary": "A client compares what it asked for with what the backend accepted over a recent window and drops some requests itself once it asks for more than K times that. Most rejections then no longer cost the backend; with K = 2 it still rejects about one request for each it processes. Sparse clients learn too little for it to work. Trade-off: larger K wastes backend work but notices recovery sooner.",
    "sources": [
     {
      "ref": "sre-ch21",
@@ -441,7 +441,7 @@
    "topic": "ch24",
    "importance": 2,
    "prerequisites": [],
-   "summary": "A new leader cannot know whether the old one sent a launch. Launches need names fixed in advance that include the scheduled time, so they can be looked up; otherwise they are doubled or lost. When unsure, skipping is usually easier to repair than launching twice. Conflict by job kind: a payroll must not be skipped, a newsletter must not be doubled.",
+   "summary": "A new leader cannot know whether the old one sent a launch. Without a way to find out, launches are doubled or lost. One solution is names fixed in advance that include the scheduled time, so a launch can be looked up; another is a launch that may safely be repeated. When unsure, skipping is usually easier to repair than launching twice. Conflict by job kind: a payroll must not be skipped, a newsletter must not be doubled.",
    "sources": [
     {
      "ref": "sre-ch24",
@@ -463,7 +463,7 @@
    "sources": [
     {
      "ref": "sre-ch26",
-     "note": "First Layer: Soft Deletion; Second Layer: delays of 15-60 days, restore before backup"
+     "note": "First Layer: Soft Deletion, delays of 15-60 days; Second Layer: restore before backup"
     }
    ]
   },
@@ -475,7 +475,7 @@
    "prerequisites": [
     "soft-delete-recovery"
    ],
-   "summary": "A later pipeline stage works from a copy made earlier; anything that became referenced in between is deleted as garbage. Inferred as a mechanism from the case study; a candidate exercise if a fourth SRE problem is wanted.",
+   "summary": "A later pipeline stage works from a copy made earlier and may act on data that has changed since, so it deletes the wrong things. The case study names stale copies and the timing of the stages; the rest is inferred; a candidate exercise if a fourth SRE problem is wanted.",
    "sources": [
     {
      "ref": "sre-ch26",

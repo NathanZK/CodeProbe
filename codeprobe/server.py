@@ -71,19 +71,23 @@ def session_view():
             "inbox_path": str(store.home() / "inbox")}
 
 
+_opening = threading.Lock()
+
+
 def new_session(body):
     if not store.repos():
         raise store.UserError("Connect a repository first.")
     base = body.get("harder_than")
     if base is not None:
         store.exercise(str(base))  # it has to exist
-    if session_view()["session"] is None:
-        cancel_session({})  # an open request about a deleted exercise is not shown, so nobody could cancel it
-    current = store.open_session(base)
-    if current["exercise_id"] != base:
-        raise store.UserError("Another request is already open. Cancel it first, or wait for its exercise.")
-    if current["status"] == "waiting":
-        agent.start(current)
+    with _opening:  # two requests at once must not cancel each other's session or start an agent each
+        if session_view()["session"] is None:
+            cancel_session({})  # an open request about a deleted exercise is not shown, so nobody could cancel it
+        current = store.open_session(base)
+        if current["exercise_id"] != base:
+            raise store.UserError("Another request is already open. Cancel it first, or wait for its exercise.")
+        if current["status"] == "waiting":
+            agent.start(current)
     return session_view()
 
 
@@ -329,8 +333,11 @@ class Handler(BaseHTTPRequestHandler):
 def serve(port):
     if not (NODE / "monaco-editor").exists():
         raise store.UserError("Browser assets are missing. Run: make setup")
-    store.recover()
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    except OSError as e:
+        raise store.UserError(f"Port {port} cannot be used ({e.strerror}). If CodeProbe is already running there, open http://localhost:{port}; otherwise choose another with --port.") from None
+    store.recover()  # only now: a second start that fails must not declare the work of the running app interrupted
     server.daemon_threads = True
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     print(f"CodeProbe is running at http://localhost:{server.server_address[1]}  (data: {store.home()})", flush=True)

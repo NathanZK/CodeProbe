@@ -250,7 +250,7 @@
     "lock-lease",
     "owner-release"
    ],
-   "summary": "Take the key on most of N stores; what is left of the lifetime after the time spent asking, minus drift, is the usable time; on failure release everywhere. Without these steps a slow or partial acquisition looks like a lock. CONFLICT: see report; safety depends on bounded pauses, delay and clock drift.",
+   "summary": "Take the key on most of N stores; what is left of the lifetime after the time spent asking, minus drift, is the usable time; on failure release everywhere. Without these steps a slow or partial acquisition looks like a lock. Whether that is safe enough is disputed (see the articles by Kleppmann and Sanfilippo): it depends on bounded pauses, delay and clock drift.",
    "sources": [
     {
      "ref": "redis-doc",

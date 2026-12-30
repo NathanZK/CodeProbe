@@ -660,10 +660,11 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "A queue with a visibility timeout, polled in batches. Order of service and eligibility are two independent attributes: one fixed at enqueue, one rewritten at every delivery.",
+      "text": "Visibility timeout: a received message stays in the queue but is hidden from other consumers for a while.",
       "sources": [
         "sqs"
-      ]
+      ],
+      "own": "Here such a queue is polled in batches. Order of service and eligibility are two independent attributes: one fixed at enqueue, one rewritten at every delivery."
     },
     "insight": {
       "text": "A hidden message keeps its place. Treat hiding as a filter over a fixed line, not as removing and re-inserting."
@@ -672,10 +673,11 @@
       "text": "The list is in enqueue order throughout, so each batch is the first `count` visible messages of that order. A redelivered message therefore comes before every newer one."
     },
     "limits": {
-      "text": "Scanning from the front costs time for every hidden message ahead. A real store keeps an index, and with many consumers order is only approximate: rows locked by others are skipped, and retries finish late.",
+      "text": "The source's dequeue skips rows that another consumer has locked (`FOR UPDATE SKIP LOCKED`).",
       "sources": [
         "repo"
-      ]
+      ],
+      "own": "Scanning from the front, as here, costs time for every hidden message ahead. A real store keeps an index, and with many consumers order is only approximate: locked rows are passed over, and retries finish late."
     },
     "context": [
       {

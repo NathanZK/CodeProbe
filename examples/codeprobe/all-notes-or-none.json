@@ -1608,10 +1608,11 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "A redo log (write-ahead log): record the full intent durably, commit it with one atomic step, then apply it, and re-apply it after a crash. The plan file here is a log that holds one transaction.",
+      "text": "Write-ahead logging: changes to the data files are written only after records describing them have been flushed to permanent storage, so after a crash the changes not yet applied can be redone from the log.",
       "sources": [
         "wal"
-      ]
+      ],
+      "own": "The plan file here is such a redo log holding one transaction: record the full intent durably, commit it with one atomic step, then apply it, and apply it again after a crash."
     },
     "insight": {
       "text": "Recovery needs no memory of how far the writing got. The plan says what each note should become, not how to change it, so carrying all of it out again is always right."
@@ -1620,10 +1621,11 @@
       "text": "While a file named `plan` exists, every note it lists will end up with the text in it; while none exists, the notes on disk are consistent. Each operation calls `finish` first, so nobody ever reads in between."
     },
     "limits": {
-      "text": "This handles one writer at a time and a log of one save. With concurrent writers or many small changes, use a database. SQLite's rollback journal goes the other way round: it saves the old content and undoes, and deleting the journal is its commit.",
+      "text": "SQLite's rollback journal saves the old content before the database is changed, and deleting the journal is the instant where the transaction commits.",
       "sources": [
         "sqlite"
-      ]
+      ],
+      "own": "This plan handles one writer at a time and a log of one save. With concurrent writers or many small changes, use a database. The rollback journal goes the other way round: it undoes where the plan redoes."
     },
     "context": [
       {

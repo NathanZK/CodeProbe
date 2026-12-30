@@ -1566,10 +1566,11 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "A lease with a fencing token: work is lent for a time, every grant gets a new token, and each later write is accepted only with the current one.",
+      "text": "A lease with a fencing token: a lock that expires, with a number that increases every time it is granted. The storage rejects a write whose token is older than one it has already processed.",
       "sources": [
         "kleppmann"
-      ]
+      ],
+      "own": "Here work is lent for a time, and the table that grants the tokens also checks them, so each later write is accepted only with the current one."
     },
     "insight": {
       "text": "Nobody has to decide whether the old worker is dead. Give the job a new token when it is taken again, and whatever the old worker does later is refused by the table itself."
@@ -1578,10 +1579,11 @@
       "text": "At most one token is stored per job, tokens only grow, and every method that changes a claimed job compares with the stored one. So after a takeover the earlier holder can change nothing, and a completed job, which is skipped by `claim` and has no token, stays completed."
     },
     "limits": {
-      "text": "The token protects only what checks it. A worker that also writes files, calls another service or sends a message needs that side to refuse old tokens or to tolerate repeats. Outside one process, compare and write must be one atomic step, such as a conditional update.",
+      "text": "The token protects only what checks it: the storage that receives a write has to take an active part and reject an old token.",
       "sources": [
         "kleppmann"
-      ]
+      ],
+      "own": "A worker that also writes files, calls another service or sends a message needs that side to refuse old tokens or to tolerate repeats. Outside one process, compare and write must be one atomic step, such as a conditional update."
     },
     "context": [
       {

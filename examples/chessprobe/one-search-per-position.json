@@ -1873,11 +1873,12 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "Request coalescing across servers with a lease: whoever claims the key does the work, the others wait for the stored result, and the claim expires by itself. Within one process the same idea is often called single flight.",
+      "text": "A lease is a lock with a timeout, so that a crashed holder cannot keep it forever, and one use of such a lock is to avoid doing the same work twice. Within one process, Go's `singleflight` package suppresses duplicate calls: a duplicate caller waits for the original and receives the same results.",
       "sources": [
         "kleppmann",
         "singleflight"
-      ]
+      ],
+      "own": "Across servers the pattern here is request coalescing with a lease: whoever claims the key does the work, and the others wait for the stored result. Within one process the same idea is often called single flight."
     },
     "insight": {
       "text": "Waiting callers need no message about what happened to the searcher. One question repeated every second, is there a score and if not can I claim, covers success, failure and death alike."

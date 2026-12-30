@@ -2086,10 +2086,11 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "Modelling capacity as slots with unique keys, claimed by an atomic put-if-absent. The store's uniqueness rule then enforces the limit, the same way a unique column does in a database.",
+      "text": "Redis `SET` with the `NX` option sets a key only if it does not already exist.",
       "sources": [
         "setnx"
-      ]
+      ],
+      "own": "The pattern is to model capacity as slots with unique keys, claimed by such a put-if-absent in one atomic step. The store's uniqueness rule then enforces the limit, the same way a unique column does in a database."
     },
     "insight": {
       "text": "Turn \"how many are used\" from a number you maintain into something you can see: which places exist. What can be derived from the data can never disagree with it."
@@ -2098,10 +2099,11 @@
       "text": "Each message is the value of one of the `capacity` keys, and every change is one atomic call. So after any prefix of a broker's calls there are at most `capacity` messages, and a free place is exactly a missing key."
     },
     "limits": {
-      "text": "It suits small capacities: a send to a full queue probes every key. With thousands of places, or an order between messages, use a database transaction around counter and row instead, which is what the source does.",
+      "text": "The source puts the conditional increment of the counter and the insert of the message in one database transaction.",
       "sources": [
         "svc"
-      ]
+      ],
+      "own": "Slots suit small capacities: a send to a full queue probes every key. With thousands of places, or an order between messages, use such a transaction around counter and row instead."
     },
     "context": [
       {

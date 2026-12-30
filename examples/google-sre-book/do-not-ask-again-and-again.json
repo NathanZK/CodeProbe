@@ -3618,6 +3618,231 @@
      "share"
     ],
     "feedback": "Each `Caller` counts its own requests only."
+   },
+   {
+    "name": "two callers share a server",
+    "steps": [
+     {
+      "call": "always",
+      "args": [
+       {
+        "$new": "Service",
+        "args": [
+         {
+          "$ref": "srv"
+         },
+         60
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "always",
+      "args": [
+       "ok"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok",
+      "on": "other"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "give_up"
+     }
+    ],
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "covers": [
+     "share"
+    ],
+    "feedback": "Each caller counts only the requests it has sent itself."
+   },
+   {
+    "name": "refused requests were sent as well",
+    "steps": [
+     {
+      "call": "then",
+      "args": [
+       "bad",
+       "bad",
+       "bad",
+       "bad",
+       "bad",
+       "bad",
+       "bad",
+       "bad"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     }
+    ],
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "covers": [
+     "share"
+    ],
+    "feedback": "Eight requests answered with \"bad\" and the busy one were sent: the repeat is one of ten."
    }
   ]
  },
@@ -3724,7 +3949,7 @@
   },
   "context": [
    {
-    "claim": "Google's book describes a budget of up to three attempts per request together with a per-client ratio of retries below 10%, and an 'overloaded; don't retry' answer so that only the layer directly above the rejecting one retries.",
+    "claim": "Google's book describes a budget of up to three attempts per request together with a per-client ratio of retries that has to be below 10% (here: at most one in ten, counting the repeat itself), and an 'overloaded; don't retry' answer so that only the layer directly above the rejecting one retries.",
     "basis": "documented",
     "sources": [
      "sre-ch21"
@@ -3738,7 +3963,7 @@
     ]
    },
    {
-    "claim": "Chapter 21 lets an overloaded answer be retried at once, because another server will probably take it, while chapter 22 says always to back off: the advice depends on whether the retry goes elsewhere.",
+    "claim": "The two chapters can be reconciled: chapter 21 retries at once for the case that only a few servers are overloaded, where another one will probably take the request; the backoff of chapter 22 does not rely on that.",
     "basis": "inferred",
     "sources": [
      "sre-ch21",

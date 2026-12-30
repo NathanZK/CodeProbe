@@ -7345,10 +7345,11 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "Incremental maintenance of subtree aggregates: keep a count on every node of the path tree and update only the ancestors of what changed. The rule being maintained is longest-prefix match.",
+      "text": "Longest match: of the routes that match a destination, the router keeps those with the longest matching prefix.",
       "sources": [
         "rfc"
-      ]
+      ],
+      "own": "The rule maintained here is the same longest-prefix match, on paths. The pattern is incremental maintenance of subtree aggregates: keep a count on every node of the path tree and update only the ancestors of what changed."
     },
     "insight": {
       "text": "A claim does not touch files. It moves one block, everything below it that nobody deeper holds, from one owner to another, and that block's size is already known."

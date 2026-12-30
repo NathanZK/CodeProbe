@@ -304,7 +304,7 @@ All of this opens with the solution, also for somebody who gave up. Write it for
   `documented` (a cited source says it), `inferred` (the cited evidence strongly suggests it), `plausible` (your guess) or `unknown`. **"The history does not say why the limit is 2 MB" is a good answer. An invented reason is the worst fault an exercise can have.**
 - `references`: what the learner can open: files, commits, pull requests, chapters, papers, documentation. Cite them by id in the part they support, and say in `why` what one finds there that you did not say.
   Files and commits of a connected repository open in the app.
-- A cited source must say **all** of the `text` it stands under. Open it and find the sentences. The name of an algorithm, the advice what to use instead and the reason are the usual additions: put what you add
+- A cited source must say **all** of the `text` it stands under. Open it and find the sentences. The name of an algorithm, how it maps to this exercise, what it costs, the advice what to use instead and the reason are the usual additions: put what you add
   into `own` of that part, or cite nothing. "The page is about this subject" is not support, and "a review found" needs a review.
 
 ### Topics and similar problems

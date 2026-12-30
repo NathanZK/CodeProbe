@@ -77,7 +77,7 @@
   "name": "Preparer"
  },
  "starter_code": "class Preparer:\n    def __init__(self, store, engine, capacity: int):\n        ...\n\n    async def request(self, ids: list) -> None:\n        ...\n\n    async def work(self):\n        \"\"\"Compute one queued id and return it, or None.\"\"\"\n        ...\n\n    async def sweep(self) -> int:\n        \"\"\"Queue unfinished ids; return how many were added.\"\"\"\n        ...\n",
- "support_code": "\"\"\"The Store survives a restart of the server; everything else does not. The Engine is slow.\"\"\"\nimport asyncio\nfrom codeprobe import checkpoint, solution_copy\n\n\nclass EngineFailed(Exception):\n    pass\n\n\nclass Store:\n    def __init__(self):\n        self.ids, self.results = [], {}\n\n    async def add(self, item):\n        \"\"\"Records that a result is wanted for this id. Adding an id again changes nothing.\"\"\"\n        await checkpoint(\"add\")\n        if item not in self.ids:\n            self.ids.append(item)\n\n    async def is_done(self, item):\n        await checkpoint(\"is_done\")\n        return item in self.results\n\n    async def unfinished(self, limit=None):\n        \"\"\"Recorded ids without a result, in the order they were first added, at most `limit` of them.\"\"\"\n        await checkpoint(\"unfinished\")\n        found = [i for i in self.ids if i not in self.results]\n        await checkpoint(\"reply\")\n        return found if limit is None else found[:limit]\n\n    async def save(self, item, result):\n        await checkpoint(\"save\")\n        self.results[item] = result\n\n    def accept(self, server):\n        \"\"\"Test helper: registers another server.\"\"\"\n\n    def done(self):\n        \"\"\"The ids that have a result.\"\"\"\n        return sorted(self.results)\n\n\nclass Engine:\n    def __init__(self, broken=(), seconds=0):\n        self.calls, self.broken, self.seconds = [], list(broken), seconds\n\n    async def compute(self, item):\n        \"\"\"The result for an id. Takes Engine(seconds=...) of virtual time. An id named in Engine(broken=...) fails the first time.\"\"\"\n        await checkpoint(\"compute\")\n        if self.seconds:\n            await asyncio.sleep(self.seconds)\n        self.calls.append(item)\n        if item in self.broken:\n            self.broken.remove(item)\n            raise EngineFailed(item)\n        return \"result of \" + item\n\n    def computed(self):\n        \"\"\"Every id that was computed, in order, once per computation.\"\"\"\n        return list(self.calls)\nclass Server:\n    \"\"\"The server after a restart: a new instance of your class on the same store.\"\"\"\n    def __init__(self, store, engine, capacity):\n        self.args, self.preparer = (store, engine, capacity), None\n\n    def _instance(self):\n        if self.preparer is None:\n            self.preparer = solution_copy().Preparer(*self.args)\n        return self.preparer\n\n    async def sweep(self):\n        return await self._instance().sweep()\n\n    async def work(self):\n        return await self._instance().work()\n\n    async def request(self, items):\n        return await self._instance().request(items)\n\n    async def sweep_after(self, seconds):\n        await asyncio.sleep(seconds)\n        return await self.sweep()\n\n    async def request_after(self, seconds, items):\n        await asyncio.sleep(seconds)\n        return await self.request(items)\n",
+ "support_code": "\"\"\"The Store survives a restart of the server; everything else does not. The Engine is slow.\"\"\"\nimport asyncio\nfrom codeprobe import checkpoint, solution_copy\n\n\nclass EngineFailed(Exception):\n    pass\n\n\nclass Store:\n    def __init__(self, seconds=0):\n        self.ids, self.results, self.seconds = [], {}, seconds\n\n    async def add(self, item):\n        \"\"\"Records that a result is wanted for this id. Takes Store(seconds) of virtual time. Adding an id again changes nothing.\"\"\"\n        await checkpoint(\"add\")\n        if self.seconds:\n            await asyncio.sleep(self.seconds)\n        if item not in self.ids:\n            self.ids.append(item)\n\n    async def is_done(self, item):\n        await checkpoint(\"is_done\")\n        return item in self.results\n\n    async def unfinished(self, limit=None):\n        \"\"\"Recorded ids without a result, in the order they were first added, at most `limit` of them.\"\"\"\n        await checkpoint(\"unfinished\")\n        found = [i for i in self.ids if i not in self.results]\n        await checkpoint(\"reply\")\n        return found if limit is None else found[:limit]\n\n    async def save(self, item, result):\n        await checkpoint(\"save\")\n        self.results[item] = result\n\n    def accept(self, server):\n        \"\"\"Test helper: registers another server.\"\"\"\n\n    def recorded(self):\n        \"\"\"Test helper: the ids recorded so far.\"\"\"\n        return list(self.ids)\n\n    def done(self):\n        \"\"\"The ids that have a result.\"\"\"\n        return sorted(self.results)\n\n\nclass Engine:\n    def __init__(self, broken=(), seconds=0):\n        self.calls, self.broken, self.seconds = [], list(broken), seconds\n\n    async def compute(self, item):\n        \"\"\"The result for an id. Takes Engine(seconds=...) of virtual time. An id named in Engine(broken=...) fails the first time.\"\"\"\n        await checkpoint(\"compute\")\n        if self.seconds:\n            await asyncio.sleep(self.seconds)\n        self.calls.append(item)\n        if item in self.broken:\n            self.broken.remove(item)\n            raise EngineFailed(item)\n        return \"result of \" + item\n\n    def computed(self):\n        \"\"\"Every id that was computed, in order, once per computation.\"\"\"\n        return list(self.calls)\nclass Server:\n    \"\"\"The server after a restart: a new instance of your class on the same store.\"\"\"\n    def __init__(self, store, engine, capacity):\n        self.args, self.preparer = (store, engine, capacity), None\n\n    def _instance(self):\n        if self.preparer is None:\n            self.preparer = solution_copy().Preparer(*self.args)\n        return self.preparer\n\n    async def sweep(self):\n        return await self._instance().sweep()\n\n    async def work(self):\n        return await self._instance().work()\n\n    async def request(self, items):\n        return await self._instance().request(items)\n\n    async def sweep_after(self, seconds):\n        await asyncio.sleep(seconds)\n        return await self.sweep()\n\n    async def request_and_look(self, items):\n        await self.request(items)\n        return self.args[0].recorded()\n\n    async def request_after(self, seconds, items):\n        await asyncio.sleep(seconds)\n        return await self.request(items)\n",
  "concurrent": true,
  "hints": [
   "Which facts about an id must still be true after a restart, and which only matter while this process lives?",
@@ -1996,6 +1996,188 @@
      "once"
     ],
     "feedback": "A sweep and a request at the same time queued one id twice."
+   },
+   {
+    "name": "a computation that fails twice",
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "raises": "EngineFailed"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "raises": "EngineFailed"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     }
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [
+        "a",
+        "a"
+       ],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "covers": [
+     "no-loss",
+     "failure"
+    ],
+    "feedback": "A failed id is always eligible again."
+   },
+   {
+    "name": "the wish is stored when the request returns",
+    "init": [
+     {
+      "$new": "Store",
+      "args": [
+       1
+      ],
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     3
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "recorded",
+      "args": [],
+      "on": "s",
+      "expect": [
+       "a",
+       "b"
+      ]
+     }
+    ],
+    "covers": [
+     "restart"
+    ],
+    "feedback": "The process may stop right after `request` has returned, so everything must be in the store by then."
+   },
+   {
+    "name": "the second request for an id returns first",
+    "init": [
+     {
+      "$new": "Store",
+      "args": [
+       1
+      ],
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     3
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "s"
+         },
+         {
+          "$ref": "e"
+         },
+         3
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "s"
+     },
+     {
+      "race": {
+       "one": {
+        "call": "request",
+        "args": [
+         [
+          "a"
+         ]
+        ],
+        "on": "b"
+       },
+       "two": {
+        "call": "request_and_look",
+        "args": [
+         [
+          "a"
+         ]
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "one": null,
+        "two": [
+         "a"
+        ]
+       }
+      ]
+     }
+    ],
+    "covers": [
+     "restart"
+    ],
+    "feedback": "One request returned while the store did not have the id yet. Another request was still storing it, and the process may stop before that is done."
    }
   ]
  },

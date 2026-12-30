@@ -33,7 +33,7 @@
    "id": "figma-code",
    "kind": "article",
    "title": "Building Figma's code layers (German edition)",
-   "author": "Figma",
+   "author": "Darragh Burke, Alex Kern (Figma)",
    "locator": "published 25 June 2025 according to the page metadata",
    "url": "https://www.figma.com/de-de/blog/building-figmas-code-layers/",
    "why": "Figma's own later move to Eg-walker for text in code files, where per-property overwriting is not enough.",
@@ -53,7 +53,7 @@
    "kind": "paper",
    "title": "A highly-available move operation for replicated trees",
    "author": "Kleppmann, Mulligan, Gomes, Beresford",
-   "locator": "IEEE TPDS 33(7), 2021, sections 1-2",
+   "locator": "IEEE TPDS 33(7), 2022, sections 1-2",
    "url": "https://martin.kleppmann.com/papers/move-op.pdf",
    "why": "Why concurrent moves create cycles or duplicates, shown in Google Drive and Dropbox, and a proven algorithm."
   },
@@ -64,7 +64,7 @@
    "author": "Weidner, Kleppmann",
    "locator": "arXiv 2305.00583 v3, abstract",
    "url": "https://arxiv.org/abs/2305.00583",
-   "why": "Why merged concurrent insertions can interleave in many CRDT and OT algorithms."
+   "why": "That merged concurrent insertions can interleave in many CRDT and OT algorithms, and that algorithms exist which avoid it."
   }
  ],
  "topics": [

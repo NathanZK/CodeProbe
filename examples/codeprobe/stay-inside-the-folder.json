@@ -329,10 +329,11 @@
  ],
  "lesson": {
   "pattern": {
-   "text": "Path traversal defence by canonicalise-then-check: decode, normalise to a list of names, and compare that list's beginning with the allowed folder's.",
+   "text": "Path traversal defence: decode the input and bring it into its simplest form first, and check only then.",
    "sources": [
     "cwe"
-   ]
+   ],
+   "own": "The check here compares lists of names: the path's list has to begin with the allowed folder's."
   },
   "insight": {
    "text": "Do not look for dangerous inputs. Compute where the request would lead and ask only whether that place is allowed; every trick becomes just another route to the same test."

@@ -354,7 +354,7 @@ function topicCard(topic, names) {
 
 /** The learner's view: the topics there are exercises for, by group. */
 async function topics() {
-  const [{ topics: vocabulary, sources }, exercises] = await Promise.all([api('/topics'), api('/exercises')]);
+  const [{ topics: vocabulary, sources }, exercises] = await arrived(Promise.all([api('/topics'), api('/exercises')]));
   const of = (id) => exercises.filter((e) => e.topics.some((t) => t.id === id));
   const used = vocabulary.filter((t) => of(t.id).length);
   const bare = exercises.filter((e) => !e.topics.length).sort(byLevel);
@@ -382,7 +382,7 @@ async function topics() {
 }
 
 async function topicPage(id) {
-  const [{ topics: vocabulary }, exercises] = await Promise.all([api('/topics'), api('/exercises')]);
+  const [{ topics: vocabulary }, exercises] = await arrived(Promise.all([api('/topics'), api('/exercises')]));
   const topic = vocabulary.find((t) => t.id === id);
   if (!topic) throw new Error(`There is no topic called ${id}.`);
   const mine = exercises.filter((e) => e.topics.some((t) => t.id === id)).sort(byLevel);
@@ -399,7 +399,7 @@ async function topicPage(id) {
 // --- progress --------------------------------------------------------------------------------
 
 async function progress() {
-  const { concepts, history } = await api('/progress');
+  const { concepts, history } = await arrived(api('/progress'));
   const tried = concepts.filter((c) => c.status !== 'never_practised');
   const open = concepts.filter((c) => c.status === 'never_practised' && c.exercises.length);
   const links = (c) => c.exercises.map((e) => h('div', {}, exerciseLink(e)));
@@ -566,8 +566,7 @@ function afterCard(ex, after, showSolution) {
 }
 
 async function solve(id) {
-  let ex = await api(`/exercises/${id}`);
-  await monacoReady;
+  let [ex] = await arrived(Promise.all([api(`/exercises/${id}`), monacoReady]));
   setTheme();
   const draft = `draft:${id}`;
   const timer = `time:${id}`;
@@ -778,6 +777,14 @@ function markdownInline(text) {
 
 let leave;
 let visit = 0;
+
+/** What a page waits for before it draws. If the user has gone elsewhere meanwhile, this never settles, so a late page or its error cannot replace the one on the screen. */
+function arrived(promise) {
+  const mine = visit;
+  return new Promise((ok, fail) => {
+    promise.then((value) => mine === visit && ok(value), (error) => mine === visit && fail(error));
+  });
+}
 
 async function route() {
   const mine = ++visit;

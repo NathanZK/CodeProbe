@@ -72,6 +72,25 @@ The new cases themselves have not been attacked.
 **Conclusion: the suites are much stronger, but not complete.** A fresh attacker found something in nearly every exercise, each time. A fourth one probably would too.
 Mutation testing had rejected 83 to 100 % of small changes all the while. It checks the reference design, not other designs.
 
+### A later check of the newest exercises
+
+Done on 2026-12-30, after two earlier rounds on the same 11 exercises.
+
+| | |
+|---|---|
+| Programs of the two earlier rounds, run again | 289, every verdict as before |
+| New wrong programs from a third attacker | 94, of which 59 were accepted |
+| Of those, mistakes somebody might really make | 31; the others break only on inputs made up to break them |
+| New hidden cases | 32, in all 11 exercises |
+| Accepted now, of the 31 | one: it raises an error for a release that was never asked for, and the task does not say what should happen then |
+| Unfair to a correct program | 1: a lock had to be released twice, and the task did not say so. It does now |
+
+So the prediction above held: a third attacker again found something in every one of them.
+
+**Notes and their sources.** Two agents compared every sourced passage with what the source says. In more than half of all exercises a passage under a source also held the author's own words:
+how the pattern maps to the exercise, what it costs, what to use instead. True, but not what the source says. These sentences are now shown apart, as the author's. A few details were simply wrong and are corrected:
+an author, a title, an obsolete standard, three statements about how a repository does it. The guide names these slips.
+
 ### Solving
 
 Five blind solver agents, who saw only what the web page shows, worked on the exercises. Before the repair 35 of 36 were accepted at the first submission; the failure was a wrong test. After it, 26 of 26.

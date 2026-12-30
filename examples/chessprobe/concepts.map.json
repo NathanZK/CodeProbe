@@ -829,6 +829,173 @@
         }
       ],
       "topic": "engine"
+    },
+    {
+      "id": "lookup-key-not-credential",
+      "name": "A public name finds data, it does not prove who asks",
+      "topic": "accounts",
+      "importance": 3,
+      "prerequisites": [],
+      "summary": "Signed-in callers name an account by its id, which must be one they are connected to, and a username from them is refused; guests can only give a username. Without the split, a signed-in user could reach another person's private data by typing their public name.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountOwnershipService.kt",
+          "symbol": "fun AccountOwnershipService.resolveSelectedAccount"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountOwnershipService.kt",
+          "symbol": "fun resolvePrivateRead"
+        }
+      ],
+      "no_exercise": "A table of who may name what; the task would state the rule it asks for."
+    },
+    {
+      "id": "remote-call-before-lock",
+      "name": "Ask the outside world before taking the lock",
+      "topic": "accounts",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "A new player name is confirmed with Chess.com before the transaction that locks the user's row, so a slow answer never holds the lock. What was confirmed can be outdated by then, so the state that matters is read again under the lock.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountOwnershipService.kt",
+          "symbol": "fun confirmPlayerExists"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountOwnershipService.kt",
+          "symbol": "operationTransaction.execute"
+        }
+      ],
+      "no_exercise": "Close to release-before-waiting, which has an exercise."
+    },
+    {
+      "id": "one-cutoff-for-all-pages",
+      "name": "All pages of a list share the moment the first was asked for",
+      "topic": "web-api",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "The first page of the puzzle queue returns the time the queue started, and later pages send it back, so attempts made meanwhile do not reorder the pages still to come. The time is cut to the precision of the stored timestamps, or equal instants would compare as different.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/controller/PuzzleController.kt",
+          "symbol": "queueStartedAt"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/controller/PuzzleController.kt",
+          "symbol": "Stored timestamps have microseconds"
+        }
+      ],
+      "no_exercise": "Paging over a changing list has an exercise already; this is the other answer to it, for lists whose order depends on what the reader does. A candidate if a further paging problem is wanted."
+    },
+    {
+      "id": "identity-without-incidentals",
+      "name": "Hash only what makes two things the same",
+      "topic": "import",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "A position is identified by the first four fields of its notation. The move counters are left out before hashing, so one position reached at different move numbers is stored and analysed once.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+          "symbol": "fun generateHash"
+        }
+      ],
+      "no_exercise": "Dropping two fields before comparing is one line."
+    },
+    {
+      "id": "sort-on-rounded-values",
+      "name": "Rank on rounded values and break every tie",
+      "topic": "weakness",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "Averages are rounded before they are compared, and ties go on to further fields up to the id. The sum of the same floats in another order differs in the last digits, which would otherwise swap two equal rows between two requests.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/WeaknessCalculationService.kt",
+          "symbol": "LOSS_COMPARISON_SCALE"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/WeaknessCalculationService.kt",
+          "symbol": "private fun sortByCost"
+        }
+      ],
+      "no_exercise": "The rule has to be stated in the task, and then it is one sort key."
+    },
+    {
+      "id": "absence-is-not-success",
+      "name": "A check that did not run is a failure",
+      "topic": "ci-packaging",
+      "importance": 3,
+      "prerequisites": [],
+      "summary": "The final gate runs always and asks of every job either success or a skip that its path filter explains; expected parts of a split run are fixed in advance, so a part that is missing or measured nothing is reported as a problem. Otherwise a cancelled job or an empty report reads as a pass.",
+      "sources": [
+        {
+          "file": "scripts/ci_gate.sh",
+          "symbol": "Inactive filters must correspond to 'skipped'"
+        },
+        {
+          "file": "scripts/mutation-aggregate.mjs",
+          "symbol": "is missing: no artifact was uploaded"
+        },
+        {
+          "file": "scripts/eval-mutation-score.mjs",
+          "symbol": "A run that judged nothing has no score"
+        }
+      ],
+      "no_exercise": "As a function it is a table of allowed combinations; the lesson is to ask the question at all."
+    },
+    {
+      "id": "proof-of-the-detector",
+      "name": "Prove a failure detector by causing the failure",
+      "topic": "test-tooling",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "For each rule that watches a random exploration, a test injects the fault the rule is for and expects it to fire in the right phase. A rule that never fires looks the same whether the program is fine or the rule is broken.",
+      "sources": [
+        {
+          "file": "frontend/exploration/faults.spec.ts",
+          "symbol": "async function expectRule"
+        }
+      ],
+      "no_exercise": "The same idea as mutation testing, which has an exercise."
+    },
+    {
+      "id": "classify-everything-or-fail",
+      "name": "Every item is assigned or excused with a reason",
+      "topic": "ci-packaging",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "Each production file must be measured, excluded or deferred by a rule with a reason, and each test selected or listed as left out. A new file that nobody thought of then fails the check instead of silently lowering what is measured.",
+      "sources": [
+        {
+          "file": "scripts/mutation-drift.mjs",
+          "symbol": "export function checkScope"
+        },
+        {
+          "file": "scripts/mutation-plan.mjs",
+          "symbol": "export function unaccountedTests"
+        }
+      ],
+      "no_exercise": "Finding what no rule covers has an exercise with folder ownership."
+    },
+    {
+      "id": "finding-identity-across-versions",
+      "name": "Recognise the same finding after the code moved",
+      "topic": "ci-packaging",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "To compare the findings of two runs, their keys leave out run ids and line numbers, which every unrelated edit shifts. Equal keys are counted rather than merged, and only parts that both runs measured are compared, or a part that failed looks like everything in it was fixed.",
+      "sources": [
+        {
+          "file": "scripts/mutation-drift.mjs",
+          "symbol": "Keys omit Stryker"
+        },
+        {
+          "file": "scripts/mutation-drift.mjs",
+          "symbol": "export function computeDrift"
+        }
+      ],
+      "no_exercise": "A good candidate for an exercise: comparing two reports as multisets, with a missing part."
     }
   ],
   "topics": [
@@ -953,7 +1120,7 @@
         "backend/src/main/kotlin/com/chessprobe/service/DecisionTimingPolicy.kt",
         "backend/src/main/kotlin/com/chessprobe/service/GameService.kt"
       ],
-      "note": "Priority, submission, scheduling, progress timeline read; weakness aggregation and analyzer mostly not."
+      "note": "Priority, submission, scheduling, progress, aggregation and analyser read; long decisions and occurrence filters only in part."
     },
     {
       "id": "data",
@@ -965,7 +1132,7 @@
         "backend/src/main/kotlin/com/chessprobe/repository",
         "backend/src/main/resources"
       ],
-      "note": "Migration constraints and main claim queries read."
+      "note": "Migrations, claim queries and the main entities read by two readers; remaining repositories and entities not."
     },
     {
       "id": "accounts",
@@ -984,13 +1151,13 @@
       "id": "web-api",
       "name": "HTTP controllers and DTOs",
       "domain": "Web",
-      "explored": "no",
+      "explored": "partly",
       "paths": [
         "backend/src/main/kotlin/com/chessprobe/controller",
         "backend/src/main/kotlin/com/chessprobe/dto",
         "backend/src/main/kotlin/com/chessprobe/ChessProbeApplication.kt"
       ],
-      "note": "Only API shapes; not read."
+      "note": "Controllers read; the shapes of requests and answers (dto) only in part."
     },
     {
       "id": "fe-state",
@@ -1009,25 +1176,25 @@
       "id": "fe-views",
       "name": "Screens and components",
       "domain": "Frontend",
-      "explored": "no",
+      "explored": "partly",
       "paths": [
         "frontend/src/components",
         "frontend/src/app",
         "frontend/src/demo"
       ],
-      "note": "Large views (practice, feedback, import, board) not read."
+      "note": "Practice, import, board and analysis views read in excerpts by a second reader; what it found was in the map already under the browser state."
     },
     {
       "id": "test-tooling",
       "name": "Exploration harness, journeys and test doubles",
       "domain": "Testing",
-      "explored": "no",
+      "explored": "partly",
       "paths": [
         "frontend/exploration",
         "frontend/journeys",
         "scripts/test-double"
       ],
-      "note": "Not read."
+      "note": "Exploration rules, fault tests and the test doubles read; lanes, summaries and most journeys not."
     },
     {
       "id": "ci-packaging",
@@ -1048,7 +1215,7 @@
         "frontend/stryker.config.mjs",
         "frontend/vitest.setup.ts"
       ],
-      "note": "CI gate and drift report read by head; Dockerfile head. No desktop or Electron packaging at the analysed commit (later pull requests work on a desktop branch)."
+      "note": "CI gate, publishing, mutation planning, drift and aggregation read; documentation generator and demo recording only by head. No desktop or Electron packaging at the analysed commit."
     }
   ]
 }
