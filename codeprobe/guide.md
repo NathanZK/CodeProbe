@@ -72,11 +72,15 @@ Where one concept cites several places, ask whether they fail differently. If so
 
 The test: would someone who solved the first one still have to work something out? If not, it is not new.
 
+**What a map lacks does not show in the map.** Mark an area `explored: "yes"` only when you have opened every code file in its `paths`, or say in `note` which ones you left out and why; otherwise it is `partly`.
+Before you extend a library from an area, have it read a second time without the map: if you can start a subagent, give it only the paths and the table above, let it write its candidates with file and symbol, and compare them with the map afterwards.
+Check each new one in the code before you add it. A second reader found 16 concepts that a map of 23 lacked.
+
 ## Extending a library
 
 When the user asks for more exercises instead of a practice session:
 
-1. Read `coverage`. Work on areas that are not explored, then on concepts without an exercise, most important first.
+1. Read `coverage`. Work on areas that are not explored, then on those explored `partly`, then on concepts without an exercise, most important first.
 2. Explore an area, save the map, then write exercises for it. Validate each one, repair it, publish it, settle whether it goes further, and go on to the next.
    A map you save adds to the saved one; `concepts --replace` also drops what is missing from it.
 3. A second exercise on a concept needs `variant_of` and `adds`: the behaviour it requires that the first does not. CodeProbe refuses it otherwise.
@@ -250,6 +254,7 @@ work, are exact and take no real time. Threads (`to_thread`, executors) are refu
 - `now()`: virtual seconds, starting at 0. Use it, or pass time as an argument; never the real clock.
 - `solution_copy()`: the learner's module run again, as another process has it. Two instances of a class still share module and class
   variables, so a "second server" made with `solution_copy().Store(db)` is what stops a module-level lock from passing.
+  Let the store copy what it is given (`copy.deepcopy`), because a real one would not hand back the same object.
 
 A `race` step runs calls concurrently. CodeProbe replays the whole case under every interleaving of the checkpoints (200 depth-first,
 then 200 sampled, if there are more; raise `max_schedules` up to 1000). All of them must end in one of the listed outcomes:

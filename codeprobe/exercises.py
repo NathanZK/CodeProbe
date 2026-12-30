@@ -56,6 +56,7 @@ def source_errors(repo, commit, sources):
     return errors
 
 
+@store.locked()
 def save_concepts(concept_map, replace=False):
     """Concepts and topics that are saved already and missing from the new map stay, unless `replace` is set."""
     errors, kept = schema_errors(CONCEPTS_SCHEMA, concept_map), {}
@@ -68,6 +69,9 @@ def save_concepts(concept_map, replace=False):
                 raise UserError(f"{repo['name']} is saved as a {repo['kind']} already. Choose another name")
         repo = repo or {"concept_map": None, "path": ""}
         if not replace:
+            urls = {x["id"]: x.get("url") for x in (repo["concept_map"] or {}).get("references", [])}
+            errors += [f"references: {x['id']} already names {urls[x['id']]}; choose another id, or send the complete map with `replace`"
+                       for x in concept_map.get("references", []) if x.get("id") in urls and x.get("url") != urls[x["id"]]]
             for key in ("topics", "concepts", "references"):
                 new = {x["id"] for x in concept_map.get(key, [])}
                 kept[key] = [x for x in (repo["concept_map"] or {}).get(key, []) if x["id"] not in new]
@@ -279,6 +283,8 @@ def note_errors(ex):
     if ex.get("similar"):
         library = {e["id"]: e for e in store.exercises()} | {ex["id"]: ex}
         family = learning.family(ex["id"], library)
+        linked = [s["id"] for s in ex["similar"]]
+        errors += [f"similar: {i} is named twice" for i in sorted({i for i in linked if linked.count(i) > 1})]
         for s in ex["similar"]:
             other = library.get(s["id"])
             if re.search(r"\b(here|this one|that one|the second)\b", s["why"], re.I):
@@ -313,6 +319,7 @@ def origin_errors(ex, known):
     return errors
 
 
+@store.locked()
 def annotate(exercise_id, notes):
     """Add or replace topics, similar problems, lesson or references of a published exercise. The problem itself stays as it was solved."""
     errors = [f"{key} cannot be added later" for key in notes if key not in NOTES]
@@ -328,16 +335,17 @@ def annotate(exercise_id, notes):
     return {"annotated": exercise_id, "changed": sorted(notes), "warnings": warnings}
 
 
+@store.locked()
 def correct(exercise_id, corrections):
     """Repair wrong sentences in the texts that open with the solution. What was solved stays, and the old wording stays readable."""
     ex = store.exercise(exercise_id)
     texts, done = {"explanation": ex["explanation"], "takeaway": ex.get("takeaway", ""), "abstraction": ex["provenance"]["abstraction"]}, []
     for c in corrections if isinstance(corrections, list) else [corrections]:
-        if not isinstance(c, dict) or set(c) != {"field", "was", "now", "why"} or c["field"] not in texts:
+        if not isinstance(c, dict) or set(c) != {"field", "was", "now", "why"} or not all(isinstance(v, str) for v in c.values()) or c["field"] not in texts:
             raise UserError(f"Each correction has field ({', '.join(texts)}), was, now and why. Everything else of a published exercise is fixed: history refers to it")
-        if texts[c["field"]].count(str(c["was"])) != 1:
-            raise UserError(f"`was` must occur exactly once in {c['field']}: {str(c['was'])[:80]!r}")
-        texts[c["field"]] = texts[c["field"]].replace(c["was"], str(c["now"]))
+        if texts[c["field"]].count(c["was"]) != 1 or c["was"] == c["now"]:
+            raise UserError(f"`was` must occur exactly once in {c['field']} and differ from `now`: {c['was'][:80]!r}")
+        texts[c["field"]] = texts[c["field"]].replace(c["was"], c["now"])
         done.append({**c, "on": time.strftime("%Y-%m-%d")})
     new = {"explanation": texts["explanation"], "provenance": {**ex["provenance"], "abstraction": texts["abstraction"]}, "corrections": ex.get("corrections", []) + done}
     if "takeaway" in ex:
@@ -401,15 +409,22 @@ def publish(ex, reason=None, unverified=False, replace=False, answer=True):
     if not report["ok"]:
         return {**report, "published": False}
     path = store.exercise_path(ex["id"])
-    is_new = not path.exists()
-    try:
-        store.write_atomic(path, json.dumps(ex, indent=2, ensure_ascii=False), replace)
-    except FileExistsError:
-        is_new = False
-        if not identical(store.exercise(ex["id"]), ex):
+    with store.locked():
+        old = store.exercise(ex["id"]) if path.exists() else None
+        is_new = old is None
+        if is_new or replace:
+            lost = [k for k in (*NOTES, "corrections", "no_harder") if old and k in old and k not in ex]
+            if lost:
+                report["warnings"].append(f"replaced: the published version had {', '.join(lost)}, and this one does not")
+            store.write_atomic(path, json.dumps(ex, indent=2, ensure_ascii=False))
+        elif not identical(old, ex):
             # History refers to the published text, so it does not change unless --replace asks for it.
             report["errors"].append(f"exercise id {ex['id']!r} is taken by a different exercise; choose a new id")
             return {**report, "ok": False, "published": False}
+        else:
+            other = [k for k in NOTES if k in ex and ex[k] != old.get(k)]
+            if other:
+                report["warnings"].append(f"published already, and its {', '.join(other)} stayed as they were; `annotate` changes them")
     store.save_mutation(ex["id"], report["mutation"]["rejected"], report["mutation"]["total"])
     done = {**report, "published": True, "id": ex["id"], "answered_session": answer and is_new and store.answer_session(ex["id"], reason)}
     settled = ex.get("harder") or store.exercise(ex["id"]).get("no_harder") or any(e.get("harder") and e["variant_of"] == ex["id"] for e in store.exercises())

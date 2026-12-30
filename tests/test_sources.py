@@ -2,6 +2,7 @@
 import copy
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -220,6 +221,48 @@ def test_similar_problems_are_shown_at_both(app, lease3):  # noqa: F811
     assert app.call(PATH)[1]["similar"] == []
 
 
+
+def test_changes_at_the_same_time_are_all_kept(lease3):
+    """Found in review: two corrections at once both reported success, and one was gone."""
+    publish(lease3 | {"explanation": "Alpha is wrong. Beta is wrong. " + lease3["explanation"]})
+    code = ("import sys\nfrom codeprobe import exercises\nword = sys.argv[1]\nprint('ready', flush=True); sys.stdin.readline()\n"
+            "for i in range(10):\n    exercises.correct('lease-is-free', {'field': 'explanation', 'was': f'{word} is wrong' if not i else f'{word} is {i}',"
+            " 'now': f'{word} is {i + 1}', 'why': 'It said something else before.'})\n")
+    both = [subprocess.Popen([sys.executable, "-c", code, word], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) for word in ("Alpha", "Beta")]
+    for p in both:
+        assert p.stdout.readline() == "ready\n"
+    for p in both:
+        p.stdin.write("go\n")
+        p.stdin.flush()
+    assert [p.wait(30) for p in both] == [0, 0]
+    for p in both:
+        p.communicate()
+    after = store.exercise("lease-is-free")
+    assert after["explanation"].startswith("Alpha is 10. Beta is 10.") and len(after["corrections"]) == 20
+
+
+def test_what_publishing_again_leaves_out_is_said(lease3):
+    publish(lease3)
+    changed = copy.deepcopy(lease3)
+    part(changed)["text"] = said("another text")
+    report = publish(changed)
+    assert report["published"] and "its lesson stayed as they were" in report["warnings"][-1]
+    assert store.exercise("lease-is-free")["lesson"] == lease3["lesson"]
+
+
+def test_the_same_similar_problem_twice_is_refused(lease3):
+    assert "not-here is named twice" in errors(lease3 | {"similar": [link("not-here"), link("not-here")]})
+
+
+def test_a_saved_reference_keeps_its_address(home):
+    exercises.save_concepts(BOOK)
+    moved = copy.deepcopy(BOOK)
+    moved["references"][0]["url"] = "https://example.com/other"
+    with pytest.raises(store.UserError, match="ch1 already names"):
+        exercises.save_concepts(moved)
+    assert exercises.save_concepts(moved, replace=True)["saved"] == 1
+
+
 # --- books, articles and topics ---------------------------------------------------------------
 
 BOOK = {"repo": "leasing", "kind": "book",
@@ -328,7 +371,7 @@ def test_a_wrong_sentence_is_corrected_in_the_open(app, lease3):  # noqa: F811
     assert len(store.exercise("lease-is-free")["corrections"]) == 2, "earlier corrections stay"
 
 
-@pytest.mark.parametrize("change", [{"field": "statement"}, {"field": "reference_solution"}, {"was": "not in the text"}, {"was": "e"}, {"why": "no"}, {"extra": 1}])
+@pytest.mark.parametrize("change", [{"field": "statement"}, {"field": "reference_solution"}, {"was": "not in the text"}, {"was": "e"}, {"why": "no"}, {"extra": 1}, {"now": LEASE["explanation"]}, {"now": 5}, {"field": ["x"]}])
 def test_what_was_solved_cannot_be_corrected(lease3, change):
     publish(lease3)
     path = store.exercise_path("lease-is-free")

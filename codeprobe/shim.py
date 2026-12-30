@@ -152,7 +152,9 @@ class World:
 
     def run(self, name, source, module=None):
         """Run the source in this module, or in a new one that shares no variables: the same code in another process."""
-        module = module or types.ModuleType(name)
+        if module is None:
+            name_here = f"{name}_{len(sys.modules)}"  # registered, so that pickle and dataclasses find the classes of this copy
+            module = sys.modules[name_here] = types.ModuleType(name_here)
         exec(compiled(source, f"{name}.py", "exec"), module.__dict__)
         return module
 

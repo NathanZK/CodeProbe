@@ -297,6 +297,7 @@ def brief():
         "repositories": [{
             "name": r["name"], "kind": r["kind"], "path": r["path"], "head": r.get("head"), "problem": r.get("problem"),
             "needs_analysis": r["concept_map"] is None, "commits_since_analysis": r.get("commits_since_analysis"),
+            "areas_not_read_fully": {t["id"]: t["explored"] for t in (r["concept_map"] or {}).get("topics", []) if t["explored"] != "yes"},
         } for r in repos],
         "recommendations": recommend(evidence())[:10],
         "exercises": library(),
@@ -306,6 +307,7 @@ def brief():
             "Analyse the repositories marked needs_analysis and save a concept map, then ask for the brief again."
             if any(r["concept_map"] is None for r in repos) else
             "Pick a recommendation. If one of its unsolved_exercises fits, assign it. Otherwise read the source of that concept under the "
-            "repository's path, then write, validate and publish a new exercise for it."
+            "repository's path, then write, validate and publish a new exercise for it. Recommendations come only from concepts somebody has "
+            "written down; areas_not_read_fully says where nobody has looked, or not everywhere."
         ),
     }
