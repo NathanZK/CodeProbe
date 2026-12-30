@@ -98,6 +98,7 @@ def test_coverage_shows_what_is_thin_and_what_nobody_looked_at(mapped, lease):
     assert [(c["id"], [e["id"] for e in c["exercises"]]) for c in leases["concepts"]] == [("lease-expiry", ["lease-is-free"]), ("stale-write", [])]
     assert refunds["concepts"] == [] and refunds["explored"] == "no"
     assert repo["unclaimed"] == {"web": 1}
+    assert learning.brief()["repositories"][0]["areas_not_read_fully"] == {"refunds": "no"}
     assert json.loads(cli("coverage", "demo").stdout) == [repo] == mcp.call("get_coverage", {"repo": "demo"})
 
 
@@ -207,8 +208,8 @@ def test_publishing_never_overwrites_without_being_asked(lease2):
     before, nearly = path.read_bytes(), copy.deepcopy(lease2)
     nearly["tests"]["hidden"][0]["args"] = [10.0, 10]  # == says that this is the same
     assert nearly == lease2 and "taken by a different exercise" in str(exercises.publish(nearly)["errors"])
-    with pytest.raises(FileExistsError):  # somebody else created the file in the meantime
-        store.write_atomic(path, "{}", replace=False)
+    with pytest.raises(UnicodeEncodeError):
+        store.write_atomic(path, "\ud800")
     assert path.read_bytes() == before and [p.name for p in path.parent.iterdir()] == [path.name]
 
 

@@ -1,4 +1,5 @@
 """Persistence: exercises as JSON files, everything that happened as rows in SQLite."""
+import fcntl
 import json
 import os
 import re
@@ -49,17 +50,33 @@ def db():
         con.close()
 
 
-def write_atomic(path, text, replace=True):
+held = threading.local()
+
+
+@contextmanager
+def locked():
+    """One at a time, also among processes, for whoever reads something, changes it and writes it back. May be nested."""
+    if getattr(held, "yes", False):
+        yield
+        return
+    home().mkdir(parents=True, exist_ok=True)
+    with open(home() / ".lock", "w") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        held.yes = True
+        try:
+            yield
+        finally:
+            held.yes = False
+
+
+def write_atomic(path, text, times=None):
+    data = text.encode()  # first, so that text that cannot be written leaves no file behind
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(text)
-    if replace:
-        tmp.replace(path)
-        return
-    try:
-        os.link(tmp, path)  # fails if the file exists, also if somebody else created it just now
-    finally:
-        tmp.unlink()
+    tmp.write_bytes(data)
+    if times:
+        os.utime(tmp, ns=times)
+    tmp.replace(path)
 
 
 # --- repositories ---------------------------------------------------------------------------
@@ -261,12 +278,13 @@ def answer_session(exercise_id, reason):
                            "AND (exercise_id IS NULL OR exercise_id = ?)", (exercise_id, reason, ex["variant_of"] if ex.get("harder") else None)).rowcount > 0
 
 
+@locked()
 def annotate(exercise_id, notes):
     """Add what is said about an exercise and is not part of the problem. It belongs to the exercise, so it travels with it."""
     ex, path = exercise(exercise_id), exercise_path(exercise_id)
     published = path.stat()
-    write_atomic(path, json.dumps({**ex, **notes}, indent=2, ensure_ascii=False))
-    os.utime(path, ns=(published.st_atime_ns, published.st_mtime_ns))  # the library is in the order of publishing
+    write_atomic(path, json.dumps({**ex, **notes}, indent=2, ensure_ascii=False),
+                 times=(published.st_atime_ns, published.st_mtime_ns))  # the library is in the order of publishing
 
 
 def save_no_harder(exercise_id, reason):

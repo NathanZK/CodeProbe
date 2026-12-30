@@ -18,7 +18,7 @@ exercise accepted its reference solution, 12/12.
 
 ## Automated tests
 
-`uv run pytest -q`: **290 passed** on 2026-12-30, in eight parts at the same time. `test_no_process_survives` looks at the whole computer, so it ran alone afterwards. They use the real sandbox, SQLite, git, HTTP server and processes. The Python suite does not
+`uv run pytest -q`: **298 passed** on 2026-12-30, in eight parts at the same time. `test_no_process_survives` looks at the whole computer, so it ran alone afterwards. They use the real sandbox, SQLite, git, HTTP server and processes. The Python suite does not
 cover the browser code.
 
 | Area | Covered |
@@ -153,6 +153,21 @@ and all attempts, help and sessions are equal. The new exercises were replaced b
 The 39 examples publish into an empty library.
 
 **Going back** was tried on a copy: stop CodeProbe, move `~/.codeprobe` away, put the backup in its place. All files are equal and the version before this one runs on them. Attempts made after the backup are lost.
+
+**After the merge, once more on a copy of the updated library,** through the app's own interface: every exercise opens, has a topic, and gives away nothing of its lesson before the solution opens. Every similar problem appears at both exercises,
+and every file, commit and link that a solution names can be opened. For one exercise from each kind of source the starter code was refused and an independently written design accepted.
+
+**The notes beside the links** of the six exercises from reading sources ("what one finds there") were compared with the pages: all 14 pages answer, and all notes hold. One link leads to a German translation, because the English address now shows another article; the exercise says so.
+
+**A last review of the merged code**, by an agent that had not written it, proved ten defects. Fixed, each with a test:
+
+- Two corrections, annotations or concept maps saved at the same moment both reported success, and one was lost (20 of 20 tries). They now wait for each other.
+- A new concept map could point a saved reference to another address. That is refused now, unless the complete map is replaced.
+- Publishing an exercise again with another lesson said "published" and kept the old lesson. It says so now. So does `--replace` when notes or corrections get lost.
+- A correct solution that pickles its own class was refused in the copy that `solution_copy` makes.
+- A similar problem could be named twice, and a correction could change nothing or leave a temporary file behind.
+
+Not changed: if an exercise is linked as similar first and published as the harder version later, the app hides the link, and the next `annotate` of the original asks to remove it. An object that a solution puts into a shared store comes back as the same object, unless the store of the exercise copies it.
 
 **In the browser:** topic pages, filter, similar problems, Solution and Source tab, a harder version whose original was not solved, keyboard focus, phone width, light and dark. No console errors.
 

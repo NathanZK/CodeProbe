@@ -68,5 +68,7 @@ def test_a_published_exercise_can_be_replaced_on_request(lease):
     exercises.publish(lease)
     better = lease | {"title": "Is This Lease Free?"}
     assert not exercises.publish(better)["published"]
-    assert exercises.publish(better, replace=True)["published"]
+    store.annotate("lease-is-free", {"corrections": []})
+    replaced = exercises.publish(better, replace=True)
+    assert replaced["published"] and "had corrections, and this one does not" in replaced["warnings"][-1]
     assert store.exercise("lease-is-free")["title"] == "Is This Lease Free?"

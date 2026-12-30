@@ -62,6 +62,16 @@ Not tested: an agent that steers it with follow-up questions, and the model-made
 Two home-made rankings were tried on the same yardstick and dropped too: uncited files by size, fixes and keywords (2 of the first 20 held a new concept),
 and files changed together in fixes (3 of the first 20 pairs).
 
+## Where concepts are lost
+
+Done on 2026-12-30, after the maps had been extended.
+
+- **Between code and map**, as before. Of the 16 missed concepts 13 have a file that no concept cited, so reading more would have helped; 3 sit entirely in files that were cited, so counting files cannot show them.
+- **Listing the largest uncited files of each area does not help.** Five for each area would have led to 6 of the 16; five random ones lead to 5.3 on average. With ten it is 12 against 8.9, for 119 files. It was not built.
+- **A second reader without the map does help.** The step was repeated on another source, in areas marked `partly`, and again found concepts that the map lacked. It is now in the guide.
+- **Nobody was told about unread areas.** They were only in `coverage`, while an agent in a practice session reads the brief. The brief names them now.
+- **Between map and exercise** little is lost: a concept without an exercise nearly always says why.
+
 ## What stays open
 
 - Algorithms that stand alone (a ranking, a derived duration) are found only by reading.
