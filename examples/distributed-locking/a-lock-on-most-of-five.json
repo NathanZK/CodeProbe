@@ -12,7 +12,7 @@
   "Take a time-limited lock on several servers, some of which do not answer",
   "Clean up when you cannot know what happened"
  ],
- "statement": "A lock must not be lost when one server dies, so it is kept on several independent servers (`support.Server`). Each stores a key with a lifetime: `set_if_absent(key, value, ttl)`, `delete_if_equal(key, value)` and `delete(key)`, all `async`. A call takes a while. A server that does not answer raises `ConnectionError`, and then you do not know whether it did what you asked. The current time is `now()` (`from codeprobe import now`).\n\nImplement `Client(servers, ttl, drift, name)`. `name` is unique among the clients. What you store as the value is up to you, as long as no other client could store the same.\n\n`await acquire(key)` tries to take the lock, with a lifetime of `ttl` seconds on each server.\n\n- The lock is yours only if **more than half of all servers** store your key.\n- The servers count the lifetime from when your request reaches them. Their clocks and yours do not run exactly alike. So you return `t + ttl - drift`, where `t` is the time at which `acquire` was called: the time **until which you can rely on the lock**.\n- A lock with no time left is no lock: if that moment is not after the time at which you would return, you did not get it.\n- If you did not get the lock, return `None`, and when you return, **no server that works or merely lost its answer** still holds a key of this attempt.\n\n`await release(key)` gives the lock up on every server that can be reached. It never removes another client's key, and neither method lets a `ConnectionError` escape.\n\nIn which order you talk to the servers, and how many at a time, is up to you. The cases avoid situations in which this changes the result.",
+ "statement": "A lock must not be lost when one server dies, so it is kept on several independent servers (`support.Server`). Each stores a key with a lifetime: `set_if_absent(key, value, ttl)`, `delete_if_equal(key, value)` and `delete(key)`, all `async`. A call takes a while. A server that does not answer raises `ConnectionError`, and then you do not know whether it did what you asked. The current time is `now()` (`from codeprobe import now`).\n\nImplement `Client(servers, ttl, drift, name)`. `name` is unique among the clients. What you store as the value is up to you, as long as no other client could store the same.\n\n`await acquire(key)` tries to take the lock, with a lifetime of `ttl` seconds on each server.\n\n- The lock is yours only if **more than half of all servers** store your key.\n- The servers count the lifetime from when your request reaches them. Their clocks and yours do not run exactly alike. So you return `t + ttl - drift`, where `t` is the time at which `acquire` was called: the time **until which you can rely on the lock**.\n- A lock with no time left is no lock: if that moment is not after the time at which you would return, you did not get it.\n- If you did not get the lock, return `None`, and when you return, **no server that works or merely lost its answer** still holds a key of this attempt.\n\n`await release(key)` gives the lock up on every server that can be reached. Called again, it also reaches servers that were away the first time. It never removes another client's key, and neither method lets a `ConnectionError` escape.\n\nIn which order you talk to the servers, and how many at a time, is up to you. The cases avoid situations in which this changes the result.",
  "constraints": [
   "3 <= number of servers <= 5",
   "0 <= drift < ttl; a server's delay is at most 100 seconds",
@@ -84,6 +84,13 @@
     "cleanup",
     "errors",
     "release"
+   ]
+  },
+  {
+   "id": "locking",
+   "because": [
+    "majority",
+    "own"
    ]
   }
  ],
@@ -2770,6 +2777,154 @@
      "release"
     ],
     "feedback": "After a second client had tried, the first could no longer remove its own key."
+   },
+   {
+    "name": "a failed attempt leaves the holder alone where the answer was lost",
+    "steps": [
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "b"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "c"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "c"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": "bob",
+      "on": "c"
+     }
+    ],
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "s0"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "s1"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "s2"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "covers": [
+     "cleanup",
+     "own"
+    ],
+    "feedback": "The third server did not answer, but it holds bob's key. Cleaning up must not free it."
+   },
+   {
+    "name": "little time left is still a lock",
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       5
+      ],
+      "on": "a"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 7
+     }
+    ],
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "s0"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "s1"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "s2"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     3,
+     "ann"
+    ],
+    "covers": [
+     "until"
+    ],
+    "feedback": "Asked at 0, lifetime 10, drift 3: it can be relied on until 7. The answers took 5, so 2 are left."
    }
   ]
  },

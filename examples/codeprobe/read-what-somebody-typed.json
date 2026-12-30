@@ -801,10 +801,11 @@
  ],
  "lesson": {
   "pattern": {
-   "text": "Recursive-descent parsing: each rule of the grammar is a function, and the functions call one another as the rules refer to one another. It needs one character of lookahead here.",
+   "text": "Recursive-descent parsing: each rule of the grammar is a function, and the functions call one another as the rules refer to one another.",
    "sources": [
     "ci"
-   ]
+   ],
+   "own": "It needs one character of lookahead here."
   },
   "insight": {
    "text": "The next character alone decides which kind of value starts. Because no rule ever has to be tried and taken back, the position never retreats."

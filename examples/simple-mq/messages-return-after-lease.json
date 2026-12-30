@@ -607,10 +607,11 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "Visibility timeout, also called a lease: receiving a message hides it for a while instead of removing it, and only an acknowledgement removes it. This gives at-least-once delivery.",
+      "text": "Visibility timeout: receiving a message does not remove it but hides it for a while, and it becomes visible again unless it is deleted in time. Delivery is at least once.",
       "sources": [
         "sqs"
-      ]
+      ],
+      "own": "It is also called a lease. Here the deletion is the acknowledgement."
     },
     "insight": {
       "text": "Nothing has to wake up when a lease ends. Storing the time from which a message is visible makes expiry a comparison that the next poll does anyway."
@@ -619,11 +620,11 @@
       "text": "A message stays stored from enqueue until acknowledgement, and is out only while its deadline is in the future. A consumer that dies therefore loses nothing: the deadline passes and the message qualifies again."
     },
     "limits": {
-      "text": "A consumer that is merely slow gets a second one working on the same message, so the work must be safe to repeat.",
+      "text": "A message that is not deleted before the timeout expires becomes visible again and can be received by another consumer.",
       "sources": [
         "sqs"
       ],
-      "own": "Since `ack` takes only the id, the late consumer can remove the message too. A handle that is new for each delivery lets the queue tell the two apart."
+      "own": "So a consumer that is merely slow gets a second one working on the same message, and the work must be safe to repeat. Since `ack` takes only the id, the late consumer can remove the message too. A handle that is new for each delivery lets the queue tell the two apart."
     },
     "context": [
       {

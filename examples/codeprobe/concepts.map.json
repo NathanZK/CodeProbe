@@ -58,24 +58,24 @@
    "id": "agents",
    "name": "Coding agents",
    "domain": "Integration",
-   "explored": "no",
+   "explored": "partly",
    "paths": [
     "codeprobe/agent.py",
     "codeprobe/mcp.py",
     "codeprobe/cli.py",
     "integrations"
    ],
-   "note": "Not read for concepts."
+   "note": "Starting and stopping agents, the MCP server and the command line read."
   },
   {
    "id": "screens",
    "name": "Web page",
    "domain": "Screens",
-   "explored": "no",
+   "explored": "partly",
    "paths": [
     "codeprobe/static"
    ],
-   "note": "Not read for concepts."
+   "note": "Routing, polling, sanitising and the grading panel read."
   }
  ],
  "concepts": [
@@ -370,6 +370,93 @@
     }
    ],
    "topic": "judging"
+  },
+  {
+   "id": "stop-the-whole-group",
+   "name": "Stop a program together with what it started",
+   "topic": "agents",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "The coding agent is started as the leader of its own process group, and stopping it signals the group. Killing only the first process leaves its children running and writing.",
+   "sources": [
+    {
+     "file": "codeprobe/agent.py",
+     "symbol": "start_new_session=True"
+    },
+    {
+     "file": "codeprobe/agent.py",
+     "symbol": "os.killpg"
+    }
+   ],
+   "no_exercise": "It is one flag and one call of the operating system."
+  },
+  {
+   "id": "record-before-work",
+   "name": "Write down the attempt before doing the work",
+   "topic": "web-server",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "A submission is stored as running before it is graded and closed on every way out, and at the next start what is still running is marked interrupted. Otherwise a crash loses the attempt, or leaves it running for ever.",
+   "sources": [
+    {
+     "file": "codeprobe/server.py",
+     "symbol": "store.start_attempt"
+    },
+    {
+     "file": "codeprobe/store.py",
+     "symbol": "def recover"
+    }
+   ],
+   "no_exercise": "Recovering unfinished work after a restart has exercises from other sources."
+  },
+  {
+   "id": "unread-body-ends-connection",
+   "name": "A refused request must not leave its body behind",
+   "topic": "web-server",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "When a request is refused before its body is read, the connection is closed. On a connection that is kept open, the server would read the unread body as the next request.",
+   "sources": [
+    {
+     "file": "codeprobe/server.py",
+     "symbol": "a refused body is never read"
+    }
+   ],
+   "no_exercise": "It needs a protocol parser before the point can be shown."
+  },
+  {
+   "id": "argument-is-not-option",
+   "name": "Values handed to a program must not become options",
+   "topic": "storage",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "A commit named by an agent has to be a hexadecimal hash and paths come after `--`, so a value such as `--output=...` cannot reach git as an option. Passing a list instead of a shell line does not prevent this.",
+   "sources": [
+    {
+     "file": "codeprobe/store.py",
+     "symbol": "keeps options such as --output away from git"
+    }
+   ],
+   "no_exercise": "Checking one value against one pattern; the lesson is to know the danger."
+  },
+  {
+   "id": "text-is-not-markup",
+   "name": "Foreign text stays text on the page",
+   "topic": "screens",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "Page elements are built so that strings are inserted as text, and Markdown written by agents is sanitised before it becomes markup. A content policy is the second line of defence. Without them an exercise could run script in the page.",
+   "sources": [
+    {
+     "file": "codeprobe/static/app.js",
+     "symbol": "DOMPurify.sanitize"
+    },
+    {
+     "file": "codeprobe/server.py",
+     "symbol": "CSP = ("
+    }
+   ],
+   "no_exercise": "Sanitising markup by hand is what one should not do."
   }
  ]
 }

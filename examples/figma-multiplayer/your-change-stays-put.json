@@ -1350,6 +1350,144 @@
      "final"
     ],
     "feedback": "Zero replaces the value before."
+   },
+   {
+    "name": "somebody else's change to the same value is no answer",
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "blue"
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "red"
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     }
+    ],
+    "init": [],
+    "covers": [
+     "hold"
+    ],
+    "feedback": "Only ok or refused answers your change. Until then it stays on the screen."
+   },
+   {
+    "name": "the same value twice, one applied and one refused",
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "n",
+       2
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       2
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 2
+     }
+    ],
+    "init": [],
+    "covers": [
+     "refused",
+     "final"
+    ],
+    "feedback": "The first change was applied, so 2 is the server's value."
+   },
+   {
+    "name": "a refused change equal to the server's value",
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       1
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 1
+     }
+    ],
+    "init": [],
+    "covers": [
+     "refused",
+     "final"
+    ],
+    "feedback": "The refusal takes nothing away from the server."
    }
   ]
  },
@@ -1451,10 +1589,11 @@
  "explanation": "**The tempting ways** keep one value per property. *Apply everything:* you set blue, the server still has to apply somebody's earlier yellow, the screen shows yellow and then blue again: a flicker. *Ignore others while waiting:* the flicker is gone, but the yellow is thrown away. If your blue is then refused, you show the old red while the server has yellow, and nothing will correct it.\n\n**Why the solution works.** It stores two things that mean different things: the server's value as far as the messages tell, updated by every `value` and every `ok`, and the list of your unanswered changes. The screen is derived: the newest unanswered change if there is one, else the server's value. A refusal only removes a change from the list, and the right value is already there.\n\n**Other designs:** wait for the answer before showing anything (simple and slow), or merge without a central order (CRDTs), which needs more data per value.\n\n**Still missing for production:** losing the connection, where unanswered changes must be sent again, and text, where the last writer winning throws away a colleague's typing.",
  "lesson": {
   "pattern": {
-   "text": "**Optimistic update with a confirmed layer and a pending queue.** The client predicts the value the server will end up with and corrects the prediction only when it has to. Figma's article describes discarding conflicting server changes while a change is unanswered; keeping them in case of a refusal is this exercise's own design.",
+   "text": "**Optimistic update.** The client shows its own change at once, as its best prediction of what the server will end up with, and discards incoming changes that conflict with one that is still unanswered.",
    "sources": [
     "figma-mp"
-   ]
+   ],
+   "own": "The confirmed layer, the queue of unanswered changes, and keeping the hidden values in case of a refusal are this exercise's design."
   },
   "insight": {
    "text": "A message can be irrelevant to what you show and still be essential to what you know."
@@ -1463,11 +1602,12 @@
    "text": "After every message the confirmed layer equals the server's values at that point, and the pending queue holds exactly your unanswered changes in order. Because the server applies yours after everything it has already sent you, your newest pending value is the best guess of the outcome."
   },
   "limits": {
-   "text": "Fits values that are replaced whole and a server that decides the order. Not for counters or running text, where concurrent changes must be combined: use operations that can be transformed or merged there. Figma itself later used a different algorithm for text in code.",
+   "text": "Fits values that are replaced whole and a server that decides the order. Figma's article rules it out for running text, and Figma later used a different algorithm for text in code.",
    "sources": [
     "figma-mp",
     "figma-code"
-   ]
+   ],
+   "own": "The same goes for counters and everything else where concurrent changes must be combined: use operations that can be transformed or merged there."
   },
   "context": [
    {
@@ -1500,7 +1640,7 @@
    "id": "figma-code",
    "kind": "article",
    "title": "Building Figma's code layers (German edition)",
-   "author": "Figma",
+   "author": "Darragh Burke, Alex Kern (Figma)",
    "locator": "published 25 June 2025 according to the page metadata",
    "url": "https://www.figma.com/de-de/blog/building-figmas-code-layers/",
    "why": "Where per-property overwriting stopped being enough and what replaced it for code.",

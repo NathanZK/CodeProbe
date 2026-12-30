@@ -1499,6 +1499,176 @@
      "noticed"
     ],
     "feedback": "The same program was asked about with other cases, and the old answer came back."
+   },
+   {
+    "name": "a condition that makes no difference",
+    "steps": [
+     {
+      "call": "survivors",
+      "args": [
+       [
+        "if",
+        [
+         "var",
+         "c"
+        ],
+        [
+         "num",
+         1
+        ],
+        [
+         "num",
+         1
+        ]
+       ],
+       []
+      ],
+      "expect": [
+       4,
+       [
+        [
+         "if",
+         [
+          "bool",
+          false
+         ],
+         [
+          "num",
+          1
+         ],
+         [
+          "num",
+          1
+         ]
+        ],
+        [
+         "if",
+         [
+          "bool",
+          true
+         ],
+         [
+          "num",
+          1
+         ],
+         [
+          "num",
+          1
+         ]
+        ],
+        [
+         "if",
+         [
+          "var",
+          "c"
+         ],
+         [
+          "num",
+          1
+         ],
+         [
+          "num",
+          2
+         ]
+        ],
+        [
+         "if",
+         [
+          "var",
+          "c"
+         ],
+         [
+          "num",
+          2
+         ],
+         [
+          "num",
+          1
+         ]
+        ]
+       ]
+      ]
+     }
+    ],
+    "init": [],
+    "covers": [
+     "every-point"
+    ],
+    "feedback": "Forcing the condition gives other programs, even if both branches are the same."
+   },
+   {
+    "name": "an operator over two equal parts",
+    "steps": [
+     {
+      "call": "survivors",
+      "args": [
+       [
+        "op",
+        "min",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ],
+       []
+      ],
+      "expect": [
+       1,
+       [
+        [
+         "op",
+         "max",
+         [
+          "var",
+          "x"
+         ],
+         [
+          "var",
+          "x"
+         ]
+        ]
+       ]
+      ]
+     }
+    ],
+    "init": [],
+    "covers": [
+     "every-point"
+    ],
+    "feedback": "max(x, x) is another program than min(x, x), although it always gives the same."
+   },
+   {
+    "name": "large numbers one apart",
+    "steps": [
+     {
+      "call": "survivors",
+      "args": [
+       [
+        "num",
+        10000000000
+       ],
+       [
+        [
+         {},
+         10000000000
+        ]
+       ]
+      ],
+      "expect": [
+       1,
+       []
+      ]
+     }
+    ],
+    "init": [],
+    "covers": [
+     "same-result"
+    ],
+    "feedback": "10000000001 differs from 10000000000."
    }
   ]
  },
@@ -1507,10 +1677,11 @@
  "takeaway": "To test a checker, feed it variants that differ in exactly one respect. Make each variant a fresh value, decide what \"the same\" means before counting, and remember that loose equality hides differences.",
  "lesson": {
   "pattern": {
-   "text": "Mutation testing: small deliberate faults measure whether tests can tell a right program from a wrong one. Generating the faults is enumeration of all single edits of a tree.",
+   "text": "Mutation testing: small deliberate faults measure whether tests can tell a right program from a wrong one.",
    "sources": [
     "mutation"
-   ]
+   ],
+   "own": "Generating the faults is enumeration: here all single edits of a tree, from a fixed set of kinds."
   },
   "insight": {
    "text": "Think of \"all mutants of a tree\" recursively: they are the edits of the root plus, for each child slot, all mutants of that child put back into that slot."
@@ -1569,14 +1740,9 @@
  ],
  "similar": [
   {
-   "id": "the-smallest-set-of-tests",
-   "kind": "adjacent",
-   "why": "Both judge tests by the wrong programs they catch. In one the wrong programs are given, in the other you have to make them."
-  },
-  {
    "id": "is-it-the-same-answer",
    "kind": "adjacent",
-   "why": "Both depend on a strict notion of sameness for nested values that the language's own equality does not give."
+   "why": "Both must treat 1 and True as different, which the language's own equality does not do, when they decide whether two things are the same."
   }
  ],
  "provenance": {

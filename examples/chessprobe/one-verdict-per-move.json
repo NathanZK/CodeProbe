@@ -1756,19 +1756,21 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "Insert if absent, then read back: a unique key lets the database pick the first writer, and every caller continues with the stored value. PostgreSQL offers it as `INSERT ... ON CONFLICT DO NOTHING`.",
+      "text": "PostgreSQL's `INSERT ... ON CONFLICT DO NOTHING` inserts no row, instead of raising an error, when the row would violate a unique constraint.",
       "sources": [
         "pg"
-      ]
+      ],
+      "own": "The pattern is insert if absent, then read back: a unique key lets the database pick the first writer, and every caller continues with the stored value."
     },
     "insight": {
       "text": "Agreement does not require that only one computes, only that nobody uses its own number. Treat what the engine said as a proposal and what the table holds as the fact, at both levels: first the best score, then each loss."
     },
     "invariant": {
-      "text": "A row and a loss are written once and never changed. Every loss is computed from `row[\"best\"]` as read from the table, and the answer is taken from a read after all writes. So all callers see one best score and one number per move.",
+      "text": "ChessProbe's service computes each loss from the stored baseline, inserts it only if it is absent, and reads the rows again instead of trusting the insert.",
       "sources": [
         "service"
-      ]
+      ],
+      "own": "In this exercise a row and a loss are written once and never changed. Every loss is computed from `row[\"best\"]` as read from the table, and the answer is taken from a read after all writes. So all callers see one best score and one number per move."
     },
     "limits": {
       "text": "It suits results where any one of the proposals is good enough. If later results should replace earlier ones, for example from a deeper search, you need versions and a conditional update. And it saves no engine time when calls overlap; that takes a claim before the work."

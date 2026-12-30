@@ -12690,10 +12690,11 @@
    "text": "A recipe enters the library only after its original is there, so the library never holds a variation without one. When a pass adds nothing, no waiting recipe can ever become ready, since only an addition could change that."
   },
   "limits": {
-   "text": "Repeated passes cost the number of recipes times the longest chain. A library sorter such as Python's `graphlib` rejects the whole input on a cycle when asked for a full order, but an import should still accept everything outside the cycle.",
+   "text": "A library sorter such as Python's `graphlib` rejects the whole input on a cycle when asked for a full order.",
    "sources": [
     "graphlib"
-   ]
+   ],
+   "own": "An import should still accept everything outside the cycle. Repeated passes cost the number of recipes times the longest chain."
   },
   "context": [
    {

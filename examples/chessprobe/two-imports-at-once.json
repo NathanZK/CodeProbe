@@ -1201,6 +1201,264 @@
      "stored"
     ],
     "feedback": "A position that occurs twice in a row is stored twice in the game."
+   },
+   {
+    "name": "batches with different favourites",
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "expect": null,
+      "on": "db"
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "a",
+            "b"
+           ]
+          ],
+          [
+           "g2",
+           [
+            "b"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g3",
+           [
+            "a",
+            "b"
+           ]
+          ],
+          [
+           "g4",
+           [
+            "a"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 2,
+        "b": 0
+       },
+       {
+        "a": 0,
+        "b": 2
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "expect": 0,
+      "on": "db"
+     }
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "covers": [
+     "no-abort"
+    ],
+    "feedback": "Each batch names another position most often. Both need the same order for the rows they share.",
+    "max_schedules": 200
+   },
+   {
+    "name": "names that a natural sort takes for equal",
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "expect": null,
+      "on": "db"
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "p1",
+            "p01"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g3",
+           [
+            "p01",
+            "p1"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 2,
+        "b": 0
+       },
+       {
+        "a": 0,
+        "b": 2
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "expect": 0,
+      "on": "db"
+     }
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "covers": [
+     "no-abort"
+    ],
+    "feedback": "p1 and p01 are two positions. An order that treats them as equal is not the same order for both imports.",
+    "max_schedules": 200
+   },
+   {
+    "name": "positions with accents",
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "expect": null,
+      "on": "db"
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "é",
+            "è"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g3",
+           [
+            "è",
+            "é"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 2,
+        "b": 0
+       },
+       {
+        "a": 0,
+        "b": 2
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "expect": 0,
+      "on": "db"
+     }
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "covers": [
+     "no-abort"
+    ],
+    "feedback": "The order must tell all positions apart.",
+    "max_schedules": 200
    }
   ]
  },

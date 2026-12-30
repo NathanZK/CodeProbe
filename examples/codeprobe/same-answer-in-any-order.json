@@ -3324,10 +3324,11 @@
   ],
   "lesson": {
     "pattern": {
-      "text": "Maximum bipartite matching by augmenting paths (Kuhn's algorithm). Here one side is the wanted entries, the other the given ones, and an edge means \"the same\".",
+      "text": "Maximum bipartite matching by augmenting paths (Kuhn's algorithm).",
       "sources": [
         "kuhn"
-      ]
+      ],
+      "own": "Here one side is the wanted entries, the other the given ones, and an edge means \"the same\"."
     },
     "insight": {
       "text": "A taken partner is not a dead end. The question is whether its owner can move, which is the same question one level down."
@@ -3339,10 +3340,11 @@
       ]
     },
     "limits": {
-      "text": "It answers only whether all can be paired. If pairs have costs and the cheapest assignment is wanted, use the Hungarian algorithm. Nested lists are compared again and again here; large nested data would need the results cached.",
+      "text": "It answers how many can be paired. If pairs have costs and the cheapest assignment is wanted, use the Hungarian algorithm.",
       "sources": [
         "kuhn"
-      ]
+      ],
+      "own": "Nested lists are compared again and again here; large nested data would need the results cached."
     },
     "context": [
       {

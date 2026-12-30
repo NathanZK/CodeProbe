@@ -2447,10 +2447,11 @@
       "text": "The graph of holders and queue predecessors never has a circle. A request adds arrows only from the asker, so any new circle goes through it, and one search from those arrows back to the asker is enough."
     },
     "limits": {
-      "text": "Refusing the newcomer is one policy. PostgreSQL first lets requests wait, checks after a delay, and may reorder a queue to break a soft circle instead of aborting anyone. Shared locks change which waiters block each other.",
+      "text": "PostgreSQL first lets a request wait, checks for deadlock after a delay, and may reorder a wait queue to break a soft circle instead of aborting anyone.",
       "sources": [
         "lmgr"
-      ]
+      ],
+      "own": "Refusing the newcomer at once, as here, is another policy. Shared locks would change which waiters block each other."
     },
     "context": [
       {

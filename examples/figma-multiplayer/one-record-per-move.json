@@ -14874,6 +14874,35 @@
      "many"
     ],
     "feedback": "The place between two cards was used up."
+   },
+   {
+    "name": "a colon in the name of a card",
+    "steps": [
+     {
+      "call": "add",
+      "args": [
+       "k:1",
+       null
+      ]
+     },
+     {
+      "call": "order",
+      "args": [],
+      "expect": [
+       "k:1"
+      ]
+     }
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "$as": "t"
+     }
+    ],
+    "covers": [
+     "order"
+    ],
+    "feedback": "Names may contain any character."
    }
   ]
  },
@@ -14970,7 +14999,7 @@
    "text": "The stored keys are pairwise different, and sorting them gives the visible order. A new key is strictly between the keys of its two new neighbours, so it keeps both properties and no other record needs a change."
   },
   "limits": {
-   "text": "Good for layers, lists and boards moved by people. Keys grow with repeated inserts into one place. Runs inserted by two people at once can end up interleaved, which is bad for text; sequence CRDTs exist for that.",
+   "text": "Good for layers, lists and boards moved by people. Keys grow with repeated inserts into one place. Runs inserted by two people at once can end up interleaved, which is bad for text; many algorithms for text have the same problem, and some newer ones are designed to prevent it.",
    "sources": [
     "figma-order",
     "evan-frac",
@@ -15028,7 +15057,7 @@
    "author": "Weidner, Kleppmann",
    "locator": "arXiv 2305.00583 v3, abstract",
    "url": "https://arxiv.org/abs/2305.00583",
-   "why": "Why concurrent inserts interleave in many algorithms and what it takes to prevent that."
+   "why": "That merged concurrent insertions can interleave in many CRDT and OT algorithms, and that algorithms exist which avoid it."
   }
  ],
  "provenance": {

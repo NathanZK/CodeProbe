@@ -641,10 +641,11 @@
  ],
  "lesson": {
   "pattern": {
-   "text": "Structural (deep) equality with a diff path: walk two trees together and report the first place where they part. Floating-point leaves are compared with a tolerance.",
+   "text": "`math.isclose` compares floating-point numbers with a tolerance, which may be relative, absolute or both.",
    "sources": [
     "isclose"
-   ]
+   ],
+   "own": "The pattern is structural (deep) equality with a diff path: walk two trees together and report the first place where they part, comparing floating-point leaves with such a tolerance."
   },
   "insight": {
    "text": "The path does not have to be carried down. A failing call knows only that it failed here; each caller adds the one step it took, so the path assembles itself on the way up."
@@ -653,10 +654,11 @@
    "text": "A call returns `None` exactly when the two values are the same under the rules, and otherwise a path relative to its own two values. By induction on the nesting, the outermost result is the path from the top."
   },
   "limits": {
-   "text": "A fixed absolute tolerance is wrong for very large or very small floats: at 1e12 neighbouring floats are already further apart than 0.000001. Use a relative tolerance as well, as `math.isclose` does.",
+   "text": "`math.isclose` accepts two numbers when their difference is within the larger of a relative tolerance and an absolute one.",
    "sources": [
     "isclose"
-   ]
+   ],
+   "own": "A fixed absolute tolerance alone is wrong for very large or very small floats: at 1e12 neighbouring floats are already further apart than 0.000001. So use a relative tolerance as well."
   },
   "context": [
    {

@@ -960,6 +960,165 @@
      "whole"
     ],
     "feedback": "One of the records in this write had been read by a higher ticket."
+   },
+   {
+    "name": "writing the same value again",
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "n": 5
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "n": 5
+       }
+      ],
+      "expect": true
+     }
+    ],
+    "init": [],
+    "covers": [
+     "newest"
+    ],
+    "feedback": "Nobody newer has read the record, so the write is accepted, whatever it writes."
+   },
+   {
+    "name": "many records in one write",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "b"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "c"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "d"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "e"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "f"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "a": 0,
+        "b": 1,
+        "c": 2,
+        "d": 3,
+        "e": 4,
+        "f": 5
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "a"
+      ],
+      "expect": 0
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "b"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "c"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "d"
+      ],
+      "expect": 3
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "e"
+      ],
+      "expect": 4
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "f"
+      ],
+      "expect": 5
+     }
+    ],
+    "covers": [
+     "whole"
+    ],
+    "feedback": "All six are saved, not only the first few."
    }
   ]
  },

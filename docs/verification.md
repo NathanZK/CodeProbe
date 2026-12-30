@@ -18,7 +18,7 @@ exercise accepted its reference solution, 12/12.
 
 ## Automated tests
 
-`uv run pytest -q`: **298 passed** on 2026-12-30, in eight parts at the same time. `test_no_process_survives` looks at the whole computer, so it ran alone afterwards. They use the real sandbox, SQLite, git, HTTP server and processes. The Python suite does not
+`uv run pytest -q`: **300 passed** on 2026-12-30, in eight parts at the same time. `test_no_process_survives` looks at the whole computer, so it ran alone afterwards. They use the real sandbox, SQLite, git, HTTP server and processes. The Python suite does not
 cover the browser code.
 
 | Area | Covered |

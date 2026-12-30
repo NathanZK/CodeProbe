@@ -724,10 +724,11 @@
  ],
  "lesson": {
   "pattern": {
-   "text": "Deriving state by replaying an event history (as in event sourcing), applied to spaced repetition with a doubling interval.",
+   "text": "Deriving state by replaying a history of events, as in event sourcing.",
    "sources": [
     "es"
-   ]
+   ],
+   "own": "Here it is applied to spaced repetition with a doubling interval."
   },
   "insight": {
    "text": "Sort events into evidence and context. Help is not a result, yet it changes what the next result means, so remember when it happened and nothing more."
@@ -736,11 +737,11 @@
    "text": "After each event, a topic's record equals what the whole history up to it implies. Since later events need only the last status, the count of good days, the last good day and the last help, those four fields suffice."
   },
   "limits": {
-   "text": "Replaying everything is fine for one learner. With long histories, keep a snapshot and replay from it.",
+   "text": "With long histories, keep a snapshot of the state and replay only the events that came after it.",
    "sources": [
     "es"
    ],
-   "own": "Real schedulers such as the SM-2 family also adjust the interval by how hard each recall was."
+   "own": "Replaying everything is fine for one learner. Real schedulers such as the SM-2 family also adjust the interval by how hard each recall was."
   },
   "context": [
    {

@@ -8,6 +8,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -267,6 +268,27 @@ def test_agent_failures_are_reported(app, home, command, message):
     app.call("/api/session", {})
     assert message in app.wait_for_session("failed")["detail"]
     assert app.call("/api/exercises/lease-is-free/run", {"code": RIGHT})[1]["status"] == "accepted", "practice still works"
+
+
+def test_a_second_start_on_the_same_port_disturbs_nothing(app, home):
+    use_agent(home, sys.executable, "-c", "import time; time.sleep(60)")
+    app.call("/api/session", {})
+    app.wait_for_session("running")
+    second = subprocess.run([sys.executable, "-m", "codeprobe", "serve", "--port", str(app.port)], capture_output=True, text=True, timeout=30)
+    assert second.returncode, "the port is taken"
+    assert "Traceback" not in second.stderr and str(app.port) in second.stderr
+    assert app.call("/api/session")[1]["session"]["status"] == "running", "the first one still works on it"
+    app.call("/api/session/cancel", {})
+
+
+def test_two_requests_at_once_start_one_agent(app, home):
+    use_agent(home, sys.executable, "-c", "import time; time.sleep(60)")
+    with ThreadPoolExecutor(4) as pool:
+        assert {status for status, _ in pool.map(lambda _: app.call("/api/session", {}), range(4))} == {200}
+    assert len(list((home / "work").iterdir())) == 1
+    with store.db() as con:
+        assert con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1
+    app.call("/api/session/cancel", {})
 
 
 def test_cancel_stops_the_agent(app, home):

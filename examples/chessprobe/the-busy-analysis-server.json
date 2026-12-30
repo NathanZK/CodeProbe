@@ -1263,6 +1263,265 @@
      "stored-at-once"
     ],
     "feedback": "The result was stored when this request arrived, but it waited behind an earlier request."
+   },
+   {
+    "name": "two for one position ahead of another position",
+    "steps": [
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "y": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "z": {
+        "call": "analyse",
+        "args": [
+         "d4"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "y": "score of e4",
+        "z": "score of d4"
+       }
+      ]
+     }
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "covers": [
+     "free-slot-used",
+     "one-search"
+    ],
+    "feedback": "When the first search has ended, the slot must reach the request for d4, although a request for e4 is ahead of it.",
+    "max_schedules": 300
+   },
+   {
+    "name": "a request at the moment another server finishes",
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "t"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "expect": null,
+      "on": "t"
+     },
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "t"
+         },
+         1
+        ],
+        "$as": "c"
+       }
+      ],
+      "expect": null,
+      "on": "t"
+     },
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ],
+        "on": "b"
+       },
+       "y": {
+        "call": "analyse_after",
+        "args": [
+         50,
+         "e4"
+        ],
+        "on": "c"
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "y": [
+         "score of e4",
+         50
+        ]
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "e4"
+      ],
+      "expect": [
+       0
+      ],
+      "on": "t"
+     }
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "covers": [
+     "one-search"
+    ],
+    "feedback": "Between looking for the result and claiming the position, the other server stored it.",
+    "max_schedules": 300
+   },
+   {
+    "name": "four slots, four positions",
+    "covers": [
+     "free-slot-used"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       4
+      ]
+     },
+     4
+    ],
+    "steps": [
+     {
+      "race": {
+       "a": {
+        "call": "analyse",
+        "args": [
+         "a"
+        ]
+       },
+       "b": {
+        "call": "analyse",
+        "args": [
+         "b"
+        ]
+       },
+       "c": {
+        "call": "analyse",
+        "args": [
+         "c"
+        ]
+       },
+       "d": {
+        "call": "analyse",
+        "args": [
+         "d"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "a": "score of a",
+        "b": "score of b",
+        "c": "score of c",
+        "d": "score of d"
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "a"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "b"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "c"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "d"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     }
+    ],
+    "feedback": "A slot stayed free while a position waited for it.",
+    "max_schedules": 100
    }
   ]
  },
@@ -1271,10 +1530,11 @@
  "takeaway": "Before a task waits, list what it holds: a permit, a lock, a claim, a connection. Give back everything that others could use in the meantime, and after waking up check the world again before taking it back.",
  "lesson": {
   "pattern": {
-   "text": "Hold and wait: keeping one scarce resource while waiting for another, here an engine permit and a claim on shared work. Related to deadlock, but it already hurts when nothing is circular.",
+   "text": "Release before waiting: ChessProbe's resolver gives the engine permit back before it waits for another holder's result.",
    "sources": [
     "resolver"
-   ]
+   ],
+   "own": "What it avoids is called hold and wait: keeping one scarce resource while waiting for another, here an engine slot and a claim on shared work. It is one of the conditions for deadlock, but it already hurts when nothing is circular."
   },
   "insight": {
    "text": "A slot is for running the engine. A request that finds the position claimed by somebody else gives its slot back before it waits, and only a request that already has a slot makes a claim, so that a claim means a search is about to run."
@@ -1294,7 +1554,7 @@
     ]
    },
    {
-    "claim": "Two searches for one typed position had to resolve it once: an acceptance criterion of the issue that moved live queries onto the shared stored artifacts.",
+    "claim": "Two simultaneous first searches for one position had to resolve it once: an acceptance criterion of the issue that moved live queries onto the shared stored artifacts.",
     "basis": "documented",
     "sources": [
      "issue907",
@@ -1350,7 +1610,7 @@
   {
    "id": "one-search-per-position",
    "kind": "adjacent",
-   "why": "Both let several servers share one slow search through claims that run out. Compare who runs the search and how the others learn its result."
+   "why": "Both let several servers share one slow search through claims that run out. Compare what else is in short supply, and what that means for a request that has to wait."
   },
   {
    "id": "fair-analysis-turns",

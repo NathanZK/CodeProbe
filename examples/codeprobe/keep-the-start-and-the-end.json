@@ -1817,10 +1817,11 @@
  ],
  "lesson": {
   "pattern": {
-   "text": "Head-and-tail truncation with bounded buffers. The tail is a sliding window over a stream; a ring buffer or a `deque` with `maxlen` are the usual ways to hold one.",
+   "text": "A `deque` with `maxlen` is bounded: once it is full, adding new items discards the same number from the opposite end, much like the Unix `tail` filter.",
    "sources": [
     "deque"
-   ]
+   ],
+   "own": "The pattern is head-and-tail truncation with bounded buffers. The tail is a sliding window over a stream; a ring buffer or such a deque are the usual ways to hold one."
   },
   "insight": {
    "text": "The middle never needs to be stored to be counted. Total length minus what is kept is the gap, and both are known at any time."
@@ -1829,10 +1830,11 @@
    "text": "After every write, `start` is the first `first` characters seen, and `end` is the last `last` characters of everything after `start`. The two cannot overlap, so nothing appears twice."
   },
   "limits": {
-   "text": "Memory is bounded between calls, not during one: a single huge text already exists before `write` sees it. Bounding that needs a limit where the bytes are read. For many tiny writes and a large tail, a `deque` avoids copying the tail each time.",
+   "text": "A deque supports appends and pops from either side with about the same O(1) cost, while a list's `pop(0)` costs O(n).",
    "sources": [
     "deque"
-   ]
+   ],
+   "own": "Memory here is bounded between calls, not during one: a single huge text already exists before `write` sees it. Bounding that needs a limit where the bytes are read. For many tiny writes and a large tail, a `deque` avoids copying the tail each time."
   },
   "context": [
    {

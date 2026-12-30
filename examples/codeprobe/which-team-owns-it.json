@@ -1480,10 +1480,11 @@
  ],
  "lesson": {
   "pattern": {
-   "text": "Longest-prefix match on path components: of all rules whose path is an ancestor of the file, the deepest wins. IP routers choose routes by the same principle.",
+   "text": "Longest-prefix match: of all entries that match, the most specific one wins. IP routers choose routes this way.",
    "sources": [
     "rfc"
-   ]
+   ],
+   "own": "Here the prefix is made of path components: of all rules whose path is an ancestor of the file, the deepest wins."
   },
   "insight": {
    "text": "The number of rules does not matter if you generate the candidates from the file. It has only as many possible claims as it has path parts."

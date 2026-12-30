@@ -1414,10 +1414,11 @@
       "text": "Every stored index was built from a generation that was still current when it was stored, and each finished save raises the generation and removes the entry. So a stored index contains all games whose `add_game` had finished, and a call that starts later gets at least those."
     },
     "limits": {
-      "text": "This works because all writes go through this object and there is no await between compare and store. With threads, keep the generation with the entry and check it on reading. With several servers each cache needs to hear of writes, or the version must live in the shared store.",
+      "text": "ChessProbe's cache is built for threads: it counts a generation per account, keeps it with each entry and compares it again on every read.",
       "sources": [
         "cache"
-      ]
+      ],
+      "own": "The simpler version here works because all writes go through this object and there is no await between compare and store. With threads, keep the generation with the entry and check it on reading. With several servers each cache needs to hear of writes, or the version must live in the shared store."
     },
     "context": [
       {

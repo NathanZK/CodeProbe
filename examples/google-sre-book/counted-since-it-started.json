@@ -2290,6 +2290,176 @@
      "window"
     ],
     "feedback": "A restart counts only if both scrapes are in the window."
+   },
+   {
+    "name": "a scrape without news still counts as a scrape",
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       5,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       50,
+       5,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       60,
+       9,
+       0
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       60
+      ],
+      "expect": [
+       0,
+       4
+      ]
+     }
+    ],
+    "init": [
+     30
+    ],
+    "covers": [
+     "window"
+    ],
+    "feedback": "The totals at 50 are those of 0, but the pair 50 and 60 lies in the window and counted 4 requests."
+   },
+   {
+    "name": "a window of one with a scrape at each end",
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       1,
+       5,
+       1
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       1
+      ],
+      "expect": [
+       1,
+       5
+      ]
+     }
+    ],
+    "init": [
+     1
+    ],
+    "covers": [
+     "window"
+    ],
+    "feedback": "Both ends are included, so a window of 1 holds the scrapes at 0 and 1."
+   },
+   {
+    "name": "a server that has been silent for a while",
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       5,
+       0
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       50
+      ],
+      "expect": [
+       0,
+       5
+      ]
+     }
+    ],
+    "init": [
+     60
+    ],
+    "covers": [
+     "per-server",
+     "window"
+    ],
+    "feedback": "Its last two scrapes are still inside the window."
+   },
+   {
+    "name": "two scrapes far apart",
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       400,
+       5,
+       0
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       400
+      ],
+      "expect": [
+       0,
+       5
+      ]
+     }
+    ],
+    "init": [
+     1000
+    ],
+    "covers": [
+     "window"
+    ],
+    "feedback": "However far apart, both scrapes are inside the window."
    }
   ]
  },
@@ -2371,10 +2541,11 @@
  "explanation": "**The tempting way** is to add the totals of all servers and compare the sum with the sum a few minutes ago. Server `a` goes from 1000 to 1600 requests, server `b` restarts and goes from 5000 to 600. The sums go from 6000 to 2200: the dashboard shows -3800 requests, although 1200 arrived.\n\n**Why the solution works.** It never compares numbers from different servers or different lives of one server. Each step between two scrapes either lies within one life, and then the difference is exact, or shows that a total fell, and then the new totals are what was counted since the restart. The restart wipes both totals at once, so a fall of either one says that *both* have started again; checking them one by one mixes an old life with a new one.\n\n**Another design** computes each step when the scrape arrives and keeps only the steps. It needs less memory per question and more care about which steps have left the window.\n\n**Still missing for production:** a server that restarts and passes both old totals before the next scrape looks like one that ran on. Reporting the start time of the process with every scrape closes that gap.",
  "lesson": {
   "pattern": {
-   "text": "**Rate over monotonic counters.** Processes export totals that only grow; the reader takes differences. Because a total keeps what happened between two readings, a missed reading blurs the timing but loses nothing, which a sampled current value cannot offer.",
+   "text": "**Rate over monotonic counters.** Processes export totals that only grow, and the reader takes differences. A total does not lose what happened between two readings, which a sampled current value can miss.",
    "sources": [
     "sre-ch10"
-   ]
+   ],
+   "own": "So a missed reading only blurs the timing, unless the process restarts before the next one."
   },
   "insight": {
    "text": "A restart is not an error in the data to be skipped. It is a second starting point, at zero, and the new total is itself a difference."
