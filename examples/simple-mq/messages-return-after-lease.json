@@ -595,5 +595,98 @@
       }
     ],
     "abstraction": "Keeps the queue's visibility deadline, redelivery and acknowledgement lifecycle. Simplifies away database row locking, queue configuration, delivery caps and dead-letter routing.\n\nThe order list preserves enqueue order, while each live message stores its next eligible time. Polling scans in that order, skips messages whose lease has not ended, and moves only the chosen message's deadline. Acknowledgement removes the message, so later scans cannot return it. In the repository, `findLockAndUpdateMessageAtomic` updates `delivery_count` and `visible_at` together while selecting the oldest eligible row; the exercise leaves out SQL locking, delivery limits, and dead-letter routing."
-  }
+  },
+  "topics": [
+    {
+      "id": "leases",
+      "because": [
+        "hidden",
+        "comes-back"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Visibility timeout, also called a lease: receiving a message hides it for a while instead of removing it, and only an acknowledgement removes it. This gives at-least-once delivery.",
+      "sources": [
+        "sqs"
+      ]
+    },
+    "insight": {
+      "text": "Nothing has to wake up when a lease ends. Storing the time from which a message is visible makes expiry a comparison that the next poll does anyway."
+    },
+    "invariant": {
+      "text": "A message stays stored from enqueue until acknowledgement, and is out only while its deadline is in the future. A consumer that dies therefore loses nothing: the deadline passes and the message qualifies again."
+    },
+    "limits": {
+      "text": "A consumer that is merely slow gets a second one working on the same message, so the work must be safe to repeat.",
+      "sources": [
+        "sqs"
+      ],
+      "own": "Since `ack` takes only the id, the late consumer can remove the message too. A handle that is new for each delivery lets the queue tell the two apart."
+    },
+    "context": [
+      {
+        "claim": "The source's API documentation says a dequeued message becomes visible again if it is not deleted within the queue's visibility timeout.",
+        "basis": "documented",
+        "sources": [
+          "api"
+        ]
+      },
+      {
+        "claim": "Selecting the message and pushing its deadline are one SQL statement; its pull request wants one message processed by one worker only.",
+        "basis": "documented",
+        "sources": [
+          "repo",
+          "pr75"
+        ]
+      },
+      {
+        "claim": "Why at-least-once was preferred to removing on receipt is not argued anywhere we looked.",
+        "basis": "unknown",
+        "sources": [
+          "api"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "repo",
+      "kind": "file",
+      "file": "src/main/kotlin/com/simplemq/simplemq/repository/MessageRepository.kt",
+      "symbol": "findLockAndUpdateMessageAtomic",
+      "title": "Dequeue as one statement",
+      "why": "Lock, choose and hide a message together."
+    },
+    {
+      "id": "api",
+      "kind": "file",
+      "file": "API_DOCUMENTATION.md",
+      "symbol": "visibility timeout",
+      "title": "API documentation",
+      "why": "The delivery lifecycle as promised to clients."
+    },
+    {
+      "id": "pr75",
+      "kind": "pull_request",
+      "url": "https://github.com/NathanZK/simple-mq/pull/75",
+      "title": "Atomic Queue Operations Refactor",
+      "why": "Why read-then-write was replaced by single statements."
+    },
+    {
+      "id": "sqs",
+      "kind": "documentation",
+      "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html",
+      "title": "Amazon SQS visibility timeout",
+      "why": "The same mechanism in a large service, and why duplicates remain possible."
+    }
+  ],
+  "similar": [
+    {
+      "id": "work-table-with-leases",
+      "kind": "adjacent",
+      "why": "Both give work back to the others when a worker stays silent. Ask what a worker that was only slow may still do when it returns, and whether the rules mention it."
+    }
+  ]
 }

@@ -1,0 +1,303 @@
+{
+ "repo": "Distributed locking",
+ "kind": "topic",
+ "references": [
+  {
+   "id": "klepp",
+   "kind": "article",
+   "title": "How to do distributed locking",
+   "author": "Martin Kleppmann",
+   "locator": "8 February 2016",
+   "url": "https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html",
+   "why": "Efficiency versus correctness locks, the paused-holder failure, fencing tokens, and the case against Redlock."
+  },
+  {
+   "id": "antirez",
+   "kind": "article",
+   "title": "Is Redlock safe?",
+   "author": "Salvatore Sanfilippo (Redis author)",
+   "locator": "February 2016",
+   "url": "https://antirez.com/news/101",
+   "why": "The rebuttal: timing assumptions are reasonable, and random values allow check-and-set."
+  },
+  {
+   "id": "redis-doc",
+   "kind": "documentation",
+   "title": "Distributed Locks with Redis",
+   "author": "Redis",
+   "locator": "single-instance and Redlock sections",
+   "url": "https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/",
+   "why": "Acquire with SET NX PX, release by compare-and-delete, the majority algorithm and its stated assumptions."
+  },
+  {
+   "id": "chubby",
+   "kind": "paper",
+   "title": "The Chubby lock service for loosely-coupled distributed systems",
+   "author": "Mike Burrows (Google), OSDI 2006",
+   "locator": "section 2.4 Locks and sequencers",
+   "url": "https://research.google.com/archive/chubby-osdi06.pdf",
+   "why": "Sequencers checked by the server that receives the request, and lock-delay for servers that cannot check."
+  },
+  {
+   "id": "zk",
+   "kind": "documentation",
+   "title": "ZooKeeper Recipes and Solutions",
+   "author": "Apache ZooKeeper 3.9.3",
+   "locator": "Locks; Recoverable Errors and the GUID",
+   "url": "https://zookeeper.apache.org/doc/r3.9.3/recipes.html",
+   "why": "Fair locks from sequential ephemeral nodes, watching only the predecessor."
+  },
+  {
+   "id": "etcd-why",
+   "kind": "documentation",
+   "title": "etcd versus other key-value stores",
+   "author": "etcd",
+   "locator": "v3.5, Notes on the usage of lock and lease",
+   "url": "https://etcd.io/docs/v3.5/learning/why/#notes-on-the-usage-of-lock-and-lease",
+   "why": "etcd's own statement that its lock API alone does not give mutual exclusion."
+  },
+  {
+   "id": "jepsen",
+   "kind": "article",
+   "title": "Jepsen: etcd 3.4.3",
+   "author": "Kyle Kingsbury / Jepsen",
+   "locator": "30 January 2020, sections 2.4 and 3.2",
+   "url": "https://jepsen.io/analyses/etcd-3.4.3",
+   "why": "Measured lost updates under etcd locks and a bug that granted a lock on an expired lease."
+  },
+  {
+   "id": "pg",
+   "kind": "documentation",
+   "title": "PostgreSQL: Explicit Locking",
+   "author": "PostgreSQL Global Development Group",
+   "locator": "13.3.5 Advisory Locks",
+   "url": "https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS",
+   "why": "Session and transaction advisory locks and how differently they behave on rollback."
+  },
+  {
+   "id": "aws-le",
+   "kind": "article",
+   "title": "Leader election in distributed systems",
+   "author": "Amazon Builders' Library",
+   "locator": "leases, best practices",
+   "url": "https://builder.aws.com/content/3Ev0vH0hfkcUizISUWYTvHibtcp/leader-election-in-distributed-systems",
+   "why": "Practitioner advice: leases use local elapsed time only, and correctness should not depend on there being one leader."
+  },
+  {
+   "id": "sre-ch23",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Managing Critical State",
+   "author": "Google, Laura Nolan",
+   "locator": "chapter 23, Distributed Coordination and Locking Services",
+   "url": "https://sre.google/sre-book/managing-critical-state/#distributed-coordination-and-locking-services",
+   "why": "Locks as renewable leases on consensus, used with care."
+  }
+ ],
+ "topics": [
+  {
+   "id": "purpose",
+   "name": "What a lock is for, and leases",
+   "domain": "Concurrency",
+   "explored": "yes"
+  },
+  {
+   "id": "fencing",
+   "name": "Fencing and sequencers",
+   "domain": "Concurrency",
+   "explored": "yes"
+  },
+  {
+   "id": "quorum",
+   "name": "Locks on several servers",
+   "domain": "Concurrency",
+   "explored": "yes"
+  },
+  {
+   "id": "queue",
+   "name": "Waiting in line",
+   "domain": "Concurrency",
+   "explored": "yes"
+  },
+  {
+   "id": "database",
+   "name": "Database locks",
+   "domain": "Concurrency",
+   "explored": "partly",
+   "note": "PostgreSQL advisory locks only."
+  }
+ ],
+ "concepts": [
+  {
+   "id": "lock-purpose",
+   "name": "Efficiency lock or correctness lock",
+   "topic": "purpose",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Decide what happens if two holders exist. Wasted work tolerates a cheap best-effort lock; corrupted data does not, and then the protected resource has to check.",
+   "sources": [
+    {
+     "ref": "klepp",
+     "note": "What are you using that lock for?: the distinction"
+    },
+    {
+     "ref": "aws-le",
+     "note": "closing section: correctness from separate mechanisms"
+    },
+    {
+     "ref": "antirez",
+     "note": "tokens section: disputes that a checking resource leaves a need for a strong lock"
+    }
+   ],
+   "no_exercise": "A design judgement; make it the frame of the fencing exercise."
+  },
+  {
+   "id": "lock-lease",
+   "name": "A lock that expires",
+   "topic": "purpose",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "A holder that dies never releases, so the lock ends by itself. The price: a live but slow holder loses it without knowing.",
+   "sources": [
+    {
+     "ref": "klepp",
+     "note": "Protecting a resource: paused client"
+    },
+    {
+     "ref": "redis-doc",
+     "note": "single instance: TTL"
+    },
+    {
+     "ref": "sre-ch23",
+     "note": "Locking Services: renewable leases"
+    }
+   ]
+  },
+  {
+   "id": "owner-release",
+   "name": "Release only your own lock",
+   "topic": "purpose",
+   "importance": 2,
+   "prerequisites": [
+    "lock-lease"
+   ],
+   "summary": "After expiry someone else may hold the key; an unconditional delete frees their lock. Compare a unique value and delete in one step.",
+   "sources": [
+    {
+     "ref": "redis-doc",
+     "note": "single instance: compare-and-delete; DELEX IFEQ from Redis 8.4"
+    }
+   ],
+   "no_exercise": "One conditional; included as a rule in the other locking exercises."
+  },
+  {
+   "id": "resource-fencing",
+   "name": "The resource refuses the older holder",
+   "topic": "fencing",
+   "importance": 3,
+   "prerequisites": [
+    "lock-lease"
+   ],
+   "summary": "A paused holder wakes and writes after its successor started. Checking the expiry before writing does not help: the pause can follow the check, or the request can be delayed. The lock hands out increasing numbers and the resource refuses anything older than it has seen. Limit: no atomicity across several writes or several resources. Limit: needs a resource that can check; Chubby's lock-delay is the fallback.",
+   "sources": [
+    {
+     "ref": "klepp",
+     "note": "Making the lock safe with fencing: tokens"
+    },
+    {
+     "ref": "chubby",
+     "note": "2.4: sequencers, lock-delay"
+    },
+    {
+     "ref": "etcd-why",
+     "note": "lock and lease notes: revision as the condition"
+    },
+    {
+     "ref": "jepsen",
+     "note": "3.2: a token does not make several writes atomic"
+    }
+   ]
+  },
+  {
+   "id": "monotonic-tokens",
+   "name": "Numbers that keep growing across restarts",
+   "topic": "fencing",
+   "importance": 2,
+   "prerequisites": [
+    "resource-fencing"
+   ],
+   "summary": "If the lock service forgets its counter or fails over to a replica that lags, two holders get the same or an older number and fencing is void.",
+   "sources": [
+    {
+     "ref": "klepp",
+     "note": "fencing discussion: needs consensus to generate"
+    },
+    {
+     "ref": "redis-doc",
+     "note": "Why failover-based implementations are not enough: asynchronous replication loses a grant"
+    },
+    {
+     "ref": "etcd-why",
+     "note": "notes: revision numbers"
+    }
+   ]
+  },
+  {
+   "id": "quorum-lock",
+   "name": "A lock held on a majority of independent stores",
+   "topic": "quorum",
+   "importance": 2,
+   "prerequisites": [
+    "lock-lease",
+    "owner-release"
+   ],
+   "summary": "Take the key on most of N stores; what is left of the lifetime after the time spent asking, minus drift, is the usable time; on failure release everywhere. Without these steps a slow or partial acquisition looks like a lock. CONFLICT: see report; safety depends on bounded pauses, delay and clock drift.",
+   "sources": [
+    {
+     "ref": "redis-doc",
+     "note": "The Redlock Algorithm: steps and crash recovery"
+    },
+    {
+     "ref": "klepp",
+     "note": "Breaking Redlock: clock jump and pause"
+    },
+    {
+     "ref": "antirez",
+     "note": "system model: defence"
+    }
+   ]
+  },
+  {
+   "id": "fair-lock-queue",
+   "name": "A queue of waiters that wakes only the next one",
+   "topic": "queue",
+   "importance": 3,
+   "prerequisites": [
+    "lock-lease"
+   ],
+   "summary": "Waiters take numbered places; each watches the one directly ahead. Watching the lock itself wakes everyone at each release. A vanished predecessor may have been a waiter, so look again before assuming the lock is yours. A lost reply to 'create' leaves a place nobody owns and blocks all behind it; the client's unique id finds it (zk, Recoverable Errors and the GUID).",
+   "sources": [
+    {
+     "ref": "zk",
+     "note": "Locks: recipe and herd effect"
+    }
+   ]
+  },
+  {
+   "id": "db-advisory-lock",
+   "name": "Locks kept by the database",
+   "topic": "database",
+   "importance": 1,
+   "prerequisites": [
+    "lock-purpose"
+   ],
+   "summary": "The database releases them when the session or transaction ends, so no timeout is guessed. Session-level locks survive a rollback, and a pooled connection can carry a lock to the next user. Inferred: the pooled-connection hazard is not in the page.",
+   "sources": [
+    {
+     "ref": "pg",
+     "note": "13.3.5: session against transaction level"
+    }
+   ],
+   "no_exercise": "Behaviour of one product's API; an exercise would test recall."
+  }
+ ]
+}

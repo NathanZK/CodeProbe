@@ -1,0 +1,2265 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Code",
+ "id": "the-short-queue",
+ "title": "The Short Queue",
+ "difficulty": "medium",
+ "concepts": [
+  "durable-backlog-behind-bounded-queue"
+ ],
+ "topics": [
+  {
+   "id": "overload",
+   "because": [
+    "capacity",
+    "no-loss"
+   ]
+  },
+  {
+   "id": "crash-recovery",
+   "because": [
+    "restart"
+   ]
+  },
+  {
+   "id": "capacity-limits",
+   "because": [
+    "capacity",
+    "refill"
+   ]
+  }
+ ],
+ "learning_objectives": [
+  "Combine a small in-memory queue with stored work",
+  "Account for every item through drops, failures and restarts"
+ ],
+ "statement": "After an import, a server computes something slow for every new position. Requests must not wait for that, and the queue in memory is small. Still, **every requested id must get its result in the end**, once sweeps and work go on after the last request.\n\nImplement `Preparer(store, engine, capacity)`:\n\n- `await request(ids)` takes the wish for results. It never waits for the engine or for space in the queue. An id that already has a result takes no room in the queue.\n- `await work()` computes the result of the queued id that has waited longest in the queue, saves it with `store.save`, and returns the id. Queued ids that have a result by now are dropped and not computed. With nothing to do it returns `None`.\n- `await sweep()` looks in the store for ids that still have no result and puts them into the queue, the ones requested first coming first, as far as there is room. It returns how many it put there.\n\nThe queue holds at most `capacity` ids, not counting the one that `work` is computing. What does not fit at `request` time is left out of the queue, and a later `sweep` picks it up.\n\nAn id is computed **again only if an earlier computation failed, or the process stopped before the result was saved**. It is not computed again because it was requested twice, or because a sweep ran while it was being computed. If `engine.compute` raises, `work` raises it. The id is then neither queued nor being computed; it gets back into the queue only through a later `request` or `sweep`.\n\nThe process can stop at any moment and lose its memory. The store survives. After a restart, sweeps and work must finish everything that `request` had returned for.",
+ "constraints": [
+  "1 <= capacity <= 1000",
+  "One worker: calls of `work` never overlap each other; `request` and `sweep` may run at any time, also during `work`",
+  "There is one server process at a time",
+  "A failed id may be tried again at once; limiting retries is not part of this task"
+ ],
+ "requirements": [
+  {
+   "id": "no-loss",
+   "text": "Every requested id gets a result after enough sweeps and work",
+   "basis": "source"
+  },
+  {
+   "id": "restart",
+   "text": "Requested ids survive the loss of the process memory",
+   "basis": "source"
+  },
+  {
+   "id": "capacity",
+   "text": "The queue never holds more than `capacity` ids",
+   "basis": "source"
+  },
+  {
+   "id": "once",
+   "text": "Nothing is computed twice unless it failed or the process stopped before the result was saved",
+   "basis": "source"
+  },
+  {
+   "id": "refill",
+   "text": "A sweep fills the free room with the oldest unfinished ids that are not already queued or being computed",
+   "basis": "inferred"
+  },
+  {
+   "id": "failure",
+   "text": "A failed computation leaves the id unfinished and eligible",
+   "basis": "inferred"
+  }
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Preparer"
+ },
+ "starter_code": "class Preparer:\n    def __init__(self, store, engine, capacity: int):\n        ...\n\n    async def request(self, ids: list) -> None:\n        ...\n\n    async def work(self):\n        \"\"\"Compute one queued id and return it, or None.\"\"\"\n        ...\n\n    async def sweep(self) -> int:\n        \"\"\"Queue unfinished ids; return how many were added.\"\"\"\n        ...\n",
+ "support_code": "\"\"\"The Store survives a restart of the server; everything else does not. The Engine is slow.\"\"\"\nimport asyncio\nfrom codeprobe import checkpoint, solution_copy\n\n\nclass EngineFailed(Exception):\n    pass\n\n\nclass Store:\n    def __init__(self):\n        self.ids, self.results = [], {}\n\n    async def add(self, item):\n        \"\"\"Records that a result is wanted for this id. Adding an id again changes nothing.\"\"\"\n        await checkpoint(\"add\")\n        if item not in self.ids:\n            self.ids.append(item)\n\n    async def is_done(self, item):\n        await checkpoint(\"is_done\")\n        return item in self.results\n\n    async def unfinished(self, limit=None):\n        \"\"\"Recorded ids without a result, in the order they were first added, at most `limit` of them.\"\"\"\n        await checkpoint(\"unfinished\")\n        found = [i for i in self.ids if i not in self.results]\n        await checkpoint(\"reply\")\n        return found if limit is None else found[:limit]\n\n    async def save(self, item, result):\n        await checkpoint(\"save\")\n        self.results[item] = result\n\n    def accept(self, server):\n        \"\"\"Test helper: registers another server.\"\"\"\n\n    def done(self):\n        \"\"\"The ids that have a result.\"\"\"\n        return sorted(self.results)\n\n\nclass Engine:\n    def __init__(self, broken=(), seconds=0):\n        self.calls, self.broken, self.seconds = [], list(broken), seconds\n\n    async def compute(self, item):\n        \"\"\"The result for an id. Takes Engine(seconds=...) of virtual time. An id named in Engine(broken=...) fails the first time.\"\"\"\n        await checkpoint(\"compute\")\n        if self.seconds:\n            await asyncio.sleep(self.seconds)\n        self.calls.append(item)\n        if item in self.broken:\n            self.broken.remove(item)\n            raise EngineFailed(item)\n        return \"result of \" + item\n\n    def computed(self):\n        \"\"\"Every id that was computed, in order, once per computation.\"\"\"\n        return list(self.calls)\nclass Server:\n    \"\"\"The server after a restart: a new instance of your class on the same store.\"\"\"\n    def __init__(self, store, engine, capacity):\n        self.args, self.preparer = (store, engine, capacity), None\n\n    def _instance(self):\n        if self.preparer is None:\n            self.preparer = solution_copy().Preparer(*self.args)\n        return self.preparer\n\n    async def sweep(self):\n        return await self._instance().sweep()\n\n    async def work(self):\n        return await self._instance().work()\n\n    async def request(self, items):\n        return await self._instance().request(items)\n\n    async def sweep_after(self, seconds):\n        await asyncio.sleep(seconds)\n        return await self.sweep()\n\n    async def request_after(self, seconds, items):\n        await asyncio.sleep(seconds)\n        return await self.request(items)\n",
+ "concurrent": true,
+ "hints": [
+  "Which facts about an id must still be true after a restart, and which only matter while this process lives?",
+  "List the places an id can be: recorded, queued, being computed, done. Check every step that moves it, including the ones where something is refused or raises.",
+  "Record first, then offer to the queue. Remember what the queue or the worker holds, forget it only when the work has ended either way, and check for a result before computing."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "request, then work",
+    "explanation": "Two ids fit into the queue and are computed in the order in which they came.",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": null
+     },
+     {
+      "call": "done",
+      "args": [],
+      "on": "s",
+      "expect": [
+       "a",
+       "b"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "more than the queue holds",
+    "explanation": "Only `a` and `b` fit. `c` is recorded, and a sweep queues it once there is room.",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b",
+        "c"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "c"
+     },
+     {
+      "call": "done",
+      "args": [],
+      "on": "s",
+      "expect": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "nothing to do",
+    "covers": [
+     "refill"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "work",
+      "args": [],
+      "expect": null
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 0
+     },
+     {
+      "call": "request",
+      "args": [
+       []
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": null
+     }
+    ],
+    "edge": true
+   },
+   {
+    "name": "an id that did not fit",
+    "covers": [
+     "no-loss",
+     "capacity"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b",
+        "c"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": null
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "c"
+     },
+     {
+      "call": "computed",
+      "args": [],
+      "on": "e",
+      "expect": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    ],
+    "feedback": "An id that did not fit was never computed, or the queue held too many."
+   },
+   {
+    "name": "asked twice",
+    "covers": [
+     "once"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     3
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": null
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 0
+     },
+     {
+      "call": "computed",
+      "args": [],
+      "on": "e",
+      "expect": [
+       "a"
+      ]
+     }
+    ],
+    "feedback": "One id was computed twice."
+   },
+   {
+    "name": "a sweep when some ids are queued already",
+    "covers": [
+     "refill"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b",
+        "c",
+        "d"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "c"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "d"
+     },
+     {
+      "call": "done",
+      "args": [],
+      "on": "s",
+      "expect": [
+       "a",
+       "b",
+       "c",
+       "d"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "free room behind ids that are queued",
+    "covers": [
+     "refill"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     3
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "c"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "d"
+     }
+    ],
+    "feedback": "A sweep left room empty although unfinished ids were waiting."
+   },
+   {
+    "name": "a request for something already finished",
+    "covers": [
+     "once"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     },
+     {
+      "call": "computed",
+      "args": [],
+      "on": "e",
+      "expect": [
+       "a",
+       "b"
+      ]
+     }
+    ],
+    "feedback": "A finished id took the place of one that still needed work."
+   },
+   {
+    "name": "the process stops",
+    "covers": [
+     "restart",
+     "no-loss"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b",
+        "c"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "s"
+         },
+         {
+          "$ref": "e"
+         },
+         2
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "s",
+      "expect": null
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "on": "b",
+      "expect": 2
+     },
+     {
+      "call": "work",
+      "args": [],
+      "on": "b",
+      "expect": "a"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "on": "b",
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "on": "b",
+      "expect": "b"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "on": "b",
+      "expect": "c"
+     },
+     {
+      "call": "done",
+      "args": [],
+      "on": "s",
+      "expect": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    ],
+    "feedback": "After a restart something that had been requested was gone."
+   },
+   {
+    "name": "a failed computation",
+    "covers": [
+     "failure",
+     "no-loss"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [
+        "a"
+       ],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "raises": "EngineFailed"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "computed",
+      "args": [],
+      "on": "e",
+      "expect": [
+       "a",
+       "a"
+      ]
+     },
+     {
+      "call": "done",
+      "args": [],
+      "on": "s",
+      "expect": [
+       "a"
+      ]
+     }
+    ],
+    "feedback": "A failed id was never tried again.",
+    "edge": true
+   },
+   {
+    "name": "a request for a failed id",
+    "covers": [
+     "failure"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [
+        "a"
+       ],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "raises": "EngineFailed"
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "done",
+      "args": [],
+      "on": "s",
+      "expect": [
+       "a"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a sweep that started before the work ended",
+    "covers": [
+     "once"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "race": {
+       "w": {
+        "call": "work",
+        "args": []
+       },
+       "s": {
+        "call": "sweep",
+        "args": []
+       }
+      },
+      "expect_any": [
+       {
+        "w": "a",
+        "s": 0
+       },
+       {
+        "w": "a",
+        "s": 1
+       }
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": null
+     },
+     {
+      "call": "computed",
+      "args": [],
+      "on": "e",
+      "expect": [
+       "a"
+      ]
+     }
+    ],
+    "feedback": "An id was computed twice.",
+    "max_schedules": 100
+   },
+   {
+    "name": "a sweep in the middle of a computation",
+    "covers": [
+     "once",
+     "refill"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       10
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "s"
+         },
+         {
+          "$ref": "e"
+         },
+         2
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "s",
+      "expect": null
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "on": "b",
+      "expect": null
+     },
+     {
+      "race": {
+       "w": {
+        "call": "work",
+        "args": [],
+        "on": "b"
+       },
+       "s": {
+        "call": "sweep_after",
+        "args": [
+         5
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "w": "a",
+        "s": 0
+       }
+      ]
+     },
+     {
+      "call": "computed",
+      "args": [],
+      "on": "e",
+      "expect": [
+       "a"
+      ]
+     }
+    ],
+    "feedback": "An id was queued while it was being computed.",
+    "max_schedules": 100
+   },
+   {
+    "name": "the queue keeps the order of arrival",
+    "covers": [
+     "refill"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "b",
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     }
+    ],
+    "feedback": "The id that had waited longest was not computed first."
+   },
+   {
+    "name": "a sweep takes the oldest first",
+    "covers": [
+     "refill"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "x",
+        "b",
+        "a"
+       ]
+      ],
+      "expect": null
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "x"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     }
+    ],
+    "feedback": "A sweep did not start with the id requested first."
+   },
+   {
+    "name": "room while the worker computes",
+    "covers": [
+     "refill"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       10
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "s"
+         },
+         {
+          "$ref": "e"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "s",
+      "expect": null
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b"
+       ]
+      ],
+      "on": "b",
+      "expect": null
+     },
+     {
+      "race": {
+       "w": {
+        "call": "work",
+        "args": [],
+        "on": "b"
+       },
+       "r": {
+        "call": "sweep_after",
+        "args": [
+         5
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "w": "a",
+        "r": 1
+       }
+      ]
+     }
+    ],
+    "feedback": "A sweep left room empty while the worker was computing.",
+    "max_schedules": 100
+   },
+   {
+    "name": "two requests for one place",
+    "covers": [
+     "capacity"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "race": {
+       "x": {
+        "call": "request",
+        "args": [
+         [
+          "a"
+         ]
+        ]
+       },
+       "y": {
+        "call": "request",
+        "args": [
+         [
+          "b"
+         ]
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "x": null,
+        "y": null
+       }
+      ]
+     },
+     {
+      "call": "work",
+      "args": []
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": null
+     }
+    ],
+    "feedback": "The queue held more than its capacity.",
+    "max_schedules": 100
+   },
+   {
+    "name": "a request beside a sweep for one place",
+    "covers": [
+     "capacity"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "add",
+      "args": [
+       "a"
+      ],
+      "on": "s",
+      "expect": null
+     },
+     {
+      "race": {
+       "x": {
+        "call": "sweep",
+        "args": []
+       },
+       "y": {
+        "call": "request",
+        "args": [
+         [
+          "b"
+         ]
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "x": 0,
+        "y": null
+       },
+       {
+        "x": 1,
+        "y": null
+       }
+      ]
+     },
+     {
+      "call": "work",
+      "args": []
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": null
+     }
+    ],
+    "feedback": "The queue held more than its capacity.",
+    "max_schedules": 100
+   },
+   {
+    "name": "a finished id ahead of a waiting one",
+    "covers": [
+     "once",
+     "no-loss"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ]
+     },
+     {
+      "race": {
+       "w": {
+        "call": "work",
+        "args": []
+       },
+       "s": {
+        "call": "sweep",
+        "args": []
+       }
+      },
+      "expect_any": [
+       {
+        "w": "a",
+        "s": 0
+       },
+       {
+        "w": "a",
+        "s": 1
+       }
+      ]
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     }
+    ],
+    "feedback": "With work waiting in the queue, `work` returned nothing.",
+    "max_schedules": 100
+   },
+   {
+    "name": "a long request",
+    "covers": [
+     "no-loss",
+     "restart"
+    ],
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "c"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "d"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "e"
+     },
+     {
+      "call": "computed",
+      "args": [],
+      "on": "e",
+      "expect": [
+       "a",
+       "b",
+       "c",
+       "d",
+       "e"
+      ]
+     }
+    ],
+    "feedback": "A requested id was never recorded."
+   },
+   {
+    "name": "asking again does not lose the place",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     }
+    ],
+    "covers": [
+     "refill"
+    ],
+    "feedback": "Asking again must not cost an id its place."
+   },
+   {
+    "name": "a failed id queues behind those that were waiting",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [
+        "a"
+       ],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "raises": "EngineFailed"
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     }
+    ],
+    "covers": [
+     "refill",
+     "failure"
+    ],
+    "feedback": "`work` takes the id that has waited longest in the queue, not the one requested first."
+   },
+   {
+    "name": "a sweep does not reorder the queue",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [
+        "a"
+       ],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a",
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "raises": "EngineFailed"
+     },
+     {
+      "call": "sweep",
+      "args": [],
+      "expect": 1
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     }
+    ],
+    "covers": [
+     "refill"
+    ],
+    "feedback": "A sweep adds to the queue. It does not reorder it."
+   },
+   {
+    "name": "one id asked for by two requests at once takes one place",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "race": {
+       "x": {
+        "call": "request",
+        "args": [
+         [
+          "a"
+         ]
+        ]
+       },
+       "y": {
+        "call": "request",
+        "args": [
+         [
+          "a"
+         ]
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "x": null,
+        "y": null
+       }
+      ]
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     }
+    ],
+    "max_schedules": 200,
+    "covers": [
+     "capacity",
+     "once"
+    ],
+    "feedback": "The same id was queued twice and took the room of another one."
+   },
+   {
+    "name": "a request finds room while the worker computes",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       10
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "s"
+         },
+         {
+          "$ref": "e"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "s",
+      "expect": null
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "on": "b"
+     },
+     {
+      "race": {
+       "w": {
+        "call": "work",
+        "args": [],
+        "on": "b"
+       },
+       "r": {
+        "call": "request_after",
+        "args": [
+         5,
+         [
+          "b"
+         ]
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "w": "a",
+        "r": null
+       }
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "on": "b",
+      "expect": "b"
+     }
+    ],
+    "max_schedules": 100,
+    "covers": [
+     "capacity"
+    ],
+    "feedback": "The id that is being computed takes no room in the queue."
+   },
+   {
+    "name": "asking for the id being computed takes no room",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       10
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "s"
+         },
+         {
+          "$ref": "e"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "s",
+      "expect": null
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ],
+      "on": "b"
+     },
+     {
+      "race": {
+       "w": {
+        "call": "work",
+        "args": [],
+        "on": "b"
+       },
+       "r": {
+        "call": "request_after",
+        "args": [
+         5,
+         [
+          "a"
+         ]
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "w": "a",
+        "r": null
+       }
+      ]
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "b"
+       ]
+      ],
+      "on": "b"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "on": "b",
+      "expect": "b"
+     }
+    ],
+    "max_schedules": 100,
+    "covers": [
+     "capacity",
+     "once"
+    ],
+    "feedback": "An id that is being computed was queued again and took the room of another one."
+   },
+   {
+    "name": "asking again while work starts takes no room",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       10
+      ],
+      "$as": "e"
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "request",
+      "args": [
+       [
+        "a"
+       ]
+      ]
+     },
+     {
+      "race": {
+       "w": {
+        "call": "work",
+        "args": []
+       },
+       "y": {
+        "call": "request",
+        "args": [
+         [
+          "a"
+         ]
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "w": "a",
+        "y": null
+       }
+      ]
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     }
+    ],
+    "max_schedules": 200,
+    "covers": [
+     "capacity",
+     "once"
+    ],
+    "feedback": "Between leaving the queue and being computed, the id was queued again."
+   },
+   {
+    "name": "a sweep beside a request queues the id once",
+    "init": [
+     {
+      "$new": "Store",
+      "$as": "s"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       [],
+       0
+      ],
+      "$as": "e"
+     },
+     2
+    ],
+    "steps": [
+     {
+      "call": "add",
+      "args": [
+       "a"
+      ],
+      "on": "s"
+     },
+     {
+      "race": {
+       "s": {
+        "call": "sweep",
+        "args": []
+       },
+       "x": {
+        "call": "request",
+        "args": [
+         [
+          "a"
+         ]
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "s": 0,
+        "x": null
+       },
+       {
+        "s": 1,
+        "x": null
+       }
+      ]
+     },
+     {
+      "call": "request",
+      "args": [
+       [
+        "b"
+       ]
+      ]
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "a"
+     },
+     {
+      "call": "work",
+      "args": [],
+      "expect": "b"
+     }
+    ],
+    "max_schedules": 200,
+    "covers": [
+     "capacity",
+     "once"
+    ],
+    "feedback": "A sweep and a request at the same time queued one id twice."
+   }
+  ]
+ },
+ "reference_solution": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n",
+ "explanation": "The usual shortcut remembers an id as queued and then tries to put it into the queue. When the queue is full, the id stays in that set, and from then on every sweep believes it is already waiting. It is recorded, never computed, and nothing reports it. So mark only what really went in.\n\nThe store is the truth and the queue is a convenience: record before offering, so that a drop or a restart costs only time. What the process holds (queued or being computed) must be remembered until the work ends, or a sweep in the middle of a computation queues the id a second time; and it must be forgotten also when the computation fails.\n\nA sweep works from a list that can be old by the time it is used, so the worker looks for a result before it computes. Asking the store for only as many ids as there is room for looks economical, but the oldest unfinished ids are often the ones that are already queued. A real system also limits retries, so that one broken id cannot stay at the head for ever, and pages the store query.\n",
+ "takeaway": "A bounded in-memory queue may forget, so it cannot be the record of what has to be done. Store the wish first, treat the queue as a cache of it, and give every exit (refused, failed, restarted) a way back.",
+ "lesson": {
+  "pattern": {
+   "text": "Durable backlog with a bounded work queue and a reconciliation sweep: the database says what should exist, memory says what is being worked on, and a periodic pass closes the gap.",
+   "sources": [
+    "coordinator"
+   ]
+  },
+  "insight": {
+   "text": "Do not try to keep the queue complete. Make it safe for it to be wrong, and give one other part of the program the job of finding out what is missing."
+  },
+  "invariant": {
+   "text": "Every requested id without a result is in the store, and is either held by this process or will be found by the next sweep. The held set contains exactly what is queued or being computed."
+  },
+  "limits": {
+   "text": "A sweep costs a query and adds delay, and it assumes repeating a computation is harmless. With several server processes the held set is not enough: the store must hand out claims."
+  },
+  "context": [
+   {
+    "claim": "The pull request that added the sweep says that before it, work was permanently lost when engine analysis failed or queues saturated.",
+    "basis": "documented",
+    "sources": [
+     "pr794"
+    ]
+   },
+   {
+    "claim": "Later, positions dropped from a full queue without a database row were never picked up again; preparation after an import now writes the rows first and queues afterwards.",
+    "basis": "documented",
+    "sources": [
+     "pr931",
+     "prepare"
+    ]
+   },
+   {
+    "claim": "The coordinator removes an id from its queued set when the offer to the full queue fails, so that the sweep can take it.",
+    "basis": "documented",
+    "sources": [
+     "coordinator"
+    ]
+   },
+   {
+    "claim": "Why the queue holds 10000 ids is not said in the code or the pull requests read.",
+    "basis": "unknown"
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "coordinator",
+   "kind": "file",
+   "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
+   "symbol": "enqueuePositions",
+   "title": "The bounded queue and the recovery sweep",
+   "why": "Also shows leases and retry limits, which the exercise leaves out."
+  },
+  {
+   "id": "prepare",
+   "kind": "file",
+   "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/SimilarityPreparationService.kt",
+   "symbol": "seedPendingForAccount",
+   "title": "Rows first, queue second",
+   "why": "Where every wanted position gets a row before anything is queued."
+  },
+  {
+   "id": "pr794",
+   "kind": "pull_request",
+   "title": "Tactical quiescence continuation pipeline and dynamic position clustering",
+   "url": "https://github.com/NathanZK/ChessProbe/pull/794",
+   "why": "States what was lost without durable recovery and lists the tests for queue saturation."
+  },
+  {
+   "id": "pr931",
+   "kind": "pull_request",
+   "title": "Prepare dynamic similarity tokens after import, with progress",
+   "url": "https://github.com/NathanZK/ChessProbe/pull/931",
+   "why": "The dead ends that an entry without a row caused, and how progress is reported."
+  }
+ ],
+ "similar": [
+  {
+   "id": "work-table-with-leases",
+   "kind": "contrast",
+   "why": "Both process a list of jobs that must all finish. Compare what each has to survive: one worker that stops, or the whole process."
+  }
+ ],
+ "provenance": {
+  "repo": "ChessProbe",
+  "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+  "sources": [
+   {
+    "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
+    "symbol": "enqueuePositions",
+    "note": "drop and count, never block"
+   },
+   {
+    "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
+    "symbol": "recoverEligiblePositions",
+    "note": "refill from stored rows"
+   },
+   {
+    "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/SimilarityPreparationService.kt",
+    "symbol": "seedPendingForAccount",
+    "note": "rows before queue"
+   }
+  ],
+  "abstraction": "DynamicContinuationCoordinator keeps a LinkedBlockingQueue of 10000 ids with a set for deduplication, drops what does not fit, and refills from position_continuation_artifact rows at startup, when idle and on a schedule. The exercise turns the worker thread and the scheduler into calls and removes leases and retry limits.",
+  "introduced": [
+   "work and sweep as explicit calls",
+   "Capacity as an argument",
+   "Recording inside request, which the real code does in a separate preparation step",
+   "No leases and no retry limit",
+   "The sweep returns a count",
+   "Another server loads its own copy of your module, so module variables are not shared between servers"
+  ]
+ },
+ "wrong_solutions": [
+  {
+   "why": "Marks an id as queued before knowing that it fits",
+   "breaks": [
+    "no-loss"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held:\n            return False\n        self.held.add(item)\n        if len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Records only the ids that got into the queue",
+   "breaks": [
+    "no-loss",
+    "restart"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            if not await self.store.is_done(item) and self._offer(item):\n                await self.store.add(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Forgets an id when the worker takes it, so a sweep can queue it again",
+   "breaks": [
+    "once"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            self.held.discard(item)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Forgets an id only after success, so a failed one is held for ever",
+   "breaks": [
+    "failure",
+    "no-loss"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            if not await self.store.is_done(item):\n                await self.store.save(item, await self.engine.compute(item))\n                self.held.discard(item)\n                return item\n            self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Asks the store for only as many ids as there is room for",
+   "breaks": [
+    "refill"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished(self.capacity - len(self.queue)):\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Computes whatever is queued without looking for a result",
+   "breaks": [
+    "once"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Lets the queue grow without limit",
+   "breaks": [
+    "capacity"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Computes the smallest queued id instead of the oldest",
+   "breaks": [
+    "refill"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            self.queue.sort()\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Sweeps the ids in sorted order instead of the order of the requests",
+   "breaks": [
+    "refill"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in sorted(await self.store.unfinished()):\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Counts the id being computed against the capacity",
+   "breaks": [
+    "refill"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.held) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Checks for room, waits for the store, then appends",
+   "breaks": [
+    "capacity"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if item not in self.held and len(self.queue) < self.capacity and not await self.store.is_done(item):\n                self.queue.append(item)\n                self.held.add(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Measures the free room before reading the store",
+   "breaks": [
+    "capacity"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        room = self.capacity - len(self.queue)\n        found = [i for i in await self.store.unfinished() if i not in self.held]\n        added = 0\n        for item in found[:room]:\n            self.queue.append(item)\n            self.held.add(item)\n            added += 1\n        return added\n"
+  },
+  {
+   "why": "Stops at a finished id instead of going on to the next",
+   "breaks": [
+    "no-loss"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    return None\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Records only the first part of a long request",
+   "breaks": [
+    "no-loss"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items[:self.capacity*3]:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Puts an id that is requested again at the end of the queue.",
+   "breaks": [
+    "refill"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.queue:\n            self.queue.remove(item); self.queue.append(item); return False\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Always computes the id that was requested first.",
+   "breaks": [
+    "refill"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            order = await self.store.unfinished()\n            item = min(self.queue, key=lambda i: order.index(i) if i in order else -1)\n            self.queue.remove(item)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Checks for duplicates before a pause and queues after it.",
+   "breaks": [
+    "capacity"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if item in self.held or len(self.queue) >= self.capacity:\n                continue\n            if not await self.store.is_done(item) and len(self.queue) < self.capacity:\n                self.queue.append(item)\n                self.held.add(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Counts the id being computed when a request looks for room.",
+   "breaks": [
+    "capacity"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item, n=None):\n        if item in self.held or (len(self.held) if n else len(self.queue)) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item, True)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Marks the id as being computed only after a pause.",
+   "breaks": [
+    "capacity"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            self.held.discard(item)\n            if await self.store.is_done(item):\n                continue\n            self.held.add(item)\n            try:\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        for item in await self.store.unfinished():\n            added += self._offer(item)\n        return added\n"
+  },
+  {
+   "why": "Decides from a view of the queue taken before asking the store.",
+   "breaks": [
+    "capacity"
+   ],
+   "code": "class Preparer:\n    def __init__(self, store, engine, capacity):\n        self.store, self.engine, self.capacity = store, engine, capacity\n        self.queue, self.held = [], set()\n\n    def _offer(self, item):\n        if item in self.held or len(self.queue) >= self.capacity:\n            return False\n        self.queue.append(item)\n        self.held.add(item)\n        return True\n\n    async def request(self, items):\n        for item in items:\n            await self.store.add(item)\n            if not await self.store.is_done(item):\n                self._offer(item)\n\n    async def work(self):\n        while self.queue:\n            item = self.queue.pop(0)\n            try:\n                if await self.store.is_done(item):\n                    continue\n                await self.store.save(item, await self.engine.compute(item))\n                return item\n            finally:\n                self.held.discard(item)\n        return None\n\n    async def sweep(self):\n        added = 0\n        seen = set(self.held)\n        for item in await self.store.unfinished():\n            if item not in seen and len(self.queue) < self.capacity:\n                self.queue.append(item); self.held.add(item); added += 1\n        return added\n"
+  }
+ ],
+ "no_harder": "With several server processes the store has to hand out claims, which the library already practises as a work table with leases.",
+ "time_limit_s": 6
+}

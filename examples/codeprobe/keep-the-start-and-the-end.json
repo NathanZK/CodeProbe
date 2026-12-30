@@ -1805,5 +1805,74 @@
    }
   ],
   "abstraction": "Keeps the limit at the moment of writing. `Captured` keeps only the start; keeping the end and counting what is missing are additions."
- }
+ },
+ "topics": [
+  {
+   "id": "bounded-memory",
+   "because": [
+    "memory",
+    "ends"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Head-and-tail truncation with bounded buffers. The tail is a sliding window over a stream; a ring buffer or a `deque` with `maxlen` are the usual ways to hold one.",
+   "sources": [
+    "deque"
+   ]
+  },
+  "insight": {
+   "text": "The middle never needs to be stored to be counted. Total length minus what is kept is the gap, and both are known at any time."
+  },
+  "invariant": {
+   "text": "After every write, `start` is the first `first` characters seen, and `end` is the last `last` characters of everything after `start`. The two cannot overlap, so nothing appears twice."
+  },
+  "limits": {
+   "text": "Memory is bounded between calls, not during one: a single huge text already exists before `write` sees it. Bounding that needs a limit where the bytes are read. For many tiny writes and a large tail, a `deque` avoids copying the tail each time.",
+   "sources": [
+    "deque"
+   ]
+  },
+  "context": [
+   {
+    "claim": "The source's `Captured` keeps the printed output of a submission and caps it so that it cannot exhaust memory.",
+    "basis": "documented",
+    "sources": [
+     "shim"
+    ]
+   },
+   {
+    "claim": "It keeps only the beginning; the tail and the count of missing characters are additions of this exercise.",
+    "basis": "documented",
+    "sources": [
+     "shim"
+    ]
+   },
+   {
+    "claim": "Why the cap is 10 000 characters is not explained.",
+    "basis": "unknown",
+    "sources": [
+     "shim"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "shim",
+   "kind": "file",
+   "file": "codeprobe/shim.py",
+   "symbol": "class Captured",
+   "title": "Capturing print output",
+   "why": "The head-only version and where the sandbox returns it."
+  },
+  {
+   "id": "deque",
+   "kind": "documentation",
+   "url": "https://docs.python.org/3/library/collections.html#collections.deque",
+   "title": "Python collections.deque",
+   "why": "A bounded window that drops old entries from the other end."
+  }
+ ]
 }

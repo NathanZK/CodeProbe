@@ -1,0 +1,1435 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Code",
+ "id": "two-imports-at-once",
+ "title": "Two Imports at Once",
+ "difficulty": "medium",
+ "concepts": [
+  "ordered-shared-inserts"
+ ],
+ "topics": [
+  {
+   "id": "deadlock",
+   "because": [
+    "no-abort"
+   ]
+  },
+  {
+   "id": "atomicity",
+   "because": [
+    "all-or-nothing"
+   ]
+  },
+  {
+   "id": "optimistic-concurrency",
+   "because": [
+    "one-row"
+   ]
+  }
+ ],
+ "learning_objectives": [
+  "Create shared rows from several transactions at once",
+  "Keep a batch all or nothing"
+ ],
+ "statement": "A chess site imports games. Every board position is stored **once**, in a table that all games of all players share. A game is stored as the list of the ids of its positions.\n\nImplement `Importer(db)` with `await import_batch(games)`. `games` is a list of `[game, moves]`: the name of a game and the positions it goes through, in order. A position is a short text and can occur more than once, in one game or in several.\n\nOne call is one import:\n\n- Every position of the batch has one row afterwards. Existing rows are used again.\n- Each game is stored with the ids of its positions, in the order of `moves`, repeats included.\n- It returns how many positions **this call** added to the table.\n- If `add_game` raises `DuplicateGame`, the exception reaches the caller and nothing of this batch stays: no game and no position.\n- The database must never have to abort an import. `db.aborted()` stays 0.\n\nSeveral servers import at the same time into the same database, each with its own `Importer`. Their batches often share positions. Read `support`: it says when an insert has to wait.\n",
+ "constraints": [
+  "A batch holds 1 to 50 games with 1 to 100 positions each",
+  "All servers run your class",
+  "Two batches that run at the same time never contain the same game",
+  "Importing redoes expensive parsing when it fails, so trying a batch again is not an option"
+ ],
+ "requirements": [
+  {
+   "id": "one-row",
+   "text": "Every position has exactly one row, also when two servers add it at the same time",
+   "basis": "source"
+  },
+  {
+   "id": "stored",
+   "text": "Each game refers to its own positions in its own order",
+   "basis": "source"
+  },
+  {
+   "id": "created",
+   "text": "The result counts the positions that this call added",
+   "basis": "introduced"
+  },
+  {
+   "id": "all-or-nothing",
+   "text": "A failed batch leaves nothing behind",
+   "basis": "source"
+  },
+  {
+   "id": "no-abort",
+   "text": "No import is ever aborted by the database",
+   "basis": "introduced"
+  }
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Importer"
+ },
+ "starter_code": "class Importer:\n    def __init__(self, db):\n        ...\n\n    async def import_batch(self, games: list) -> int:\n        \"\"\"Store the games and their positions; return how many positions were new.\"\"\"\n        ...\n",
+ "support_code": "\"\"\"A small model of a database with transactions.\n\nPositions form one table that every importer shares. A position can appear in it only once.\nA row that a transaction inserted is invisible to others until that transaction commits.\nSomebody who inserts the same position meanwhile has to wait until that transaction ends.\nIf transactions end up waiting for each other, the database aborts one of them with `Deadlock`.\n\"\"\"\nimport asyncio\nfrom codeprobe import checkpoint, solution_copy\n\n\nclass Deadlock(Exception):\n    pass\n\n\nclass DuplicateGame(Exception):\n    pass\n\n\nclass Transaction:\n    def __init__(self, db):\n        self.db, self.new, self.games, self.waiting_for = db, {}, {}, None\n        self.ended = asyncio.Event()\n\n    async def __aenter__(self):\n        return self\n\n    async def __aexit__(self, kind, error, trace):\n        \"\"\"Commits, or rolls everything back if an exception leaves the block.\"\"\"\n        await checkpoint(\"end\")\n        if kind is None:\n            self.db.rows.update(self.new)\n            self.db.stored.update(self.games)\n        for position in self.new:\n            del self.db.owners[position]\n        self.ended.set()\n\n    async def find(self, position):\n        \"\"\"The id of the position as this transaction sees it, or None.\"\"\"\n        await checkpoint(\"find\")\n        return self.new.get(position, self.db.rows.get(position))\n\n    async def insert_if_absent(self, position):\n        \"\"\"Adds the position and returns its new id. Returns None if it is there already.\n        Waits while another open transaction is inserting the same position.\"\"\"\n        await checkpoint(\"insert\")\n        while True:\n            if position in self.new or position in self.db.rows:\n                return None\n            holder = self.db.owners.get(position)\n            if holder is None:\n                self.db.owners[position] = self\n                self.db.last_id += 1\n                self.new[position] = self.db.last_id\n                return self.db.last_id\n            other = holder\n            while other is not None:\n                if other is self:\n                    self.db.deadlocks += 1\n                    raise Deadlock(position)\n                other = other.waiting_for\n            self.waiting_for = holder\n            await holder.ended.wait()\n            self.waiting_for = None\n\n    async def add_game(self, game, position_ids):\n        \"\"\"Stores a game. Raises DuplicateGame if it is stored already.\"\"\"\n        await checkpoint(\"game\")\n        if game in self.db.stored or game in self.games:\n            raise DuplicateGame(game)\n        self.games[game] = list(position_ids)\n\n\nclass Database:\n    def __init__(self, positions=(), games=()):\n        self.rows = {position: n for n, position in enumerate(positions, 1)}\n        self.last_id, self.owners, self.deadlocks = len(self.rows), {}, 0\n        self.stored = {game: [] for game in games}\n\n    def begin(self):\n        \"\"\"`async with db.begin() as tx:`\"\"\"\n        return Transaction(self)\n\n    def positions(self):\n        return sorted(self.rows)\n\n    def games(self):\n        \"\"\"{game: positions, looked up from the stored ids}\"\"\"\n        names = {n: position for position, n in self.rows.items()}\n        return {game: [names.get(n, \"?\") for n in ids] for game, ids in sorted(self.stored.items())}\n\n    def accept(self, server):\n        \"\"\"Test helper: registers another server.\"\"\"\n\n    def aborted(self):\n        return self.deadlocks\n\n\nclass Server:\n    \"\"\"Another process that runs your class against the same database.\"\"\"\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        return await solution_copy().Importer(self.db).import_batch(games)\n",
+ "concurrent": true,
+ "hints": [
+  "What exactly happens to a second server that inserts a position which your transaction has added but not yet committed?",
+  "Draw two imports that each hold one row and want the row of the other. What did they do differently from each other to get there?",
+  "What has to be true about any two imports for such a circle to be impossible? Check it for a batch with more than one game."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "two games share a position",
+    "explanation": "`e4` occurs in both games and gets one row, so three rows are new.",
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g1",
+         [
+          "start",
+          "e4"
+         ]
+        ],
+        [
+         "g2",
+         [
+          "e4",
+          "e5"
+         ]
+        ]
+       ]
+      ],
+      "expect": 3
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "g1": [
+        "start",
+        "e4"
+       ],
+       "g2": [
+        "e4",
+        "e5"
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "name": "existing rows are used again",
+    "explanation": "`start` was stored before this call, so only one position is new.",
+    "init": [
+     {
+      "$new": "Database",
+      "args": [
+       [
+        "start"
+       ]
+      ],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g1",
+         [
+          "start",
+          "d4",
+          "start"
+         ]
+        ]
+       ]
+      ],
+      "expect": 1
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "g1": [
+        "start",
+        "d4",
+        "start"
+       ]
+      }
+     },
+     {
+      "call": "positions",
+      "args": [],
+      "on": "db",
+      "expect": [
+       "d4",
+       "start"
+      ]
+     }
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "a batch of nothing new",
+    "covers": [
+     "one-row",
+     "created"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [
+       [
+        "a",
+        "b"
+       ]
+      ],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g",
+         [
+          "b",
+          "a",
+          "b"
+         ]
+        ]
+       ]
+      ],
+      "expect": 0
+     },
+     {
+      "call": "positions",
+      "args": [],
+      "on": "db",
+      "expect": [
+       "a",
+       "b"
+      ]
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "g": [
+        "b",
+        "a",
+        "b"
+       ]
+      }
+     }
+    ],
+    "edge": true
+   },
+   {
+    "name": "a game that is stored already",
+    "covers": [
+     "all-or-nothing"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [
+       [],
+       [
+        "old"
+       ]
+      ],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g1",
+         [
+          "a",
+          "b"
+         ]
+        ],
+        [
+         "old",
+         [
+          "c"
+         ]
+        ]
+       ]
+      ],
+      "raises": "DuplicateGame"
+     },
+     {
+      "call": "positions",
+      "args": [],
+      "on": "db",
+      "expect": []
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "old": []
+      }
+     }
+    ],
+    "feedback": "A failed batch left something behind."
+   },
+   {
+    "name": "the same game twice in one batch",
+    "covers": [
+     "all-or-nothing"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g",
+         [
+          "a"
+         ]
+        ],
+        [
+         "g",
+         [
+          "b"
+         ]
+        ]
+       ]
+      ],
+      "raises": "DuplicateGame"
+     },
+     {
+      "call": "positions",
+      "args": [],
+      "on": "db",
+      "expect": []
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {}
+     }
+    ],
+    "feedback": "A failed batch left something behind.",
+    "edge": true
+   },
+   {
+    "name": "two servers add the same positions in other orders",
+    "covers": [
+     "no-abort",
+     "one-row",
+     "stored"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "db",
+      "expect": null
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "x",
+            "y"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g2",
+           [
+            "y",
+            "x"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 2,
+        "b": 0
+       },
+       {
+        "a": 0,
+        "b": 2
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "on": "db",
+      "expect": 0
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "g1": [
+        "x",
+        "y"
+       ],
+       "g2": [
+        "y",
+        "x"
+       ]
+      }
+     },
+     {
+      "call": "positions",
+      "args": [],
+      "on": "db",
+      "expect": [
+       "x",
+       "y"
+      ]
+     }
+    ],
+    "feedback": "Two imports waited for each other, or a game got the wrong positions.",
+    "max_schedules": 100
+   },
+   {
+    "name": "several games in each batch",
+    "covers": [
+     "no-abort"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "db",
+      "expect": null
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "m"
+           ]
+          ],
+          [
+           "g2",
+           [
+            "k"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g3",
+           [
+            "k"
+           ]
+          ],
+          [
+           "g4",
+           [
+            "m"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 2,
+        "b": 0
+       },
+       {
+        "a": 0,
+        "b": 2
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "on": "db",
+      "expect": 0
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "g1": [
+        "m"
+       ],
+       "g2": [
+        "k"
+       ],
+       "g3": [
+        "k"
+       ],
+       "g4": [
+        "m"
+       ]
+      }
+     }
+    ],
+    "feedback": "Two imports of several games waited for each other.",
+    "max_schedules": 100
+   },
+   {
+    "name": "batches that overlap partly",
+    "covers": [
+     "one-row",
+     "created",
+     "no-abort"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [
+       [
+        "s"
+       ]
+      ],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "db",
+      "expect": null
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "s",
+            "p",
+            "q"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g2",
+           [
+            "q",
+            "r",
+            "s"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 2,
+        "b": 1
+       },
+       {
+        "a": 1,
+        "b": 2
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "on": "db",
+      "expect": 0
+     },
+     {
+      "call": "positions",
+      "args": [],
+      "on": "db",
+      "expect": [
+       "p",
+       "q",
+       "r",
+       "s"
+      ]
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "g1": [
+        "s",
+        "p",
+        "q"
+       ],
+       "g2": [
+        "q",
+        "r",
+        "s"
+       ]
+      }
+     }
+    ],
+    "feedback": "The count of new positions or the rows are wrong when two imports overlap.",
+    "max_schedules": 100
+   },
+   {
+    "name": "the same importer after a failed batch",
+    "covers": [
+     "all-or-nothing",
+     "stored"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [
+       [],
+       [
+        "old"
+       ]
+      ],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g1",
+         [
+          "a"
+         ]
+        ],
+        [
+         "old",
+         [
+          "b"
+         ]
+        ]
+       ]
+      ],
+      "raises": "DuplicateGame"
+     },
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g2",
+         [
+          "a"
+         ]
+        ]
+       ]
+      ],
+      "expect": 1
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "g2": [
+        "a"
+       ],
+       "old": []
+      }
+     }
+    ],
+    "feedback": "After a failed batch the same importer stored something wrong."
+   },
+   {
+    "name": "a second batch on one importer",
+    "covers": [
+     "created"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g1",
+         [
+          "a"
+         ]
+        ]
+       ]
+      ],
+      "expect": 1
+     },
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g2",
+         [
+          "b"
+         ]
+        ]
+       ]
+      ],
+      "expect": 1
+     }
+    ],
+    "feedback": "The count includes positions that an earlier call added."
+   },
+   {
+    "name": "the first position is not the shared one",
+    "covers": [
+     "no-abort"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "db",
+      "expect": null
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "a",
+            "z"
+           ]
+          ],
+          [
+           "g2",
+           [
+            "m"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g3",
+           [
+            "m",
+            "z"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 3,
+        "b": 0
+       },
+       {
+        "a": 1,
+        "b": 2
+       },
+       {
+        "a": 2,
+        "b": 1
+       },
+       {
+        "a": 0,
+        "b": 3
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "on": "db",
+      "expect": 0
+     }
+    ],
+    "feedback": "An import was aborted by the database.",
+    "max_schedules": 100
+   },
+   {
+    "name": "two shared positions after different first ones",
+    "covers": [
+     "no-abort"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "db",
+      "expect": null
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "a",
+            "z",
+            "m"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g3",
+           [
+            "b",
+            "m",
+            "z"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 3,
+        "b": 1
+       },
+       {
+        "a": 1,
+        "b": 3
+       },
+       {
+        "a": 2,
+        "b": 2
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "on": "db",
+      "expect": 0
+     }
+    ],
+    "feedback": "An import was aborted by the database.",
+    "max_schedules": 100
+   },
+   {
+    "name": "many positions of one length",
+    "covers": [
+     "no-abort",
+     "one-row"
+    ],
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "db",
+      "expect": null
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "p00",
+            "p01",
+            "p02",
+            "p03",
+            "p04",
+            "p05",
+            "p06",
+            "p07",
+            "p08",
+            "p09",
+            "p10",
+            "p11"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g2",
+           [
+            "p11",
+            "p08",
+            "p05",
+            "p02"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 12,
+        "b": 0
+       },
+       {
+        "a": 8,
+        "b": 4
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "on": "db",
+      "expect": 0
+     }
+    ],
+    "feedback": "An import was aborted by the database.",
+    "max_schedules": 60
+   },
+   {
+    "name": "two positions that differ only in case",
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "db"
+         }
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "db",
+      "expect": null
+     },
+     {
+      "race": {
+       "a": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g1",
+           [
+            "e4",
+            "E4"
+           ]
+          ]
+         ]
+        ]
+       },
+       "b": {
+        "call": "import_batch",
+        "args": [
+         [
+          [
+           "g2",
+           [
+            "E4",
+            "e4"
+           ]
+          ]
+         ]
+        ],
+        "on": "other"
+       }
+      },
+      "expect_any": [
+       {
+        "a": 2,
+        "b": 0
+       },
+       {
+        "a": 0,
+        "b": 2
+       }
+      ]
+     },
+     {
+      "call": "aborted",
+      "args": [],
+      "on": "db",
+      "expect": 0
+     }
+    ],
+    "max_schedules": 100,
+    "covers": [
+     "no-abort"
+    ],
+    "feedback": "Two texts that differ only in case were put into no fixed order, so two imports waited for each other."
+   },
+   {
+    "name": "a position twice in a row",
+    "init": [
+     {
+      "$new": "Database",
+      "args": [],
+      "$as": "db"
+     }
+    ],
+    "steps": [
+     {
+      "call": "import_batch",
+      "args": [
+       [
+        [
+         "g",
+         [
+          "a",
+          "a",
+          "b"
+         ]
+        ]
+       ]
+      ],
+      "expect": 2
+     },
+     {
+      "call": "games",
+      "args": [],
+      "on": "db",
+      "expect": {
+       "g": [
+        "a",
+        "a",
+        "b"
+       ]
+      }
+     }
+    ],
+    "covers": [
+     "stored"
+    ],
+    "feedback": "A position that occurs twice in a row is stored twice in the game."
+   }
+  ]
+ },
+ "reference_solution": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        wanted = sorted({p for _, moves in games for p in moves})\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for position in wanted:\n                new = await tx.insert_if_absent(position)\n                if new is None:\n                    ids[position] = await tx.find(position)\n                else:\n                    ids[position] = new\n                    created += 1\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n",
+ "explanation": "The tempting import walks through the games and inserts each position when it meets it. A row that is inserted but not committed makes everybody else who inserts it wait. So server A adds `x`, server B adds `y`, A then asks for `y` and waits for B, and B asks for `x` and waits for A. Neither can end, and the database aborts one.\n\nWaiting is harmless as long as it cannot go round in a circle. If every import asks for positions in one common order, whoever waits for a row holds only rows that come earlier, so the row it waits for is held by somebody who is further on. The order must hold for the whole transaction, that is for the whole batch: sorting inside each game still lets two batches meet `m` and `k` the other way round. Which order is used does not matter, only that all servers use the same one. The games are then stored from a map of position to id, so sorting never reorders a game.\n\nRetrying after `Deadlock` also ends with correct data and is often the right answer, but it pays for the work twice and can starve a large batch. One lock for all imports is simple and serialises them. A real system still has to limit how long a batch holds its rows.\n",
+ "takeaway": "Transactions that create or lock several shared rows can wait for each other in a circle. Make all of them take the rows in one order, across the whole transaction and not only within one item of it.",
+ "lesson": {
+  "pattern": {
+   "text": "Lock ordering: resources that are taken one by one and held until the end are taken in one global order by everybody. Unique-index inserts that wait on uncommitted rows are such resources."
+  },
+  "insight": {
+   "text": "An insert that looks like it cannot conflict (\"do nothing if it exists\") still takes something: until commit, the new key belongs to your transaction, and others queue behind it."
+  },
+  "invariant": {
+   "text": "At every moment, a transaction that waits for key k holds only keys that sort before k. Following who waits for whom, the awaited keys keep growing, so the chain cannot return to its start."
+  },
+  "limits": {
+   "text": "This works when the keys are known before the first insert. If a later key is only discovered from an earlier row, or other code paths lock the same rows in another order, ordering here is not enough and a retry is still needed.",
+   "sources": [
+    "pg"
+   ]
+  },
+  "context": [
+   {
+    "claim": "Shared positions were first made conflict safe with an insert that does nothing on a duplicate, after concurrent imports failed on the unique hash.",
+    "basis": "documented",
+    "sources": [
+     "pr379",
+     "c4e"
+    ]
+   },
+   {
+    "claim": "With that in place, 7 of 10 imports started at once failed with a PostgreSQL deadlock on the same insert.",
+    "basis": "documented",
+    "sources": [
+     "issue380"
+    ]
+   },
+   {
+    "claim": "The fix inserts new positions sorted by hash; its author reports reproducing the deadlock before and passing after.",
+    "basis": "documented",
+    "sources": [
+     "pr382",
+     "parser"
+    ]
+   },
+   {
+    "claim": "Retrying on deadlock was named in the issue as one of several options. The pull request does not say why it was not chosen.",
+    "basis": "unknown"
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "issue380",
+   "kind": "issue",
+   "title": "Concurrent imports can deadlock during position creation",
+   "url": "https://github.com/NathanZK/ChessProbe/issues/380",
+   "why": "The observed failure, with the database message and the hypothesis about insertion order."
+  },
+  {
+   "id": "pr382",
+   "kind": "pull_request",
+   "title": "Fix concurrent position creation deadlocks",
+   "url": "https://github.com/NathanZK/ChessProbe/pull/382",
+   "why": "The ordering fix and how it was tested against a real PostgreSQL."
+  },
+  {
+   "id": "pr379",
+   "kind": "pull_request",
+   "title": "Fix concurrent position creation race",
+   "url": "https://github.com/NathanZK/ChessProbe/pull/379",
+   "why": "The earlier change that introduced the conflict-safe insert."
+  },
+  {
+   "id": "c4e",
+   "kind": "commit",
+   "commit": "4e8770c",
+   "title": "fix: atomically create shared positions",
+   "why": "The diff that added insert-if-absent for positions."
+  },
+  {
+   "id": "parser",
+   "kind": "file",
+   "file": "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+   "symbol": "insertPositionsConflictSafe",
+   "title": "Where the order is applied",
+   "why": "Also shows the re-read of rows that somebody else inserted."
+  },
+  {
+   "id": "pg",
+   "kind": "documentation",
+   "title": "PostgreSQL: Deadlocks",
+   "url": "https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS",
+   "why": "How the database detects a circle of waits and why it recommends a consistent order."
+  }
+ ],
+ "similar": [
+  {
+   "id": "who-waits-for-whom",
+   "kind": "contrast",
+   "why": "Both are about transactions or tasks that wait for each other. Compare what each program is allowed to know and to decide."
+  },
+  {
+   "id": "one-verdict-per-move",
+   "kind": "adjacent",
+   "why": "Two workers create the same record at once in both. Look at what changes when one unit of work creates many records."
+  }
+ ],
+ "provenance": {
+  "repo": "ChessProbe",
+  "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+  "sources": [
+   {
+    "file": "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+    "symbol": "insertPositionsConflictSafe",
+    "note": "inserts sorted by hash, then re-reads"
+   },
+   {
+    "file": "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+    "symbol": "persistOccurrencesConflictSafe",
+    "note": "the games side of the same transaction"
+   }
+  ],
+  "abstraction": "GameParserService inserts the new positions of an import with ON CONFLICT DO NOTHING inside the import transaction, sorted by their hash since commit a5c89ef, and reads them back. PostgreSQL makes the second inserter of an uncommitted key wait, which the support database imitates.",
+  "introduced": [
+   "The count of new positions as a result",
+   "The rule that no import may be aborted; the real code could also retry",
+   "Positions are short texts and games have names",
+   "DuplicateGame as the failure that rolls a batch back",
+   "Another server loads its own copy of your module, so module variables are not shared between servers"
+  ]
+ },
+ "wrong_solutions": [
+  {
+   "why": "Inserts each position when the games reach it",
+   "breaks": [
+    "no-abort"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for position in [p for _, moves in games for p in moves]:\n                if position not in ids:\n                    new = await tx.insert_if_absent(position)\n                    ids[position] = new if new is not None else await tx.find(position)\n                    created += new is not None\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Sorts the positions of each game, but one transaction holds several games",
+   "breaks": [
+    "no-abort"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for _, moves in games:\n                for position in sorted(moves):\n                    if position not in ids:\n                        new = await tx.insert_if_absent(position)\n                        ids[position] = new if new is not None else await tx.find(position)\n                        created += new is not None\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Retries the batch after a deadlock",
+   "breaks": [
+    "no-abort"
+   ],
+   "code": "from support import Deadlock\n\nclass Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        while True:\n            try:\n                return await self.attempt(games)\n            except Deadlock:\n                pass\n\n    async def attempt(self, games):\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for _, moves in games:\n                for position in moves:\n                    if position not in ids:\n                        new = await tx.insert_if_absent(position)\n                        ids[position] = new if new is not None else await tx.find(position)\n                        created += new is not None\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Serialises imports with a lock inside the instance, which other servers do not share",
+   "breaks": [
+    "no-abort"
+   ],
+   "code": "import asyncio\n\nclass Importer:\n    def __init__(self, db):\n        self.db = db\n        self.lock = asyncio.Lock()\n\n    async def import_batch(self, games):\n        ids, created = {}, 0\n        async with self.lock:\n            async with self.db.begin() as tx:\n                for _, moves in games:\n                    for position in moves:\n                        if position not in ids:\n                            new = await tx.insert_if_absent(position)\n                            ids[position] = new if new is not None else await tx.find(position)\n                            created += new is not None\n                for game, moves in games:\n                    await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Commits each position by itself, which removes the deadlock and the all-or-nothing",
+   "breaks": [
+    "all-or-nothing"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        ids, created = {}, 0\n        for position in sorted({p for _, moves in games for p in moves}):\n            async with self.db.begin() as tx:\n                new = await tx.insert_if_absent(position)\n                ids[position] = new if new is not None else await tx.find(position)\n                created += new is not None\n        async with self.db.begin() as tx:\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Looks first and inserts if missing, ignoring that the insert can report that somebody was faster",
+   "breaks": [
+    "one-row",
+    "stored",
+    "created"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for position in sorted({p for _, moves in games for p in moves}):\n                ids[position] = await tx.find(position)\n                if ids[position] is None:\n                    ids[position] = await tx.insert_if_absent(position)\n                    created += 1\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Remembers ids across calls, also ids that were rolled back",
+   "breaks": [
+    "all-or-nothing",
+    "stored"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n        self.cache = {}\n\n    async def import_batch(self, games):\n        wanted = sorted({p for _, moves in games for p in moves})\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for position in wanted:\n                if position in self.cache:\n                    ids[position] = self.cache[position]\n                    continue\n                new = await tx.insert_if_absent(position)\n                if new is None:\n                    ids[position] = await tx.find(position)\n                else:\n                    ids[position] = new\n                    created += 1\n                self.cache[position] = ids[position]\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Keeps the count of new positions on the importer",
+   "breaks": [
+    "created"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n        self.created = 0\n\n    async def import_batch(self, games):\n        wanted = sorted({p for _, moves in games for p in moves})\n        ids = {}\n        async with self.db.begin() as tx:\n            for position in wanted:\n                new = await tx.insert_if_absent(position)\n                if new is None:\n                    ids[position] = await tx.find(position)\n                else:\n                    ids[position] = new\n                    self.created += 1\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return self.created\n"
+  },
+  {
+   "why": "Orders by game, which is not one order over the whole batch",
+   "breaks": [
+    "no-abort"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        wanted = list(dict.fromkeys(p for _, moves in sorted(games, key=lambda g: sorted(g[1])) for p in sorted(moves)))\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for position in wanted:\n                new = await tx.insert_if_absent(position)\n                if new is None:\n                    ids[position] = await tx.find(position)\n                else:\n                    ids[position] = new\n                    created += 1\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Takes the smallest position first and the rest as they come",
+   "breaks": [
+    "no-abort"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        wanted = list(dict.fromkeys(p for _, moves in games for p in moves))\n        first = min(wanted)\n        wanted.remove(first)\n        wanted.insert(0, first)\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for position in wanted:\n                new = await tx.insert_if_absent(position)\n                if new is None:\n                    ids[position] = await tx.find(position)\n                else:\n                    ids[position] = new\n                    created += 1\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Serialises imports with a lock in the module, which other servers do not share",
+   "breaks": [
+    "no-abort"
+   ],
+   "code": "import asyncio\nLOCK = asyncio.Lock()\n\nclass Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        wanted = list(dict.fromkeys(p for _, moves in games for p in moves))\n        ids, created = {}, 0\n        async with LOCK, self.db.begin() as tx:\n            for position in wanted:\n                new = await tx.insert_if_absent(position)\n                if new is None:\n                    ids[position] = await tx.find(position)\n                else:\n                    ids[position] = new\n                    created += 1\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Sorts without regard to case, so two positions that differ only in case are inserted in the order of the batch.",
+   "breaks": [
+    "no-abort"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        wanted = sorted(dict.fromkeys(p for _, moves in games for p in moves), key=str.lower)\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for position in wanted:\n                new = await tx.insert_if_absent(position)\n                if new is None:\n                    ids[position] = await tx.find(position)\n                else:\n                    ids[position] = new\n                    created += 1\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for p in moves])\n        return created\n"
+  },
+  {
+   "why": "Stores a repeated position once when the repeats follow each other.",
+   "breaks": [
+    "stored"
+   ],
+   "code": "class Importer:\n    def __init__(self, db):\n        self.db = db\n\n    async def import_batch(self, games):\n        wanted = sorted({p for _, moves in games for p in moves})\n        ids, created = {}, 0\n        async with self.db.begin() as tx:\n            for position in wanted:\n                new = await tx.insert_if_absent(position)\n                if new is None:\n                    ids[position] = await tx.find(position)\n                else:\n                    ids[position] = new\n                    created += 1\n            for game, moves in games:\n                await tx.add_game(game, [ids[p] for i, p in enumerate(moves) if i == 0 or moves[i-1] != p])\n        return created\n"
+  }
+ ],
+ "no_harder": "The limits of the lesson are two: keys that are only known after an earlier insert, and another writer with its own order. In both, no order can be agreed, and what is left is to catch the abort and run the transaction again: a retry loop around this same solution, which this version rules out to make the order the subject. That is not a problem of its own.",
+ "time_limit_s": 6
+}

@@ -634,7 +634,7 @@
  "reference_solution": "def plan(history: list, today: int) -> dict:\n    \"\"\"Return for each topic \"failing\", \"unproven\", \"due\" or the day of the next review.\"\"\"\n    state = {}\n    for day, topic, kind in history:\n        s = state.setdefault(topic, {\"now\": \"unproven\", \"days\": 0, \"last\": None, \"help\": None})\n        if kind == \"help\":\n            s[\"help\"] = day\n        elif kind == \"failed\":\n            s[\"now\"] = \"failing\"\n        elif s[\"help\"] is not None and day - s[\"help\"] <= 1:\n            s[\"now\"] = \"unproven\"\n        else:\n            if s[\"last\"] != day:\n                s[\"days\"] += 1\n            s[\"now\"], s[\"last\"] = \"planned\", day\n    result = {}\n    for topic, s in state.items():\n        result[topic] = s[\"now\"]\n        if s[\"now\"] == \"planned\":\n            due = s[\"last\"] + min(3 * 2 ** (s[\"days\"] - 1), 60)\n            result[topic] = \"due\" if due <= today else due\n    return result\n",
  "no_harder": "The difficulty is which event changes which fact. New rules, such as help that counts for longer, only add a line to that table. Events that arrive late or are taken back are put in their place or left out before the same pass, because the answer follows from the history alone. How many reviews fit into one day is a different problem.",
  "takeaway": "If a state can be computed from the history, compute it. A stored state goes wrong once and stays wrong, while a rule that changes later can be applied to the whole history. Go through the events once and keep only what the next event needs. Loyalty programs, account locks and subscriptions work the same way.",
- "explanation": "The difficulty is not the doubling, but which event changes what. Three things are easily mixed up:\n\n- **The last attempt** decides what is shown.\n- **The days with an independent success** decide how long to wait.\n- **Help** changes nothing by itself. It only decides what the next success is worth.\n\nSuppose the days were counted for every success. Then somebody who solves with help on day 10 and alone on day 20 gets 12 days instead of 6, although the help on day 10 showed that the topic was *not* there.\n\nSeveral successes on one day say little about memory. So the day of the last independent success is compared before counting. The events are in order, therefore this one day is enough; no set of days is needed.\n\n**Another way** is a query for each question: last attempt, number of days, last help. It is easy to read, but goes through the history several times, and with thousands of topics it needs an index.\n\n**Is the rule right?** Nobody knows exactly. The numbers 3 and 60 are a guess. Because the state comes from the history, they can be changed at any time.",
+ "explanation": "The difficulty is not the doubling, but which event changes what. Three things are easily mixed up:\n\n- **The last attempt** decides what is shown.\n- **The days with an independent success** decide how long to wait.\n- **Help** changes nothing by itself. It only decides what the next success is worth.\n\nSuppose the days were counted for every success. Then somebody who solves with help on day 10 and alone on day 20 gets 6 days instead of 3, although the help on day 10 showed that the topic was *not* there.\n\nSeveral successes on one day say little about memory. So the day of the last independent success is compared before counting. The events are in order, therefore this one day is enough; no set of days is needed.\n\n**Another way** is a query for each question: last attempt, number of days, last help. It is easy to read, but goes through the history several times, and with thousands of topics it needs an index.\n\n**Is the rule right?** Nobody knows exactly. The numbers 3 and 60 are a guess. Because the state comes from the history, they can be changed at any time.",
  "wrong_solutions": [
   {
    "why": "Counts successes instead of days",
@@ -712,5 +712,92 @@
    }
   ],
   "abstraction": "Keeps the rules of `learning.evidence`: status from the last attempt, gaps that double per day of unaided success, at most 60 days. Help counts by day here, and by 24 hours in the repository."
- }
+ },
+ "topics": [
+  {
+   "id": "scheduling",
+   "because": [
+    "growing",
+    "boundary"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Deriving state by replaying an event history (as in event sourcing), applied to spaced repetition with a doubling interval.",
+   "sources": [
+    "es"
+   ]
+  },
+  "insight": {
+   "text": "Sort events into evidence and context. Help is not a result, yet it changes what the next result means, so remember when it happened and nothing more."
+  },
+  "invariant": {
+   "text": "After each event, a topic's record equals what the whole history up to it implies. Since later events need only the last status, the count of good days, the last good day and the last help, those four fields suffice."
+  },
+  "limits": {
+   "text": "Replaying everything is fine for one learner. With long histories, keep a snapshot and replay from it.",
+   "sources": [
+    "es"
+   ],
+   "own": "Real schedulers such as the SM-2 family also adjust the interval by how hard each recall was."
+  },
+  "context": [
+   {
+    "claim": "The source computes each status from the submissions whenever asked; the gap doubles with every separate day of unaided success, from 3 up to 60 days.",
+    "basis": "documented",
+    "sources": [
+     "learn"
+    ]
+   },
+   {
+    "claim": "A success counts as helped if help was used in the 24 hours before it.",
+    "basis": "documented",
+    "sources": [
+     "learn"
+    ]
+   },
+   {
+    "claim": "The project's own later review calls the 3, 6, 12 day gaps assumed, not measured.",
+    "basis": "documented",
+    "sources": [
+     "review"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "learn",
+   "kind": "file",
+   "file": "codeprobe/learning.py",
+   "symbol": "def evidence",
+   "title": "Status from submissions",
+   "why": "The rules this exercise is taken from."
+  },
+  {
+   "id": "review",
+   "kind": "commit",
+   "commit": "9d8e9d3",
+   "title": "The commit that adds docs/learning-review.md",
+   "why": "Its learning review lists which numbers are guesses."
+  },
+  {
+   "id": "es",
+   "kind": "article",
+   "url": "https://martinfowler.com/eaaDev/EventSourcing.html",
+   "title": "Event Sourcing",
+   "why": "Rebuilding state from events, and snapshots.",
+   "author": "Martin Fowler"
+  }
+ ],
+ "corrections": [
+  {
+   "field": "explanation",
+   "was": "gets 12 days instead of 6",
+   "now": "gets 6 days instead of 3",
+   "why": "With every success counted there are two days, so 6; the rule counts only the second, so 3. The numbers were doubled.",
+   "on": "2026-12-30"
+  }
+ ]
 }

@@ -1462,5 +1462,88 @@
    }
   ],
   "abstraction": "Keeps the claims by path and the count of unclaimed code by its first two folders. In the repository a file may belong to several topics; here the most specific claim wins."
- }
+ },
+ "topics": [
+  {
+   "id": "trees-and-hierarchies",
+   "because": [
+    "parts",
+    "specific"
+   ]
+  },
+  {
+   "id": "indexing",
+   "because": [
+    "fast"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Longest-prefix match on path components: of all rules whose path is an ancestor of the file, the deepest wins. IP routers choose routes by the same principle.",
+   "sources": [
+    "rfc"
+   ]
+  },
+  "insight": {
+   "text": "The number of rules does not matter if you generate the candidates from the file. It has only as many possible claims as it has path parts."
+  },
+  "invariant": {
+   "text": "Candidates are tried from longest to shortest, so the first one found has no longer match. Every file leaves the loop counted exactly once: by one team or by one folder."
+  },
+  "limits": {
+   "text": "Other systems resolve overlaps differently: in a GitHub CODEOWNERS file the last matching pattern wins, so order matters.",
+   "sources": [
+    "owners"
+   ],
+   "own": "Patterns with wildcards cannot be looked up by key and need matching rule by rule."
+  },
+  "context": [
+   {
+    "claim": "The source groups a repository's code files under topics by path and counts unclaimed ones by their first two folders.",
+    "basis": "documented",
+    "sources": [
+     "cov"
+    ]
+   },
+   {
+    "claim": "There a file may fall under several topics; a single winner per file is this exercise's rule.",
+    "basis": "documented",
+    "sources": [
+     "cov"
+    ]
+   },
+   {
+    "claim": "Why two folders, and not one or three, is not said.",
+    "basis": "unknown",
+    "sources": [
+     "cov"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "cov",
+   "kind": "file",
+   "file": "codeprobe/learning.py",
+   "symbol": "def coverage",
+   "title": "Coverage by topic",
+   "why": "The original counting of claimed and unclaimed files."
+  },
+  {
+   "id": "rfc",
+   "kind": "documentation",
+   "url": "https://www.rfc-editor.org/rfc/rfc1812#section-5.2.4.3",
+   "title": "RFC 1812: forwarding and longest match",
+   "why": "Longest match as a formal forwarding rule."
+  },
+  {
+   "id": "owners",
+   "kind": "documentation",
+   "url": "https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners",
+   "title": "GitHub: About code owners",
+   "why": "A file-ownership system with a different precedence rule."
+  }
+ ]
 }

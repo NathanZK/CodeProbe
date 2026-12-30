@@ -502,5 +502,61 @@
       }
     ],
     "abstraction": "Keeps the lifecycle rule that cancellation and worker completion compete for one terminal result, and terminal jobs release the account slot. Removes HTTP authorization, executors, timestamps, persistence and the discovery pipeline.\n\nOnly a running job may transition to a terminal state, so whichever terminal event happens first remains visible. Removing the active account entry lets another job start, while retaining the job record makes later calls return its stable result. The repository’s recurring discovery service uses the same lifecycle: cancellation is synchronized, terminal states are preserved, and the account’s active job is released."
-  }
+  },
+  "topics": [
+    {
+      "id": "state-machines",
+      "because": [
+        "first-ending",
+        "late"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "A finite state machine with absorbing end states: a job is running, and then exactly one of cancelled, completed or failed. No transition leaves an end state, so two events that both want to end the job cannot both win."
+    },
+    "insight": {
+      "text": "Cancel and finish are the same operation with a different result: move from running to an end state if it is still running, and report where the job is now. One guarded method for both settles every order of events."
+    },
+    "invariant": {
+      "text": "An account is in `active` exactly while its job is running, because both are set in `start` and cleared together in the only transition. A job's state changes at most once, so every later call reads the same answer."
+    },
+    "limits": {
+      "text": "Calls here arrive one at a time. With threads the check and the change must be one step, by a lock or a conditional update. Cancelling also does not stop work by itself: the worker has to look at a flag between its steps, and its late result must still be refused."
+    },
+    "context": [
+      {
+        "claim": "In ChessProbe a cancel that arrived after the job had completed once caused an error response. It was decided that such a cancel succeeds and simply reports the state.",
+        "basis": "documented",
+        "sources": [
+          "issue828"
+        ]
+      },
+      {
+        "claim": "The service changes the status only under a lock, never changes a terminal status, and sets a flag that the pipeline checks between steps.",
+        "basis": "documented",
+        "sources": [
+          "service"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "service",
+      "kind": "file",
+      "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
+      "symbol": "markCancelled",
+      "title": "Discovery job lifecycle",
+      "why": "The real job state, the lock around transitions and the cancellation flag."
+    },
+    {
+      "id": "issue828",
+      "kind": "issue",
+      "title": "Discovery lifecycle and cluster evidence defects",
+      "url": "https://github.com/NathanZK/ChessProbe/issues/828",
+      "why": "The report of the failing cancel and the decision in the comments."
+    }
+  ]
 }

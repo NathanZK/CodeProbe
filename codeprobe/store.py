@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+import urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -78,17 +79,22 @@ def add_repo(path):
     with db() as con:
         row = con.execute("SELECT path FROM repos WHERE name = ?", (root.name,)).fetchone()
         if row and row["path"] != str(root):
-            raise UserError(f"A different repository named {root.name} is already connected: {row['path']}")
+            raise UserError(f"A different source named {root.name} is already connected: {row['path'] or 'a book, article or topic'}")
         con.execute("INSERT OR IGNORE INTO repos (name, path, added) VALUES (?, ?, ?)", (root.name, str(root), time.time()))
     return root.name
 
 
 def repos():
+    """Connected repositories, and the books, articles and topics whose concept map was saved. Only a repository has a path."""
     with db() as con:
         rows = con.execute("SELECT * FROM repos ORDER BY added").fetchall()
     found = []
     for row in rows:
         repo = {"name": row["name"], "path": row["path"], "concept_map": json.loads(row["concepts"]) if row["concepts"] else None}
+        repo["kind"] = (repo["concept_map"] or {}).get("kind", "repository")
+        if not row["path"]:  # git would take an empty path for the current folder
+            found.append(repo)
+            continue
         try:
             repo["head"] = git(row["path"], "rev-parse", "HEAD").strip()
             if repo["concept_map"]:
@@ -110,6 +116,8 @@ def repo(name):
 def commits(name, path=None, show=None):
     """The history of a repository: the newest 400 commits, of one file if `path` is given, or one commit with its diff."""
     root = repo(name)["path"]
+    if not root:
+        raise UserError(f"{name} is not a repository, so it has no commits")
     if show:
         if not re.fullmatch("[0-9a-f]{4,40}", show):  # also keeps options such as --output away from git
             raise UserError("show takes the hash of a commit")
@@ -124,8 +132,28 @@ def code_files(root, commit):
 
 
 def save_concepts(concept_map):
+    """A repository is connected before. A book, article or topic exists from its first map on, without a path."""
     with db() as con:
-        con.execute("UPDATE repos SET concepts = ? WHERE name = ?", (json.dumps(concept_map), concept_map["repo"]))
+        con.execute("INSERT INTO repos (name, path, added, concepts) VALUES (?, '', ?, ?) ON CONFLICT (name) DO UPDATE SET concepts = excluded.concepts",
+                    (concept_map["repo"], time.time(), json.dumps(concept_map)))
+
+
+def source_text(root, commit, file, symbol):
+    """One file at a commit, the line that most likely defines the symbol, and where the file is on GitHub, if the repository came from there."""
+    text = git(root, "show", f"{commit}:{file}")[:300_000]
+    lines, name = text.splitlines(), re.escape(symbol)
+    defines = re.compile(rf"\b(def|class|fun|func|function|interface|object|type|const|let|val|var|enum|TABLE|INDEX)\b[^=(]*(?<!\w){name}(?!\w)")
+    mentions = re.compile(rf"(?<!\w){name}(?!\w)")
+    line = next((i for pattern in (defines, mentions) for i, row in enumerate(lines, 1) if pattern.search(row)), 1)
+    return {"text": text, "line": line, "url": github(root, f"blob/{commit}/{file}#L{line}")}
+
+
+def github(root, rest):
+    try:
+        found = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(\.git)?$", git(root, "remote", "get-url", "origin").strip())
+    except UserError:
+        return None
+    return f"https://github.com/{found[1]}/{urllib.parse.quote(rest, safe='/#')}" if found else None
 
 
 # --- exercises ------------------------------------------------------------------------------
@@ -233,12 +261,17 @@ def answer_session(exercise_id, reason):
                            "AND (exercise_id IS NULL OR exercise_id = ?)", (exercise_id, reason, ex["variant_of"] if ex.get("harder") else None)).rowcount > 0
 
 
-def save_no_harder(exercise_id, reason):
-    """The reason belongs to the exercise, so it travels with it. Tells whether it also answered an open request."""
+def annotate(exercise_id, notes):
+    """Add what is said about an exercise and is not part of the problem. It belongs to the exercise, so it travels with it."""
     ex, path = exercise(exercise_id), exercise_path(exercise_id)
     published = path.stat()
-    write_atomic(path, json.dumps({**ex, "no_harder": reason}, indent=2, ensure_ascii=False))
+    write_atomic(path, json.dumps({**ex, **notes}, indent=2, ensure_ascii=False))
     os.utime(path, ns=(published.st_atime_ns, published.st_mtime_ns))  # the library is in the order of publishing
+
+
+def save_no_harder(exercise_id, reason):
+    """Tells whether it also answered an open request."""
+    annotate(exercise_id, {"no_harder": reason})
     with db() as con:
         return con.execute("UPDATE sessions SET status = 'none', reason = ?, detail = NULL WHERE status IN ('waiting', 'running') AND exercise_id = ?",
                            (reason, exercise_id)).rowcount > 0

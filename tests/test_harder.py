@@ -153,7 +153,7 @@ def test_help_on_the_original_changes_nothing_about_what_comes_next(app, skewed,
 
 def test_a_solve_with_help_counts_towards_the_next_level(monkeypatch):
     def entry(name, difficulty, status):
-        return {"id": name, "difficulty": difficulty, "concepts": [name], "repo": "r", "idea": None, "status": status, "concurrent": False, "task": "write", "variant_of": None}
+        return {"id": name, "difficulty": difficulty, "concepts": [name], "repo": "r", "topics": [], "status": status, "concurrent": False, "task": "write", "variant_of": None}
     shelf = [entry("a", "easy", "solved_with_help"), entry("b", "easy", "solved_with_help"), entry("deep", "medium", "new"), entry("simple", "easy", "new")]
     monkeypatch.setattr(learning, "library", lambda: shelf)
     monkeypatch.setattr(learning, "evidence", lambda now=None: None)
@@ -187,7 +187,7 @@ def test_the_page_offers_it_and_leaks_nothing(app, skewed):  # noqa: F811
     base, harder = "/api/exercises/lease-is-free", "/api/exercises/lease-with-skewed-clocks"
     assert [e["id"] for e in app.call(base)[1]["further"]["harder"]] == ["lease-with-skewed-clocks"], "before solving, too"
     done = app.call(base + "/submit", {"code": RIGHT, "elapsed_s": 5})[1]
-    assert done["after"]["next"] is None and done["after"]["related"] == [], "it is offered as a harder version, not as something different"
+    assert done["after"]["next"] is None and done["after"]["similar"] == [], "it is offered as a harder version, not as something different"
     further = app.call(base)[1]["further"]
     assert [(e["id"], e["adds"]) for e in further["harder"]] == [("lease-with-skewed-clocks", "The clocks of two workers now differ by up to 5 seconds.")]
     page = app.call(harder)[1]

@@ -2,6 +2,7 @@
 import ast
 import json
 import re
+import time
 from importlib.resources import files
 
 from jsonschema import Draft202012Validator
@@ -11,6 +12,7 @@ from .store import UserError
 
 EXERCISE_SCHEMA = json.loads(files(__package__).joinpath("exercise.schema.json").read_text())
 CONCEPTS_SCHEMA = json.loads(files(__package__).joinpath("concepts.schema.json").read_text())
+NOTES = ("topics", "similar", "lesson", "references")  # said about a problem and not part of it, so they can be added later
 MAX_FILE = 2_000_000
 MIN_MUTATION = 80  # percent; suites whose only survivors make no difference reached 82 to 100
 MIN_STATEMENTS = 10  # shortcut: catches short exercises, not long statements that dictate the solution; only the guide covers those
@@ -30,11 +32,14 @@ def parse(text):
 
 def schema_errors(schema, value):
     found = sorted(Draft202012Validator(schema).iter_errors(value), key=lambda e: str(list(e.absolute_path)))
-    return [f"{'/'.join(map(str, e.absolute_path)) or '(root)'}: {e.message[:300]}" for e in found[:20]]
+    said = lambda e: e.schema.get("description", e.message) if e.validator in ("anyOf", "oneOf") else e.message  # "not valid under any schema" helps nobody
+    return [f"{'/'.join(map(str, e.absolute_path)) or '(root)'}: {said(e)[:300]}" for e in found[:20]]
 
 
 def source_errors(repo, commit, sources):
     """Every claimed file and symbol must exist in the repository at that commit."""
+    if not commit:
+        return ["a source names a file, so the commit is needed"]
     try:
         store.git(repo["path"], "cat-file", "-e", f"{commit}^{{commit}}")
     except UserError:
@@ -55,9 +60,15 @@ def save_concepts(concept_map, replace=False):
     """Concepts and topics that are saved already and missing from the new map stay, unless `replace` is set."""
     errors, kept = schema_errors(CONCEPTS_SCHEMA, concept_map), {}
     if not errors:
-        repo = store.repo(concept_map["repo"])
+        kind = concept_map.get("kind", "repository")
+        repo = next((r for r in store.repos() if r["name"] == concept_map["repo"]), None)
+        if kind == "repository" or repo and repo["kind"] != kind:
+            repo = store.repo(concept_map["repo"])  # says how to connect it, if it is not
+            if repo["kind"] != kind:
+                raise UserError(f"{repo['name']} is saved as a {repo['kind']} already. Choose another name")
+        repo = repo or {"concept_map": None, "path": ""}
         if not replace:
-            for key in ("topics", "concepts"):
+            for key in ("topics", "concepts", "references"):
                 new = {x["id"] for x in concept_map.get(key, [])}
                 kept[key] = [x for x in (repo["concept_map"] or {}).get(key, []) if x["id"] not in new]
                 if kept[key]:
@@ -66,22 +77,29 @@ def save_concepts(concept_map, replace=False):
         errors += [f"duplicate concept id {i}" for i in sorted({i for i in ids if ids.count(i) > 1})]
         topics = [t["id"] for t in concept_map.get("topics", [])]
         errors += [f"duplicate topic id {i}" for i in sorted({i for i in topics if topics.count(i) > 1})]
-        for t in concept_map.get("topics", []):
+        for r in concept_map.get("references", []):
+            errors += [f"references: {r.get('id')}: {e}" for e in schema_errors(EXERCISE_SCHEMA["properties"]["references"]["items"], r)]
+            if r.get("kind") in ("file", "commit"):
+                errors.append(f"references: {r.get('id')}: a {r['kind']} belongs to a repository")
+        cited = {r.get("id") for r in concept_map.get("references", [])}
+        for t in concept_map.get("topics", []) if repo["path"] else []:
             for path in t["paths"]:
                 try:
                     store.git(repo["path"], "cat-file", "-e", f"{concept_map['commit']}:{path.rstrip('/')}")
                 except UserError:
                     errors.append(f"{t['id']}: {path} does not exist at commit {concept_map['commit'][:10]}")
         for c in concept_map["concepts"]:
-            if topics and "idea" not in c:
-                errors.append(f"{c['id']}: names no idea")
             if topics and "topic" not in c:
-                errors.append(f"{c['id']}: names no topic")
+                errors.append(f"{c['id']}: names no area")
             elif "topic" in c and c["topic"] not in topics:
-                errors.append(f"{c['id']}: unknown topic {c['topic']}")
+                errors.append(f"{c['id']}: unknown area {c['topic']}")
             errors += [f"{c['id']}: unknown prerequisite {p}" for p in c["prerequisites"] if p not in ids or p == c["id"]]
-            errors += [f"{c['id']}: {e}" for e in source_errors(repo, concept_map["commit"], c["sources"])]
-        used = {c for e in store.exercises() if e["provenance"]["repo"] == repo["name"] for c in e["concepts"]}
+            if repo["path"]:
+                errors += [f"{c['id']}: {e}" for e in ["a repository's sources are files"] * any("ref" in s for s in c["sources"])
+                           or source_errors(repo, concept_map["commit"], c["sources"])]
+            else:
+                errors += [f"{c['id']}: unknown reference {s.get('ref', s.get('file'))}" for s in c["sources"] if s.get("ref") not in cited]
+        used = {c for e in store.exercises() if e["provenance"]["repo"] == concept_map["repo"] for c in e["concepts"]}
         errors += [f"concept {c} is used by a published exercise and cannot be dropped" for c in sorted(used - set(ids))]
     if errors:
         raise UserError("Concept map rejected:\n- " + "\n- ".join(errors))
@@ -113,13 +131,13 @@ def validate(ex, unverified=False):
             errors.append(f"case {c['name']!r} checks nothing")
         if "args" in c and ex["entry"]["kind"] == "class":
             errors.append(f"case {c['name']!r}: class exercises need `steps`")
-    if ex["schema_version"] == 2:
+    if ex["schema_version"] >= 2:
         errors += [f"public case {c['name']!r} needs an explanation: why is this the result?" for c in public if not c.get("explanation")]
     errors += untraced(ex)
     original = None
     if ex.get("harder") and ex["schema_version"] == 1:
-        errors.append("harder: needs schema_version 2, where every rule is named")
-    if ex["schema_version"] == 2:
+        errors.append("harder: needs schema_version 2 or later, where every rule is named")
+    if ex["schema_version"] >= 2:
         others = {e["id"]: e for e in store.exercises() if e["id"] != ex["id"] and e["provenance"]["repo"] == ex["provenance"]["repo"]}
         same = [i for i, e in others.items() if e["concepts"][0] == ex["concepts"][0]]
         if same and "variant_of" not in ex and not store.exercise_path(ex["id"]).exists():
@@ -145,17 +163,20 @@ def validate(ex, unverified=False):
             errors.append(f"{label} is not valid Python: {e}")
 
     p = ex["provenance"]
+    found, warnings = note_errors(ex)
+    errors += found
+    report["warnings"] += warnings
     known = next((r for r in store.repos() if r["name"] == p["repo"]), None)
     if known:
-        errors += [f"provenance: {e}" for e in source_errors(known, p["commit"], p["sources"])]
+        errors += [f"provenance: {e}" for e in origin_errors(ex, known)]
         mapped = {c["id"] for c in (known["concept_map"] or {}).get("concepts", [])}
         errors += [f"concept {c!r} is not in the concept map of {p['repo']}" for c in ex["concepts"] if c not in mapped]
         if not errors:
-            checks.append("provenance: every file and symbol exists at the commit")
+            checks.append("provenance: every file and symbol exists at the commit" if known["path"] else "provenance: every source is in the saved map")
     elif unverified:
-        report["warnings"].append(f"repository {p['repo']!r} is not connected here, so provenance was not verified")
+        report["warnings"].append(f"source {p['repo']!r} is not connected here, so provenance was not verified")
     else:
-        errors.append(f"repository {p['repo']!r} is not connected, so provenance cannot be verified")
+        errors.append(f"source {p['repo']!r} is not connected, so provenance cannot be verified. Connect the repository, or save the concept map of the book, article or topic")
     if errors:
         return report
 
@@ -237,6 +258,97 @@ def validate(ex, unverified=False):
     return report
 
 
+def note_errors(ex):
+    """Topics, similar problems, lesson and references: what can be checked without the source. Returns errors and warnings."""
+    errors, warnings, lesson, p = [], [], ex.get("lesson", {}), ex["provenance"]
+    vocabulary = {t["id"] for t in learning.TOPICS}
+    reasons = {r["id"] for r in ex.get("requirements", [])} or {c["name"] for c in ex["tests"]["hidden"]}
+    mine = [t["id"] for t in ex.get("topics", [])]
+    errors += [f"topics: {t} is not in the vocabulary; see `topics`" for t in mine if t not in vocabulary]
+    errors += [f"topics: {t} is named twice" for t in {t for t in mine if mine.count(t) > 1}]
+    errors += [f"topics: {t['id']}: nothing here is called {b!r}" for t in ex.get("topics", []) for b in t["because"] if b not in reasons]
+
+    ids = [r["id"] for r in ex.get("references", [])]
+    errors += [f"references: {i} is defined twice" for i in {i for i in ids if ids.count(i) > 1}]
+    parts = [part for key, part in lesson.items() if key != "context"] + lesson.get("context", [])
+    cited = {i for part in parts for i in part.get("sources", [])} | {s["ref"] for s in p["sources"] if "ref" in s}
+    errors += [f"unknown reference {i}" for i in sorted(cited - set(ids))]
+    errors += [f"references: nothing cites {i}" for i in ids if i not in cited]
+    errors += [f"lesson: {c['basis']} needs a source: {c['claim'][:60]!r}" for c in lesson.get("context", []) if c["basis"] in ("documented", "inferred") and not c.get("sources")]
+
+    if ex.get("similar"):
+        library = {e["id"]: e for e in store.exercises()} | {ex["id"]: ex}
+        family = learning.family(ex["id"], library)
+        for s in ex["similar"]:
+            other = library.get(s["id"])
+            if re.search(r"\b(here|this one|that one|the second)\b", s["why"], re.I):
+                warnings.append(f"similar: {s['id']}: `why` is shown at both exercises, so words like 'here' or 'the second' point the wrong way at one of them")
+            if s["id"] in family:
+                errors.append(f"similar: {s['id']} is this problem itself or a version of it in a harder world")
+            elif not other:
+                warnings.append(f"similar: {s['id']} is not in this library, so it is not shown")
+            elif s["kind"] in ("same_idea", "less_explicit") and mine and other.get("topics") and not set(mine) & {t["id"] for t in other["topics"]}:
+                errors.append(f"similar: {s['id']} is called {s['kind']}, but has no topic in common")
+            elif any(b["id"] == ex["id"] for b in other.get("similar", [])):
+                errors.append(f"similar: {s['id']} links here already, and a pair is stored once")
+    return errors, warnings
+
+
+def origin_errors(ex, known):
+    """What provenance and references claim about a connected source."""
+    p, refs = ex["provenance"], {r["id"]: r for r in ex.get("references", [])}
+    if not known["path"]:
+        mapped = known["concept_map"]["references"]
+        there = {r.get("url") for r in mapped if r.get("url")} | {r["id"] for r in mapped if not r.get("url")}
+        return [f"{known['name']} is not a repository, so its sources are references, not {s['file']}" for s in p["sources"] if "file" in s] + \
+               [f"{s['ref']} is not among the references of {known['name']}" for s in p["sources"] if s.get("ref") in refs and (refs[s["ref"]].get("url") or s["ref"]) not in there]
+    files = [s for s in p["sources"] if "file" in s] + [r for r in refs.values() if r["kind"] == "file"]
+    errors = source_errors(known, p.get("commit"), files) if files else ["at least one source must be a file of the repository"]
+    for r in refs.values():
+        if r["kind"] == "commit":
+            try:
+                store.git(known["path"], "cat-file", "-e", f"{r['commit']}^{{commit}}")
+            except UserError:
+                errors.append(f"commit {r['commit']} does not exist in {known['name']}")
+    return errors
+
+
+def annotate(exercise_id, notes):
+    """Add or replace topics, similar problems, lesson or references of a published exercise. The problem itself stays as it was solved."""
+    errors = [f"{key} cannot be added later" for key in notes if key not in NOTES]
+    ex, warnings = {**store.exercise(exercise_id), **notes}, []
+    errors += schema_errors(EXERCISE_SCHEMA, ex)
+    if not errors:
+        errors, warnings = note_errors(ex)
+        known = next((r for r in store.repos() if r["name"] == ex["provenance"]["repo"]), None)
+        errors += origin_errors(ex, known) if known else []
+    if errors:
+        raise UserError("Not saved:\n- " + "\n- ".join(errors))
+    store.annotate(exercise_id, notes)
+    return {"annotated": exercise_id, "changed": sorted(notes), "warnings": warnings}
+
+
+def correct(exercise_id, corrections):
+    """Repair wrong sentences in the texts that open with the solution. What was solved stays, and the old wording stays readable."""
+    ex = store.exercise(exercise_id)
+    texts, done = {"explanation": ex["explanation"], "takeaway": ex.get("takeaway", ""), "abstraction": ex["provenance"]["abstraction"]}, []
+    for c in corrections if isinstance(corrections, list) else [corrections]:
+        if not isinstance(c, dict) or set(c) != {"field", "was", "now", "why"} or c["field"] not in texts:
+            raise UserError(f"Each correction has field ({', '.join(texts)}), was, now and why. Everything else of a published exercise is fixed: history refers to it")
+        if texts[c["field"]].count(str(c["was"])) != 1:
+            raise UserError(f"`was` must occur exactly once in {c['field']}: {str(c['was'])[:80]!r}")
+        texts[c["field"]] = texts[c["field"]].replace(c["was"], str(c["now"]))
+        done.append({**c, "on": time.strftime("%Y-%m-%d")})
+    new = {"explanation": texts["explanation"], "provenance": {**ex["provenance"], "abstraction": texts["abstraction"]}, "corrections": ex.get("corrections", []) + done}
+    if "takeaway" in ex:
+        new["takeaway"] = texts["takeaway"]
+    errors = schema_errors(EXERCISE_SCHEMA, {**ex, **new})
+    if errors:
+        raise UserError("Not saved:\n- " + "\n- ".join(errors))
+    store.annotate(exercise_id, new)
+    return {"corrected": exercise_id, "corrections": done}
+
+
 def untraced(ex):
     """Format 2: every requirement needs a hidden case that covers it and a wrong solution that breaks it."""
     known = {r["id"] for r in ex.get("requirements", [])}
@@ -305,8 +417,8 @@ def publish(ex, reason=None, unverified=False, replace=False, answer=True):
 
 
 def identical(a, b):
-    """Like ==, but 1, 1.0 and True are different. Whether a harder version is worth doing is said about an exercise, not part of it."""
-    a, b = ({k: v for k, v in ex.items() if k != "no_harder"} for ex in (a, b))
+    """Like ==, but 1, 1.0 and True are different. What is said about a problem, such as its topics, is not part of it."""
+    a, b = ({k: v for k, v in ex.items() if k not in ("no_harder", *NOTES)} for ex in (a, b))
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 

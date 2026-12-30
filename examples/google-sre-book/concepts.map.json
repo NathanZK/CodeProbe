@@ -1,0 +1,521 @@
+{
+ "repo": "Google SRE book",
+ "kind": "book",
+ "references": [
+  {
+   "id": "sre-ch3",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Embracing Risk",
+   "author": "Google (O'Reilly, 2017); Marc Alvidrez, Mark Roth",
+   "locator": "chapter 3",
+   "url": "https://sre.google/sre-book/embracing-risk/",
+   "why": "Why 100% is the wrong target and how an error budget turns a reliability target into a spendable quantity."
+  },
+  {
+   "id": "sre-ch4",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Service Level Objectives",
+   "author": "Google (O'Reilly, 2017); Jones, Wilkes, Murphy, Smith",
+   "locator": "chapter 4",
+   "url": "https://sre.google/sre-book/service-level-objectives/",
+   "why": "SLIs, SLOs and why averages hide the latency tail."
+  },
+  {
+   "id": "sre-ch6",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Monitoring Distributed Systems",
+   "author": "Google (O'Reilly, 2017); Rob Ewaschuk",
+   "locator": "chapter 6",
+   "url": "https://sre.google/sre-book/monitoring-distributed-systems/",
+   "why": "Symptoms versus causes, the four golden signals, and what deserves a page."
+  },
+  {
+   "id": "sre-ch10",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Practical Alerting from Time-Series Data",
+   "author": "Google (O'Reilly, 2017); Jamie Wilkinson",
+   "locator": "chapter 10",
+   "url": "https://sre.google/sre-book/practical-alerting/#rule-evaluation",
+   "why": "Counters, rates, aggregation across tasks and alert rules."
+  },
+  {
+   "id": "sre-ch14",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Managing Incidents",
+   "author": "Google (O'Reilly, 2017); Andrew Stribblehill",
+   "locator": "chapter 14",
+   "url": "https://sre.google/sre-book/managing-incidents/",
+   "why": "Roles, handoff and coordination during an incident."
+  },
+  {
+   "id": "sre-ch18",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Software Engineering in SRE",
+   "author": "Google (O'Reilly, 2017); Helstroom, Weir, Leonard, Delimon",
+   "locator": "chapter 18",
+   "url": "https://sre.google/sre-book/software-engineering-in-sre/",
+   "why": "Intent-based capacity planning as a constrained optimisation problem."
+  },
+  {
+   "id": "sre-ch20",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Load Balancing in the Datacenter",
+   "author": "Google (O'Reilly, 2017); Alejandro Forero Cuervo",
+   "locator": "chapter 20",
+   "url": "https://sre.google/sre-book/load-balancing-datacenter/",
+   "why": "Lame duck state, deterministic subsetting and why simple policies balance badly."
+  },
+  {
+   "id": "sre-ch21",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Handling Overload",
+   "author": "Google (O'Reilly, 2017); Alejandro Forero Cuervo",
+   "locator": "chapter 21",
+   "url": "https://sre.google/sre-book/handling-overload/#deciding-to-retry-4ksZczHj",
+   "why": "Client-side throttling, criticality and retry budgets."
+  },
+  {
+   "id": "sre-ch22",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Addressing Cascading Failures",
+   "author": "Google (O'Reilly, 2017); Mike Ulrich",
+   "locator": "chapter 22",
+   "url": "https://sre.google/sre-book/addressing-cascading-failures/#retires",
+   "why": "How overload spreads, and what retries, queues and deadlines do to it."
+  },
+  {
+   "id": "sre-ch23",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Managing Critical State: Distributed Consensus for Reliability",
+   "author": "Google (O'Reilly, 2017); Laura Nolan",
+   "locator": "chapter 23",
+   "url": "https://sre.google/sre-book/managing-critical-state/",
+   "why": "Why timeouts cannot elect a leader safely, and what consensus gives instead."
+  },
+  {
+   "id": "sre-ch24",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Distributed Periodic Scheduling with Cron",
+   "author": "Google (O'Reilly, 2017); Stepan Davidovic",
+   "locator": "chapter 24",
+   "url": "https://sre.google/sre-book/distributed-periodic-scheduling/#resolving-partial-failures",
+   "why": "Launching periodic jobs exactly once across leader failures, and why skipping is preferred to doubling."
+  },
+  {
+   "id": "sre-ch26",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Data Integrity",
+   "author": "Google (O'Reilly, 2017); Raymond Blum, Rhandeev Singh",
+   "locator": "chapter 26",
+   "url": "https://sre.google/sre-book/data-integrity/#first-layer-soft-deletion-4ksPt1Cr",
+   "why": "Soft deletion, tiered backups, validation and tested recovery."
+  },
+  {
+   "id": "wb-ch5",
+   "kind": "book",
+   "title": "The Site Reliability Workbook: Alerting on SLOs",
+   "author": "Steven Thurgood and others; Google (O'Reilly, 2018)",
+   "locator": "chapter 5",
+   "url": "https://sre.google/workbook/alerting-on-slos/#4-alert-on-burn-rate",
+   "why": "A separate book from Site Reliability Engineering. Six successively better ways to alert on an error budget."
+  }
+ ],
+ "topics": [
+  {
+   "id": "ch03",
+   "name": "Chapter 3: Embracing Risk",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "ch04",
+   "name": "Chapter 4: Service Level Objectives",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "ch06",
+   "name": "Chapter 6: Monitoring Distributed Systems",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "ch10",
+   "name": "Chapter 10: Practical Alerting",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "ch14",
+   "name": "Chapter 14: Managing Incidents",
+   "domain": "Operations",
+   "explored": "yes"
+  },
+  {
+   "id": "ch18",
+   "name": "Chapter 18: Software Engineering in SRE",
+   "domain": "Operations",
+   "explored": "yes"
+  },
+  {
+   "id": "ch20",
+   "name": "Chapter 20: Load Balancing in the Datacenter",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "ch21",
+   "name": "Chapter 21: Handling Overload",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "ch22",
+   "name": "Chapter 22: Addressing Cascading Failures",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "ch23",
+   "name": "Chapter 23: Managing Critical State",
+   "domain": "Concurrency",
+   "explored": "yes"
+  },
+  {
+   "id": "ch24",
+   "name": "Chapter 24: Distributed Periodic Scheduling",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "ch26",
+   "name": "Chapter 26: Data Integrity",
+   "domain": "Data",
+   "explored": "yes"
+  },
+  {
+   "id": "workbook",
+   "name": "The Site Reliability Workbook (another book): Alerting on SLOs",
+   "domain": "Reliability",
+   "explored": "partly",
+   "note": "Only its chapter 5 was read."
+  },
+  {
+   "id": "others",
+   "name": "Chapters 1-2, 5, 7-9, 11-13, 15-17, 19, 25 and 27-34",
+   "domain": "Operations",
+   "explored": "no",
+   "note": "Not read."
+  }
+ ],
+ "concepts": [
+  {
+   "id": "error-budget",
+   "name": "Error budget",
+   "topic": "ch03",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "A reliability target below 100% leaves an allowance of bad events. Spending it is normal; releases slow when it runs low. Without it, how much risk is acceptable is settled by argument. Trade-off: reliability against feature velocity and cost (ch.3).",
+   "sources": [
+    {
+     "ref": "sre-ch3",
+     "note": "Motivation for Error Budgets: definition and release control loop"
+    },
+    {
+     "ref": "sre-ch4",
+     "note": "Objectives in Practice: SLO as the source of the budget"
+    }
+   ],
+   "no_exercise": "The arithmetic is one subtraction; practise it inside burn-rate alerting."
+  },
+  {
+   "id": "burn-rate-alerting",
+   "name": "Burn-rate alerting over two windows",
+   "topic": "workbook",
+   "importance": 3,
+   "prerequisites": [
+    "error-budget"
+   ],
+   "summary": "Alert on how fast the budget is being spent. A long window keeps small blips quiet; a short one stops the alert soon after the fault ends. A plain threshold pages for trifles; a long window alone keeps paging long after the fix; 'bad for N minutes' misses intermittent total failures. Trade-off: precision, recall, detection time, reset time. Limit: low-traffic services, where one failure is a huge burn rate.",
+   "sources": [
+    {
+     "ref": "wb-ch5",
+     "note": "sections 3-6: the failing designs and the recommended numbers"
+    }
+   ]
+  },
+  {
+   "id": "counter-rates",
+   "name": "Rates from counters that restart",
+   "topic": "ch10",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Tasks export counters that only grow until the process restarts. A cluster rate is the sum of each task's increase, taken before adding. Adding raw counters first and differencing afterwards goes negative or loses events when one task restarts or misses a scrape.",
+   "sources": [
+    {
+     "ref": "sre-ch10",
+     "note": "Rule Evaluation and footnotes on sum of rates: sum of rates, not rate of sums; counters against gauges"
+    }
+   ]
+  },
+  {
+   "id": "tail-latency",
+   "name": "Distributions instead of averages",
+   "topic": "ch04",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "An average can stay flat while a fraction of requests becomes many times slower. Count requests in latency buckets; bucket counts can be added across tasks, percentiles cannot. Inferred: merging per-task percentiles is wrong; the chapters argue for buckets but do not spell out this failure.",
+   "sources": [
+    {
+     "ref": "sre-ch4",
+     "note": "Aggregation: average hides the tail"
+    },
+    {
+     "ref": "sre-ch6",
+     "note": "Worrying About Your Tail: bucketed counts"
+    }
+   ]
+  },
+  {
+   "id": "symptom-alerting",
+   "name": "Page on symptoms, inhibit the rest",
+   "topic": "ch06",
+   "importance": 1,
+   "prerequisites": [],
+   "summary": "A page should mean users are affected and someone must act. Cause alerts that fire together bury the one that matters.",
+   "sources": [
+    {
+     "ref": "sre-ch6",
+     "note": "Symptoms Versus Causes: principle"
+    },
+    {
+     "ref": "sre-ch10",
+     "note": "Alerting: routing, inhibition, deduplication"
+    }
+   ],
+   "no_exercise": "Judgement about what to page on; an executable version is a filter over a fixed table."
+  },
+  {
+   "id": "retry-budget",
+   "name": "Retry budgets across a call stack",
+   "topic": "ch21",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Retries add load exactly when the callee is short of it. A limit per request still multiplies traffic by the limit, and limits at several layers multiply each other. Also limit the share of all traffic that may be retries, and tell the caller above not to retry again. Tension: ch.21 advises retrying an overloaded-task error immediately (another task will probably take it), ch.22 says always use randomised exponential backoff.",
+   "sources": [
+    {
+     "ref": "sre-ch21",
+     "note": "Deciding to Retry: 3 attempts per request, 10% per client, 'overloaded; don't retry'"
+    },
+    {
+     "ref": "sre-ch22",
+     "note": "Retries: amplification, jittered backoff, 4^3 = 64 example"
+    }
+   ]
+  },
+  {
+   "id": "adaptive-throttling",
+   "name": "Client-side adaptive throttling",
+   "topic": "ch21",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "A client compares what it asked for with what the backend accepted over a recent window and drops some requests itself once it asks for more than K times that. Rejections stop costing the backend. Sparse clients learn too little for it to work. Trade-off: larger K wastes backend work but notices recovery sooner.",
+   "sources": [
+    {
+     "ref": "sre-ch21",
+     "note": "Client-Side Throttling: requests, accepts, K"
+    }
+   ],
+   "no_exercise": "The core is one probability formula (an image in the chapter); deterministic cases would only test arithmetic. Keep as a later variant of retry-budget."
+  },
+  {
+   "id": "criticality-shedding",
+   "name": "Shed by criticality, lowest first",
+   "topic": "ch21",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "Under overload a server rejects whole classes of traffic, least important first, and passes the class on to what it calls. Rejecting at random fails interactive requests while batch work still runs. Orthogonal to latency class (ch.21).",
+   "sources": [
+    {
+     "ref": "sre-ch21",
+     "note": "Criticality, Utilization Signals: four levels and propagation"
+    }
+   ]
+  },
+  {
+   "id": "deadline-propagation",
+   "name": "Deadline propagation and doomed work",
+   "topic": "ch22",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "All calls made for one request share the remaining time. Work whose caller has given up is dropped, from queues too. Fresh timeouts at each layer spend capacity on answers nobody reads.",
+   "sources": [
+    {
+     "ref": "sre-ch22",
+     "note": "Latency and Deadlines: worked example"
+    },
+    {
+     "ref": "sre-ch22",
+     "note": "Queue Management and Load Shedding: LIFO and controlled delay"
+    }
+   ]
+  },
+  {
+   "id": "bimodal-latency",
+   "name": "A few stuck requests take every worker",
+   "topic": "ch22",
+   "importance": 2,
+   "prerequisites": [
+    "deadline-propagation"
+   ],
+   "summary": "If a small share of requests waits for a long deadline, they occupy most workers and healthy requests fail too. Fail fast, or cap in-flight requests per key or client.",
+   "sources": [
+    {
+     "ref": "sre-ch22",
+     "note": "Bimodal latency: 5% stuck requests leave about 20% of traffic served"
+    }
+   ]
+  },
+  {
+   "id": "sinkholing",
+   "name": "A broken backend attracts the traffic",
+   "topic": "ch20",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "A policy that prefers the backend with the fewest active requests sends more to one that fails instantly. Count recent errors as load.",
+   "sources": [
+    {
+     "ref": "sre-ch20",
+     "note": "Least-Loaded Round Robin: sinkholing and the fix"
+    }
+   ]
+  },
+  {
+   "id": "deterministic-subsetting",
+   "name": "Deterministic subsetting",
+   "topic": "ch20",
+   "importance": 1,
+   "prerequisites": [],
+   "summary": "Each client connects to a few backends, chosen so that backends get nearly equal numbers of clients: clients are grouped in rounds, each round shuffles once and hands out slices. Independent random choice leaves some backends with far more connections.",
+   "sources": [
+    {
+     "ref": "sre-ch20",
+     "note": "A Subset Selection Algorithm: algorithm and the random comparison"
+    }
+   ],
+   "no_exercise": "The solution is a short published function; restating its rules gives it away."
+  },
+  {
+   "id": "lame-duck",
+   "name": "Drain before stopping",
+   "topic": "ch20",
+   "importance": 1,
+   "prerequisites": [],
+   "summary": "A stopping task says so, finishes what it has and takes nothing new, so clients see no errors.",
+   "sources": [
+    {
+     "ref": "sre-ch20",
+     "note": "Lame Duck State: five steps"
+    }
+   ],
+   "no_exercise": "Already practised by an exercise from another source."
+  },
+  {
+   "id": "quorum-and-leases",
+   "name": "Consensus for leadership and locks",
+   "topic": "ch23",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "Heartbeat timeouts cannot tell a dead peer from a slow network, so two sides can both take over. A majority-agreed log cannot. Locks should be renewable leases.",
+   "sources": [
+    {
+     "ref": "sre-ch23",
+     "note": "Case studies; Distributed Coordination and Locking Services: split brain and STONITH"
+    }
+   ],
+   "no_exercise": "Implementing consensus is beyond one exercise; lock behaviour is covered under distributed locking."
+  },
+  {
+   "id": "cron-failover",
+   "name": "Taking over half-finished scheduled launches",
+   "topic": "ch24",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "A new leader cannot know whether the old one sent a launch. Launches need names fixed in advance that include the scheduled time, so they can be looked up; otherwise they are doubled or lost. When unsure, skipping is usually easier to repair than launching twice. Conflict by job kind: a payroll must not be skipped, a newsletter must not be doubled.",
+   "sources": [
+    {
+     "ref": "sre-ch24",
+     "note": "Resolving partial failures: precomputed names and the completed-job trap"
+    },
+    {
+     "ref": "sre-ch24",
+     "note": "Cron Jobs and Idempotency: skip over double"
+    }
+   ]
+  },
+  {
+   "id": "soft-delete-recovery",
+   "name": "Soft deletion and restore",
+   "topic": "ch26",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "Deleted data is hidden first and destroyed later, so a bug or hijacker can be undone. Replicas copy mistakes at once; backups count only if a restore has been run. Trade-off: undelete window against deletion promised to users.",
+   "sources": [
+    {
+     "ref": "sre-ch26",
+     "note": "First Layer: Soft Deletion; Second Layer: delays of 15-60 days, restore before backup"
+    }
+   ]
+  },
+  {
+   "id": "staged-pipeline-race",
+   "name": "Deletion from a stale copy",
+   "topic": "ch26",
+   "importance": 2,
+   "prerequisites": [
+    "soft-delete-recovery"
+   ],
+   "summary": "A later pipeline stage works from a copy made earlier; anything that became referenced in between is deleted as garbage. Inferred as a mechanism from the case study; a candidate exercise if a fourth SRE problem is wanted.",
+   "sources": [
+    {
+     "ref": "sre-ch26",
+     "note": "Case study: Google Music: the race and its growth with data volume"
+    }
+   ]
+  },
+  {
+   "id": "capacity-intent",
+   "name": "Capacity from intent",
+   "topic": "ch18",
+   "importance": 1,
+   "prerequisites": [],
+   "summary": "State demand and redundancy wanted, derive the allocation; recompute when inputs change.",
+   "sources": [
+    {
+     "ref": "sre-ch18",
+     "note": "Intent-Based Capacity Planning: precursors: dependencies, performance, priority"
+    },
+    {
+     "ref": "sre-ch22",
+     "note": "Preventing Server Overload: N+2 sizing example"
+    }
+   ],
+   "no_exercise": "The real tool is a mixed-integer solver; the small version (N+2 count) is one division."
+  },
+  {
+   "id": "incident-command",
+   "name": "Incident roles and handoff",
+   "topic": "ch14",
+   "importance": 1,
+   "prerequisites": [],
+   "summary": "One person holds the overall picture, only the operations group changes the system, and command is handed over explicitly. Without it, uncoordinated fixes make outages worse.",
+   "sources": [
+    {
+     "ref": "sre-ch14",
+     "note": "Elements of Incident Management Process: roles, live document, handoff"
+    }
+   ],
+   "no_exercise": "Human coordination; a state machine of roles would test nothing about the judgement involved."
+  }
+ ]
+}

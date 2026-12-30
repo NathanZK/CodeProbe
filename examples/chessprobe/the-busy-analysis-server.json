@@ -1,0 +1,1494 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Code",
+ "id": "the-busy-analysis-server",
+ "title": "The Busy Analysis Server",
+ "difficulty": "medium",
+ "concepts": [
+  "release-before-waiting"
+ ],
+ "topics": [
+  {
+   "id": "capacity-limits",
+   "because": [
+    "limit",
+    "free-slot-used"
+   ]
+  },
+  {
+   "id": "request-coalescing",
+   "because": [
+    "one-search",
+    "stored-at-once"
+   ]
+  },
+  {
+   "id": "leases",
+   "because": [
+    "takeover",
+    "claim-not-wasted"
+   ]
+  }
+ ],
+ "learning_objectives": [
+  "Use a small number of engine slots well",
+  "Share the work of several servers without blocking each other"
+ ],
+ "statement": "Several servers analyse chess positions. A search is slow, so results are stored in a table that all servers share. A server's engine can run only `limit` searches at the same time.\n\nImplement `Analyzer(table, engine, limit)` with `await analyse(key)`, which returns the result for a position.\n\n- A result that is stored when the request arrives is returned at once, without searching and also while every slot is busy.\n- Otherwise the result comes from `engine.search(key)` and is saved in the table. A position that has a result is never searched again, also when the result was stored only after the request arrived.\n- A server never runs more than `limit` searches at once. The engine raises `Overloaded` if it does.\n- A position is searched by one server at a time. A server says so with `table.try_claim(key)`; a claim runs out by itself after 60 seconds, so that a server that died does not block the position for ever.\n- **A slot is never left unused while there is something that could be searched in it.** A request that cannot search yet must not delay other requests on this server, and it must not stop another server that has a free slot from doing the search now.\n- If a search fails, the `analyse` that ran it raises the exception. The position can be searched again at once; requests that waited for it may search again or raise too.\n- If the result never arrives because the server that claimed the position died, somebody else does the search.\n\nRequests overlap, on one server and across servers. Time is virtual: read `support`.\n",
+ "constraints": [
+  "1 <= limit <= 4",
+  "A search takes 50 seconds or fails at once; it never takes longer than a claim lasts",
+  "All servers run your class and have the same limit",
+  "Waiting is done with `table.wait(key)`"
+ ],
+ "requirements": [
+  {
+   "id": "stored-at-once",
+   "text": "A stored result is returned without waiting for anything",
+   "basis": "source"
+  },
+  {
+   "id": "one-search",
+   "text": "A position is never searched again while a result or a running search exists",
+   "basis": "source"
+  },
+  {
+   "id": "limit",
+   "text": "At most `limit` searches run at once on one server",
+   "basis": "source"
+  },
+  {
+   "id": "free-slot-used",
+   "text": "A request that waits for another server does not keep other requests from searching",
+   "basis": "source"
+  },
+  {
+   "id": "claim-not-wasted",
+   "text": "A server that cannot search now does not keep others from searching",
+   "basis": "inferred"
+  },
+  {
+   "id": "takeover",
+   "text": "A claim that ran out is taken over",
+   "basis": "source"
+  },
+  {
+   "id": "failure",
+   "text": "A failed search raises and leaves the position free",
+   "basis": "inferred"
+  }
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Analyzer"
+ },
+ "starter_code": "class Analyzer:\n    def __init__(self, table, engine, limit: int):\n        ...\n\n    async def analyse(self, key: str) -> str:\n        \"\"\"Return the stored or computed result for this position.\"\"\"\n        ...\n",
+ "support_code": "\"\"\"Shared by all servers: the Table. Each server has its own Engine.\"\"\"\nimport asyncio\nfrom codeprobe import checkpoint, now, solution_copy\n\n\nclass Overloaded(Exception):\n    \"\"\"More searches at once than this engine can run.\"\"\"\n\n\nclass EngineFailed(Exception):\n    pass\n\n\nclass Table:\n    CLAIM_SECONDS = 60\n\n    def __init__(self, broken=()):\n        self.results, self.claims, self.searches = {}, {}, []\n        self.broken, self.released = list(broken), {}\n\n    async def get(self, key):\n        \"\"\"The stored result, or None.\"\"\"\n        await checkpoint(\"get\")\n        return self.results.get(key)\n\n    async def try_claim(self, key):\n        \"\"\"Claims the key for 60 seconds. False if somebody else's claim is still running.\"\"\"\n        await checkpoint(\"claim\")\n        if self.claims.get(key, 0) > now():\n            return False\n        self.claims[key] = now() + self.CLAIM_SECONDS\n        return True\n\n    async def release(self, key):\n        await checkpoint(\"release\")\n        self.claims.pop(key, None)\n        if key in self.released:\n            self.released.pop(key).set()\n\n    async def save(self, key, result):\n        await checkpoint(\"save\")\n        self.results[key] = result\n\n    async def wait(self, key):\n        \"\"\"Returns when nobody holds a claim on the key: released, or run out.\"\"\"\n        await checkpoint(\"wait\")\n        while self.claims.get(key, 0) > now():\n            released = self.released.setdefault(key, asyncio.Event())\n            try:\n                await asyncio.wait_for(released.wait(), self.claims[key] - now())\n            except asyncio.TimeoutError:\n                pass\n\n    def accept(self, server):\n        \"\"\"Test helper: registers another server.\"\"\"\n\n    def started(self, key):\n        \"\"\"When each search of this key started, on any server.\"\"\"\n        return [t for k, t in self.searches if k == key]\n\n\nclass Engine:\n    SECONDS = 50\n\n    def __init__(self, table, limit):\n        self.table, self.limit, self.running = table, limit, 0\n\n    async def search(self, key):\n        \"\"\"Takes 50 seconds. A key named in Table(broken=...) fails the first time, at once.\"\"\"\n        if self.running >= self.limit:\n            raise Overloaded(key)\n        self.table.searches.append([key, now()])\n        if key in self.table.broken:\n            self.table.broken.remove(key)\n            raise EngineFailed(key)\n        self.running += 1\n        try:\n            await asyncio.sleep(self.SECONDS)\n        finally:\n            self.running -= 1\n        return \"score of \" + key\n\n\nclass Server:\n    \"\"\"Another process: your class with its own engine, on the same table.\"\"\"\n    def __init__(self, table, limit):\n        self.table, self.limit = table, limit\n        self.analyzer = None\n\n    async def analyse(self, key):\n        if self.analyzer is None:\n            module = solution_copy()\n            self.analyzer = module.Analyzer(self.table, Engine(self.table, self.limit), self.limit)\n        return await self.analyzer.analyse(key)\n\n    async def analyse_timed(self, key):\n        \"\"\"[result, time at which it was returned]\"\"\"\n        result = await self.analyse(key)\n        return [result, now()]\n\n    async def analyse_after(self, seconds, key):\n        await asyncio.sleep(seconds)\n        return await self.analyse_timed(key)\n\n    async def save_after(self, seconds, key):\n        \"\"\"Another server stores the result of the key after some seconds.\"\"\"\n        await asyncio.sleep(seconds)\n        await self.table.save(key, \"score of \" + key)\n",
+ "concurrent": true,
+ "time_limit_s": 6,
+ "hints": [
+  "A request can be in several situations: it has a result, it may search, or somebody else is searching. Which of them needs one of the slots?",
+  "Think of the two things a request can hold: a slot and a claim. While it waits for one of them, what is the other one doing to everybody else?",
+  "Hold both only around an actual search, take the slot before the claim, and after every wait look again from the start."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "stored after the first search",
+    "explanation": "The second request finds the stored result, so only one search started, at time 0.",
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "analyse",
+      "args": [
+       "e4"
+      ],
+      "expect": "score of e4"
+     },
+     {
+      "call": "analyse",
+      "args": [
+       "e4"
+      ],
+      "expect": "score of e4"
+     },
+     {
+      "call": "started",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "name": "one slot, two positions",
+    "explanation": "With one slot the second search can only start when the first one ends.",
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "analyse",
+      "args": [
+       "e4"
+      ],
+      "expect": "score of e4"
+     },
+     {
+      "call": "analyse",
+      "args": [
+       "d4"
+      ],
+      "expect": "score of d4"
+     },
+     {
+      "call": "started",
+      "args": [
+       "d4"
+      ],
+      "on": "t",
+      "expect": [
+       50
+      ]
+     }
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "a position that somebody else is searching",
+    "covers": [
+     "free-slot-used"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "try_claim",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": true
+     },
+     {
+      "race": {
+       "a": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "b": {
+        "call": "analyse",
+        "args": [
+         "d4"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "a": "score of e4",
+        "b": "score of d4"
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "d4"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": [
+       60
+      ]
+     }
+    ],
+    "feedback": "A request that could search had to wait for one that could not.",
+    "max_schedules": 100
+   },
+   {
+    "name": "the claim of a dead server",
+    "covers": [
+     "takeover"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "try_claim",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": true
+     },
+     {
+      "call": "analyse",
+      "args": [
+       "e4"
+      ],
+      "expect": "score of e4"
+     },
+     {
+      "call": "started",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": [
+       60
+      ]
+     }
+    ],
+    "feedback": "Nobody did the search for an abandoned claim.",
+    "edge": true
+   },
+   {
+    "name": "takeover while the slot is busy",
+    "covers": [
+     "takeover",
+     "limit"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "try_claim",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": true
+     },
+     {
+      "advance": 20
+     },
+     {
+      "race": {
+       "a": {
+        "call": "analyse",
+        "args": [
+         "d4"
+        ]
+       },
+       "b": {
+        "call": "analyse",
+        "args": [
+         "f4"
+        ]
+       },
+       "c": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "a": "score of d4",
+        "b": "score of f4",
+        "c": "score of e4"
+       }
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": "score of e4"
+     }
+    ],
+    "feedback": "More searches ran at once than the engine allows, or a request never finished.",
+    "max_schedules": 100
+   },
+   {
+    "name": "many requests, two slots",
+    "covers": [
+     "limit",
+     "one-search"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       2
+      ]
+     },
+     2
+    ],
+    "steps": [
+     {
+      "race": {
+       "a": {
+        "call": "analyse",
+        "args": [
+         "a"
+        ]
+       },
+       "b": {
+        "call": "analyse",
+        "args": [
+         "b"
+        ]
+       },
+       "c": {
+        "call": "analyse",
+        "args": [
+         "c"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "a": "score of a",
+        "b": "score of b",
+        "c": "score of c"
+       }
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "c"
+      ],
+      "on": "t",
+      "expect": "score of c"
+     }
+    ],
+    "max_schedules": 100
+   },
+   {
+    "name": "the same position twice at once",
+    "covers": [
+     "one-search"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       2
+      ]
+     },
+     2
+    ],
+    "steps": [
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "y": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "y": "score of e4"
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     }
+    ],
+    "feedback": "One position was searched twice.",
+    "max_schedules": 100
+   },
+   {
+    "name": "two servers ask for one position",
+    "covers": [
+     "one-search"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "t"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "t",
+      "expect": null
+     },
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "y": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "y": "score of e4"
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     }
+    ],
+    "feedback": "Two servers searched the same position.",
+    "max_schedules": 100
+   },
+   {
+    "name": "a server that is full leaves the work to a free one",
+    "covers": [
+     "claim-not-wasted",
+     "one-search"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "t"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "t",
+      "expect": null
+     },
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "y": {
+        "call": "analyse",
+        "args": [
+         "d4"
+        ]
+       },
+       "z": {
+        "call": "analyse",
+        "args": [
+         "d4"
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "y": "score of d4",
+        "z": "score of d4"
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "d4"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     }
+    ],
+    "feedback": "A position was held back by a server that could not search it, or searched twice.",
+    "max_schedules": 100
+   },
+   {
+    "name": "a stored result while the server is busy",
+    "covers": [
+     "stored-at-once"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "save",
+      "args": [
+       "d4",
+       "score of d4"
+      ],
+      "on": "t",
+      "expect": null
+     },
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "t"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "t",
+      "expect": null
+     },
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ],
+        "on": "b"
+       },
+       "y": {
+        "call": "analyse_timed",
+        "args": [
+         "d4"
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "y": [
+         "score of d4",
+         0
+        ]
+       }
+      ]
+     }
+    ],
+    "feedback": "A result that was already there had to wait for the engine.",
+    "max_schedules": 100
+   },
+   {
+    "name": "a failed search",
+    "covers": [
+     "failure"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [
+       [
+        "e4"
+       ]
+      ],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "analyse",
+      "args": [
+       "e4"
+      ],
+      "raises": "EngineFailed"
+     },
+     {
+      "call": "analyse",
+      "args": [
+       "e4"
+      ],
+      "expect": "score of e4"
+     },
+     {
+      "call": "started",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": [
+       0,
+       0
+      ]
+     }
+    ],
+    "feedback": "A failed search kept the position blocked."
+   },
+   {
+    "name": "two slots, two positions",
+    "covers": [
+     "free-slot-used"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       2
+      ]
+     },
+     2
+    ],
+    "steps": [
+     {
+      "race": {
+       "a": {
+        "call": "analyse",
+        "args": [
+         "a"
+        ]
+       },
+       "b": {
+        "call": "analyse",
+        "args": [
+         "b"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "a": "score of a",
+        "b": "score of b"
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "b"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "a"
+      ],
+      "on": "t",
+      "expect": [
+       0
+      ]
+     }
+    ],
+    "feedback": "A slot stayed free while a position waited for it.",
+    "max_schedules": 100
+   },
+   {
+    "name": "a failed search with somebody waiting",
+    "covers": [
+     "failure"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [
+       [
+        "e4"
+       ]
+      ],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "y": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "x": {
+         "raises": "EngineFailed"
+        },
+        "y": "score of e4"
+       },
+       {
+        "x": "score of e4",
+        "y": {
+         "raises": "EngineFailed"
+        }
+       },
+       {
+        "x": {
+         "raises": "EngineFailed"
+        },
+        "y": {
+         "raises": "EngineFailed"
+        }
+       }
+      ]
+     }
+    ],
+    "feedback": "A request that waited for a failed search never got an answer.",
+    "max_schedules": 100
+   },
+   {
+    "name": "waiting for two other servers",
+    "covers": [
+     "free-slot-used",
+     "takeover"
+    ],
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "try_claim",
+      "args": [
+       "a"
+      ],
+      "on": "t",
+      "expect": true
+     },
+     {
+      "advance": 30
+     },
+     {
+      "call": "try_claim",
+      "args": [
+       "b"
+      ],
+      "on": "t",
+      "expect": true
+     },
+     {
+      "race": {
+       "y": {
+        "call": "analyse",
+        "args": [
+         "b"
+        ]
+       },
+       "x": {
+        "call": "analyse",
+        "args": [
+         "a"
+        ]
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of a",
+        "y": "score of b"
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "a"
+      ],
+      "on": "t",
+      "expect": [
+       60
+      ]
+     }
+    ],
+    "feedback": "One waiting request held up another.",
+    "max_schedules": 100
+   },
+   {
+    "name": "two servers wait for a dead claim",
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "t"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "t",
+      "expect": null
+     },
+     {
+      "call": "try_claim",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": true
+     },
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "y": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "y": "score of e4"
+       }
+      ]
+     },
+     {
+      "call": "started",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": [
+       60
+      ]
+     }
+    ],
+    "max_schedules": 200,
+    "covers": [
+     "one-search",
+     "takeover"
+    ],
+    "feedback": "Two servers waited for the same dead claim, and then both searched."
+   },
+   {
+    "name": "the slot is free again when another server was faster",
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ]
+       },
+       "s": {
+        "call": "save",
+        "args": [
+         "e4",
+         "score of e4"
+        ],
+        "on": "t"
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "s": null
+       }
+      ]
+     },
+     {
+      "call": "analyse",
+      "args": [
+       "d4"
+      ],
+      "expect": "score of d4"
+     }
+    ],
+    "max_schedules": 200,
+    "covers": [
+     "free-slot-used"
+    ],
+    "feedback": "The result was already there after the claim. The slot must be free again in that case too."
+   },
+   {
+    "name": "stored when the request arrives, while an earlier request waits",
+    "init": [
+     {
+      "$new": "Table",
+      "args": [],
+      "$as": "t"
+     },
+     {
+      "$new": "Engine",
+      "args": [
+       {
+        "$ref": "t"
+       },
+       1
+      ]
+     },
+     1
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Server",
+        "args": [
+         {
+          "$ref": "t"
+         },
+         1
+        ],
+        "$as": "b"
+       }
+      ],
+      "on": "t",
+      "expect": null
+     },
+     {
+      "call": "try_claim",
+      "args": [
+       "e4"
+      ],
+      "on": "t",
+      "expect": true
+     },
+     {
+      "race": {
+       "x": {
+        "call": "analyse",
+        "args": [
+         "e4"
+        ],
+        "on": "b"
+       },
+       "s": {
+        "call": "save_after",
+        "args": [
+         10,
+         "e4"
+        ],
+        "on": "b"
+       },
+       "y": {
+        "call": "analyse_after",
+        "args": [
+         20,
+         "e4"
+        ],
+        "on": "b"
+       }
+      },
+      "expect_any": [
+       {
+        "x": "score of e4",
+        "s": null,
+        "y": [
+         "score of e4",
+         20
+        ]
+       }
+      ]
+     }
+    ],
+    "max_schedules": 100,
+    "covers": [
+     "stored-at-once"
+    ],
+    "feedback": "The result was stored when this request arrived, but it waited behind an earlier request."
+   }
+  ]
+ },
+ "reference_solution": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            async with self.slots:\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n",
+ "explanation": "The first idea takes a slot, then claims, and waits for the other server if the claim fails, still holding the slot. With one slot, a request for a position that somebody else claimed now blocks every other request of this server, although its engine does nothing. If that claim was left by a dead server, the engine stands still for a minute.\n\nThe second idea claims first and then waits for a slot. Now the claim waits in the queue: other servers, idle ones too, believe the position is being searched. With a few searches ahead of it, the claim can even run out while its owner is still queued, and two servers search the same position.\n\nBoth are the same mistake: holding one thing while waiting for another. So take the slot, then try the claim without waiting; if it fails, give the slot back and only then wait. After any wait, the table may have changed, so look for the result again before doing anything. A counter with a condition works as well as a semaphore. What a real system still needs: a claim that is renewed or checked if a search can outlast it, and an answer to the caller when the queue for slots gets long.\n",
+ "takeaway": "Before a task waits, list what it holds: a permit, a lock, a claim, a connection. Give back everything that others could use in the meantime, and after waking up check the world again before taking it back.",
+ "lesson": {
+  "pattern": {
+   "text": "Hold and wait: keeping one scarce resource while waiting for another, here an engine permit and a claim on shared work. Related to deadlock, but it already hurts when nothing is circular.",
+   "sources": [
+    "resolver"
+   ]
+  },
+  "insight": {
+   "text": "A slot is for running the engine. A request that finds the position claimed by somebody else gives its slot back before it waits, and only a request that already has a slot makes a claim, so that a claim means a search is about to run."
+  },
+  "invariant": {
+   "text": "A slot and a claim are held together only while a search runs, or for the few table calls that decide whether to start one. So every claim others see is being worked on, and every taken slot is busy."
+  },
+  "limits": {
+   "text": "This fits work that can be checked for again cheaply. If giving up the slot means losing expensive state, or many waiters wake and compete at once, a queue with one worker per key is the better shape."
+  },
+  "context": [
+   {
+    "claim": "The resolver takes an engine permit only to run the engine, and its code notes that waiting for another holder happens after the permit is given back.",
+    "basis": "documented",
+    "sources": [
+     "resolver"
+    ]
+   },
+   {
+    "claim": "Two searches for one typed position had to resolve it once: an acceptance criterion of the issue that moved live queries onto the shared stored artifacts.",
+    "basis": "documented",
+    "sources": [
+     "issue907",
+     "pr951"
+    ]
+   },
+   {
+    "claim": "The permit pool is small (two sessions by default), so one request sleeping with a permit would halve what the server can search.",
+    "basis": "inferred",
+    "sources": [
+     "manager"
+    ]
+   },
+   {
+    "claim": "The history does not show that permits were ever held while waiting in a released version.",
+    "basis": "unknown"
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "resolver",
+   "kind": "file",
+   "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicQueryResolver.kt",
+   "symbol": "awaitHolder",
+   "title": "Claim, wait without a permit, take over",
+   "why": "How the wait is bounded and what happens when the lease of the holder has run out."
+  },
+  {
+   "id": "manager",
+   "kind": "file",
+   "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/SimilarityConcurrencyManager.kt",
+   "symbol": "max-concurrent-sessions",
+   "title": "The permit pool",
+   "why": "How many engine sessions the server allows and what a request gets when none is free."
+  },
+  {
+   "id": "issue907",
+   "kind": "issue",
+   "title": "Stored query tokens for dynamic similarity",
+   "url": "https://github.com/NathanZK/ChessProbe/issues/907",
+   "why": "The problem and the acceptance criteria, including that two first searches resolve a position once."
+  },
+  {
+   "id": "pr951",
+   "kind": "pull_request",
+   "title": "Stored query tokens, mistake-only dynamic matches, one position input",
+   "url": "https://github.com/NathanZK/ChessProbe/pull/951",
+   "why": "The change that added the resolver."
+  }
+ ],
+ "similar": [
+  {
+   "id": "one-search-per-position",
+   "kind": "adjacent",
+   "why": "Both let several servers share one slow search through claims that run out. Compare who runs the search and how the others learn its result."
+  },
+  {
+   "id": "fair-analysis-turns",
+   "kind": "adjacent",
+   "why": "Both hand out a small number of engine slots. One is about whose turn it is, the other about what may occupy a slot."
+  }
+ ],
+ "provenance": {
+  "repo": "ChessProbe",
+  "commit": "66f8a3950905e47456b8d7162eabd8974ce8af3c",
+  "sources": [
+   {
+    "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicQueryResolver.kt",
+    "symbol": "resolveLive",
+    "note": "the permit block returns before the wait"
+   },
+   {
+    "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicQueryResolver.kt",
+    "symbol": "awaitHolder",
+    "note": "bounded wait and takeover"
+   }
+  ],
+  "abstraction": "DynamicQueryResolver runs the engine inside a permit of SimilarityConcurrencyManager, claims a row by a database lease, and when another worker holds it, leaves the permit block before polling for the result. The exercise replaces the lease by a claim table and polling by a wait call.",
+  "introduced": [
+   "That a full server must not claim",
+   "A request queues for a slot instead of answering CAPACITY_EXCEEDED",
+   "Search and claim durations",
+   "A wait call instead of polling",
+   "Failures are raised to the caller",
+   "Another server loads its own copy of your module, so module variables are not shared between servers"
+  ]
+ },
+ "wrong_solutions": [
+  {
+   "why": "Keeps the slot while it waits for the server that holds the claim",
+   "breaks": [
+    "free-slot-used"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n\n    async def analyse(self, key):\n        async with self.slots:\n            while True:\n                result = await self.table.get(key)\n                if result is not None:\n                    return result\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n                await self.table.wait(key)\n"
+  },
+  {
+   "why": "Claims first and then queues for a slot",
+   "breaks": [
+    "claim-not-wasted"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            if await self.table.try_claim(key):\n                try:\n                    async with self.slots:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                finally:\n                    await self.table.release(key)\n            await self.table.wait(key)\n"
+  },
+  {
+   "why": "Searches after claiming without looking for a result again",
+   "breaks": [
+    "one-search"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            async with self.slots:\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.engine.search(key)\n                        await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n"
+  },
+  {
+   "why": "Waits once and returns whatever is there, so an abandoned claim is never taken over",
+   "breaks": [
+    "takeover"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n\n    async def analyse(self, key):\n        result = await self.table.get(key)\n        if result is not None:\n            return result\n        async with self.slots:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            if await self.table.try_claim(key):\n                try:\n                    result = await self.table.get(key)\n                    if result is None:\n                        result = await self.engine.search(key)\n                        await self.table.save(key, result)\n                    return result\n                finally:\n                    await self.table.release(key)\n        await self.table.wait(key)\n        return await self.table.get(key)\n"
+  },
+  {
+   "why": "Leaves the claim in place when the search fails",
+   "breaks": [
+    "failure"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            async with self.slots:\n                result = await self.table.get(key)\n                if result is not None:\n                    return result\n                if await self.table.try_claim(key):\n                    result = await self.table.get(key)\n                    if result is None:\n                        result = await self.engine.search(key)\n                        await self.table.save(key, result)\n                    await self.table.release(key)\n                    return result\n            await self.table.wait(key)\n"
+  },
+  {
+   "why": "Takes over an abandoned claim right after waiting, without a slot",
+   "breaks": [
+    "limit"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            async with self.slots:\n                result = await self.table.get(key)\n                if result is not None:\n                    return result\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n            if await self.table.get(key) is None and await self.table.try_claim(key):\n                try:\n                    result = await self.engine.search(key)\n                    await self.table.save(key, result)\n                    return result\n                finally:\n                    await self.table.release(key)\n"
+  },
+  {
+   "why": "Takes a slot before looking for a stored result",
+   "breaks": [
+    "stored-at-once"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n\n    async def analyse(self, key):\n        while True:\n            async with self.slots:\n                result = await self.table.get(key)\n                if result is not None:\n                    return result\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n"
+  },
+  {
+   "why": "Does not limit the searches at all",
+   "breaks": [
+    "limit"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            if await self.table.try_claim(key):\n                try:\n                    result = await self.table.get(key)\n                    if result is None:\n                        result = await self.engine.search(key)\n                        await self.table.save(key, result)\n                    return result\n                finally:\n                    await self.table.release(key)\n            await self.table.wait(key)\n"
+  },
+  {
+   "why": "Gives every server one slot, whatever the limit",
+   "breaks": [
+    "free-slot-used"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(1)\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            async with self.slots:\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n"
+  },
+  {
+   "why": "Lets local waiters wait for an event that a failure never sets",
+   "breaks": [
+    "failure"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n        self.done = {}\n\n    async def analyse(self, key):\n        if key in self.done:\n            await self.done[key].wait()\n            return await self.table.get(key)\n        self.done[key] = asyncio.Event()\n        try:\n            result = await self._run(key)\n            self.done[key].set()\n            return result\n        finally:\n            self.done.pop(key)\n\n    async def _run(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            async with self.slots:\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n"
+  },
+  {
+   "why": "Lets only one request at a time wait for another server",
+   "breaks": [
+    "free-slot-used"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n        self.waiting = asyncio.Lock()\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            async with self.slots:\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            async with self.waiting:\n                await self.table.wait(key)\n"
+  },
+  {
+   "why": "After waiting for a claim to run out it searches without claiming.",
+   "breaks": [
+    "one-search"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine, self.limit = table, engine, limit\n        self.slots = asyncio.Semaphore(limit)\n        self.inflight = {}\n\n    async def analyse(self, key):\n        waited = False\n        while True:\n            result = await self.table.get(key)\n            if result is not None: return result\n            async with self.slots:\n                if waited or await self.table.try_claim(key):\n                    try:\n                        result = await self.table.get(key)\n                        if result is None:\n                            result = await self.engine.search(key)\n                            await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n            waited = True\n"
+  },
+  {
+   "why": "Keeps the slot when it finds the result after claiming.",
+   "breaks": [
+    "free-slot-used"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine, self.limit = table, engine, limit\n        self.slots = asyncio.Semaphore(limit)\n        self.inflight = {}\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None: return result\n            await self.slots.acquire()\n            if await self.table.try_claim(key):\n                try:\n                    result = await self.table.get(key)\n                    if result is not None: return result\n                    result = await self.engine.search(key)\n                    await self.table.save(key, result)\n                    self.slots.release()\n                    return result\n                except Exception:\n                    self.slots.release()\n                    raise\n                finally:\n                    await self.table.release(key)\n            self.slots.release()\n            await self.table.wait(key)\n"
+  },
+  {
+   "why": "Joins an earlier request for the same position before looking at the table.",
+   "breaks": [
+    "stored-at-once"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine, self.limit = table, engine, limit\n        self.slots = asyncio.Semaphore(limit)\n        self.inflight = {}\n\n    async def analyse(self, key):\n        if key in self.inflight:\n            return await asyncio.shield(self.inflight[key])\n        r = await self.table.get(key)\n        if r is not None: return r\n        fut = asyncio.ensure_future(self._do(key))\n        self.inflight[key] = fut\n        try: return await fut\n        finally: self.inflight.pop(key, None)\n    async def _do(self, key):\n        while True:\n            async with self.slots:\n                if await self.table.try_claim(key):\n                    try:\n                        r = await self.table.get(key)\n                        if r is None:\n                            r = await self.engine.search(key)\n                            await self.table.save(key, r)\n                        return r\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n            r = await self.table.get(key)\n            if r is not None: return r\n"
+  },
+  {
+   "why": "Searches again although the result was stored while it waited.",
+   "breaks": [
+    "one-search"
+   ],
+   "code": "import asyncio\n\nclass Analyzer:\n    def __init__(self, table, engine, limit):\n        self.table, self.engine = table, engine\n        self.slots = asyncio.Semaphore(limit)\n\n    async def analyse(self, key):\n        while True:\n            result = await self.table.get(key)\n            if result is not None:\n                return result\n            async with self.slots:\n                if await self.table.try_claim(key):\n                    try:\n                        result = await self.engine.search(key)\n                        await self.table.save(key, result)\n                        return result\n                    finally:\n                        await self.table.release(key)\n            await self.table.wait(key)\n"
+  }
+ ],
+ "no_harder": "The nearest change, searches that outlast the claim, adds a renewal heartbeat to the same structure; it is a lease exercise of its own rather than a break of this one."
+}

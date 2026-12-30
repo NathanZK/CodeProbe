@@ -5,6 +5,7 @@ expected values, other test cases and the pass/fail decision stay in the host pr
 """
 import asyncio
 import contextvars
+import functools
 import heapq
 import inspect
 import io
@@ -120,6 +121,9 @@ class VirtualLoop(asyncio.SelectorEventLoop):
         return True
 
 
+compiled = functools.cache(compile)  # the same source runs again for every interleaving
+
+
 class World:
     """One fresh copy of support + solution. Every explored interleaving gets its own."""
 
@@ -133,7 +137,7 @@ class World:
         sys.set_asyncgen_hooks(self.loop._asyncgen_firstiter_hook, self.loop._asyncgen_finalizer_hook)
 
         api = types.ModuleType("codeprobe")
-        api.checkpoint, api.now = self.checkpoint, self.loop.time
+        api.checkpoint, api.now, api.solution_copy = self.checkpoint, self.loop.time, lambda: self.run("solution", cfg["code"])
         sys.modules["codeprobe"] = api
         self.support = self.load("support", cfg["support"])
         self.solution = self.load("solution", cfg["code"])
@@ -143,9 +147,13 @@ class World:
         self.kind = cfg["entry"]["kind"]
 
     def load(self, name, source):
-        module = types.ModuleType(name)
-        sys.modules[name] = module
-        exec(compile(source, f"{name}.py", "exec"), module.__dict__)
+        sys.modules[name] = types.ModuleType(name)
+        return self.run(name, source, sys.modules[name])
+
+    def run(self, name, source, module=None):
+        """Run the source in this module, or in a new one that shares no variables: the same code in another process."""
+        module = module or types.ModuleType(name)
+        exec(compiled(source, f"{name}.py", "exec"), module.__dict__)
         return module
 
     async def checkpoint(self, label="step"):

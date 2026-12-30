@@ -1,0 +1,3789 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Sonnet",
+ "id": "do-not-ask-again-and-again",
+ "title": "The Server Is Busy. Ask Again?",
+ "difficulty": "medium",
+ "concepts": [
+  "retry-budget"
+ ],
+ "learning_objectives": [
+  "Limit what repeating failed requests adds to the load",
+  "Behave well as one layer among several"
+ ],
+ "statement": "Your service asks a server below it for something. Sometimes the server answers that it is busy, and asking again works. When the server is really overloaded, asking again is the worst you can do.\n\nImplement `Caller(server, window)` with `call(now)`. `server.call(now)` sends one request and answers with one of four words, and your `call` answers with one of the same four:\n\n| word | meaning |\n|---|---|\n| `\"ok\"` | done |\n| `\"bad\"` | the request itself is wrong |\n| `\"busy\"` | not now; the same request may work if sent again |\n| `\"give_up\"` | it failed, and nobody shall send it again |\n\nBecause the words are the same on both sides, callers can be stacked: the server below a `Caller` may be a service that uses a `Caller` itself (`support.Service`).\n\n1. `\"ok\"`, `\"bad\"` and `\"give_up\"` are passed on at once.\n2. A `\"busy\"` request is sent again at once (waiting is handled elsewhere), at most **3** requests in one `call`.\n3. Repeats must stay rare. A repeat is sent only if, counting it, **at most one in ten** of the requests this `Caller` has sent after `now - window` are repeats. Whenever rules 2 and 3 allow a repeat, send it.\n4. However many callers are stacked, and however much room each of them has for repeats, **one call at the top leads to at most 3 requests** at the server at the bottom.",
+ "constraints": [
+  "`window` is a positive integer; `now` is an integer that never decreases",
+  "A request sent at time `now - window` or earlier no longer counts",
+  "One call finishes before the next one begins",
+  "At most 100 calls per case"
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Caller"
+ },
+ "support_code": "class Server:\n    \"\"\"A server for tests. It answers \"ok\" unless a case says otherwise, and counts what reaches it.\"\"\"\n\n    def __init__(self):\n        self.queue, self.otherwise, self.received = [], \"ok\", 0\n\n    def then(self, *answers):\n        \"\"\"The next requests get these answers, in this order.\"\"\"\n        self.queue += answers\n\n    def always(self, answer):\n        \"\"\"What every request gets when nothing is queued.\"\"\"\n        self.otherwise = answer\n\n    def count(self):\n        \"\"\"How many requests have reached the server.\"\"\"\n        return self.received\n\n    def call(self, now):\n        self.received += 1\n        return self.queue.pop(0) if self.queue else self.otherwise\n\n\nclass Service:\n    \"\"\"A service of our own in the middle: to answer, it asks the server below through your Caller.\"\"\"\n\n    def __init__(self, below, window):\n        from solution import Caller\n        self.caller = Caller(below, window)\n\n    def call(self, now):\n        return self.caller.call(now)\n",
+ "starter_code": "class Caller:\n    def __init__(self, server, window: int):\n        ...\n\n    def call(self, now: int) -> str:\n        \"\"\"Return \"ok\", \"bad\", \"busy\" or \"give_up\".\"\"\"\n        ...\n",
+ "hints": [
+  "How many requests can one user action cause when three layers each try three times?",
+  "Rule 3 is about requests, not calls. What do you need to remember about each request you sent, and for how long?",
+  "You have sent three busy requests and stop. What will the caller above do with the word you return?"
+ ],
+ "requirements": [
+  {
+   "id": "answers",
+   "text": "ok, bad and give_up are passed on unchanged, without repeating the request.",
+   "basis": "source"
+  },
+  {
+   "id": "three",
+   "text": "One call sends at most 3 requests, and repeats a busy one whenever the limits allow.",
+   "basis": "source"
+  },
+  {
+   "id": "share",
+   "text": "A repeat is sent only if, counting it, at most one in ten of this caller's requests in the window are repeats.",
+   "basis": "source"
+  },
+  {
+   "id": "window",
+   "text": "Only requests sent after now - window count.",
+   "basis": "introduced"
+  },
+  {
+   "id": "layers",
+   "text": "Stacked callers together send at most 3 requests to the bottom for one call at the top: a caller that stops trying says so in a word that is not repeated.",
+   "basis": "inferred"
+  }
+ ],
+ "topics": [
+  {
+   "id": "overload",
+   "because": [
+    "share",
+    "layers"
+   ]
+  },
+  {
+   "id": "retries-backoff",
+   "because": [
+    "three",
+    "answers"
+   ]
+  },
+  {
+   "id": "expiry",
+   "because": [
+    "window"
+   ]
+  }
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "a healthy server gets one request per call",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 2,
+      "on": "srv"
+     }
+    ],
+    "explanation": "Nothing failed, so nothing is repeated."
+   },
+   {
+    "name": "a busy answer is asked again when there is room for it",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 22,
+      "on": "srv"
+     }
+    ],
+    "explanation": "20 requests were sent before. With the busy one and its repeat there are 22, of which one is a repeat."
+   },
+   {
+    "name": "a new caller has no room for a repeat",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 1,
+      "on": "srv"
+     }
+    ],
+    "explanation": "One repeat among two requests would be far more than one in ten."
+   }
+  ],
+  "hidden": [
+   {
+    "name": "an answer that is not ok stays what it is",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "bad"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 21,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "answers"
+    ],
+    "feedback": "A request the server rejected was repeated, or its answer changed."
+   },
+   {
+    "name": "give_up from below is respected",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "give_up"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect": "give_up"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 21,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "answers"
+    ],
+    "edge": true
+   },
+   {
+    "name": "never more than three requests for one call",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "always",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 43,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "three"
+    ],
+    "feedback": "One call caused too many requests."
+   },
+   {
+    "name": "the second repeat can succeed",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy",
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 23,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "three",
+     "share"
+    ]
+   },
+   {
+    "name": "a repeat that is exactly one in ten is allowed",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 10,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "share"
+    ],
+    "edge": true
+   },
+   {
+    "name": "one request fewer and the repeat is not allowed",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 8,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "share"
+    ],
+    "feedback": "More than one request in ten was a repeat.",
+    "edge": true
+   },
+   {
+    "name": "a server that is down for long gets few repeats",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "always",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 31,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "share",
+     "three"
+    ],
+    "feedback": "Too many, or too few, requests reached the server while it was down."
+   },
+   {
+    "name": "requests just inside the window count",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 10,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "window",
+     "share"
+    ]
+   },
+   {
+    "name": "requests a whole window ago do not count",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 9,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "window"
+    ],
+    "feedback": "Old requests still made room for a repeat.",
+    "edge": true
+   },
+   {
+    "name": "repeats a whole window ago no longer weigh",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 20,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "window",
+     "share"
+    ]
+   },
+   {
+    "name": "three services on top of each other and the last one is down",
+    "init": [
+     {
+      "$new": "Service",
+      "args": [
+       {
+        "$new": "Service",
+        "args": [
+         {
+          "$new": "Server",
+          "$as": "srv"
+         },
+         1000
+        ]
+       },
+       1000
+      ]
+     },
+     1000
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "always",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 43,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "layers",
+     "three"
+    ],
+    "feedback": "With services stacked, one call at the top reached the bottom too often."
+   },
+   {
+    "name": "a service in the middle that has no room for repeats does not pass the asking on",
+    "init": [
+     {
+      "$new": "Service",
+      "args": [
+       {
+        "$new": "Server",
+        "$as": "srv"
+       },
+       10
+      ]
+     },
+     100000
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       100
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       100
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       100
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       100
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       100
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       100
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "always",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       100
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect_any": [
+       27,
+       28,
+       29
+      ],
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "layers"
+    ],
+    "feedback": "The service in the middle had no room for a repeat, so the one above asked again, and together they sent more than 3 requests."
+   },
+   {
+    "name": "an outage behind two services, then recovery",
+    "init": [
+     {
+      "$new": "Service",
+      "args": [
+       {
+        "$new": "Service",
+        "args": [
+         {
+          "$new": "Server",
+          "$as": "srv"
+         },
+         1000
+        ]
+       },
+       1000
+      ]
+     },
+     1000
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "always",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "always",
+      "args": [
+       "ok"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       2
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 44,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "layers"
+    ]
+   },
+   {
+    "name": "a rejected request passes through all services unchanged",
+    "init": [
+     {
+      "$new": "Service",
+      "args": [
+       {
+        "$new": "Service",
+        "args": [
+         {
+          "$new": "Server",
+          "$as": "srv"
+         },
+         1000
+        ]
+       },
+       1000
+      ]
+     },
+     1000
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "bad"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect": "bad"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 41,
+      "on": "srv"
+     }
+    ],
+    "covers": [
+     "answers",
+     "layers"
+    ]
+   },
+   {
+    "name": "a service that could repeat only once still ends the asking",
+    "covers": [
+     "layers"
+    ],
+    "init": [
+     {
+      "$new": "Service",
+      "args": [
+       {
+        "$new": "Service",
+        "args": [
+         {
+          "$new": "Server",
+          "$as": "srv"
+         },
+         60
+        ]
+       },
+       60
+      ]
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "always",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       1
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect_any": [
+       17,
+       18,
+       19
+      ],
+      "on": "srv"
+     }
+    ],
+    "feedback": "With services stacked, one call at the top reached the bottom too often."
+   },
+   {
+    "name": "requests from just before a round number still count",
+    "covers": [
+     "window",
+     "share"
+    ],
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       59
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       60
+      ],
+      "expect": "ok"
+     },
+     {
+      "call": "count",
+      "args": [],
+      "expect": 10,
+      "on": "srv"
+     }
+    ],
+    "feedback": "Requests of the last moments were forgotten."
+   },
+   {
+    "name": "another caller's requests do not make room",
+    "init": [
+     {
+      "$new": "Server",
+      "$as": "srv"
+     },
+     60
+    ],
+    "steps": [
+     {
+      "call": "always",
+      "args": [
+       {
+        "$new": "Service",
+        "args": [
+         {
+          "$new": "Server",
+          "$as": "b"
+         },
+         60
+        ],
+        "$as": "other"
+       }
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "always",
+      "args": [
+       "ok"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "on": "other",
+      "expect": "ok"
+     },
+     {
+      "call": "then",
+      "args": [
+       "busy"
+      ],
+      "on": "srv"
+     },
+     {
+      "call": "call",
+      "args": [
+       0
+      ],
+      "expect_any": [
+       "busy",
+       "give_up"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [],
+      "on": "srv",
+      "expect": 1
+     }
+    ],
+    "covers": [
+     "share"
+    ],
+    "feedback": "Each `Caller` counts its own requests only."
+   }
+  ]
+ },
+ "reference_solution": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                break\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n",
+ "wrong_solutions": [
+  {
+   "why": "Sends a busy request again as long as the share allows, without a cap per request.",
+   "breaks": [
+    "three"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(1000):\n            self._forget(now)\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                break\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "Repeats a busy answer up to three times, with no limit on the share of repeats.",
+   "breaks": [
+    "share"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "Hands the server's own word 'busy' upwards after it has given up, so the caller above tries again.",
+   "breaks": [
+    "layers"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                break\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"busy\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "Repeats while the share so far is below one in ten, without counting the repeat it is about to send.",
+   "breaks": [
+    "share"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            if repeat and self.repeats * 10 >= len(self.sent):\n                break\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "Keeps two plain counters for all time.",
+   "breaks": [
+    "window"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                break\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "Allows one repeat for every ten calls, counting calls instead of requests.",
+   "breaks": [
+    "share"
+   ],
+   "code": "class Caller:\n    def __init__(self, server, window):\n        self.server, self.window = server, window\n        self.calls, self.retries = [], []\n    def call(self, now):\n        self.calls = [t for t in self.calls if t > now - self.window] + [now]\n        self.retries = [t for t in self.retries if t > now - self.window]\n        answer = self.server.call(now)\n        for _ in range(2):\n            if answer != \"busy\" or (len(self.retries) + 1) * 10 > len(self.calls):\n                break\n            self.retries.append(now)\n            answer = self.server.call(now)\n        return \"give_up\" if answer == \"busy\" else answer\n"
+  },
+  {
+   "why": "Repeats everything that is not ok.",
+   "breaks": [
+    "answers"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                break\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer == \"ok\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "Gives up after three requests, but answers 'busy' when it has no room for a repeat, so the caller above goes on asking.",
+   "breaks": [
+    "layers"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                return \"busy\" if attempt == 1 else \"give_up\"\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "Hands 'busy' upwards when the share rule stops the third request, although it has already repeated once.",
+   "breaks": [
+    "layers"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                return 'busy' if attempt == 2 else 'give_up'\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "Counts in fixed blocks of time and forgets everything when a new block begins.",
+   "breaks": [
+    "window"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = deque()  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                break\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] // self.window != now // self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  },
+  {
+   "why": "All callers share one history.",
+   "breaks": [
+    "share"
+   ],
+   "code": "from collections import deque\n\n\nclass Caller:\n    history = {}\n    def __init__(self, server, window):\n        self.server = server\n        self.window = window\n        self.sent = Caller.history.setdefault(window, deque())  # (time, was it a repeat)\n        self.repeats = 0\n\n    def call(self, now):\n        repeat = False\n        for attempt in range(3):\n            self._forget(now)\n            if repeat and (self.repeats + 1) * 10 > len(self.sent) + 1:\n                break\n            self.sent.append((now, repeat))\n            self.repeats += repeat\n            answer = self.server.call(now)\n            if answer != \"busy\":\n                return answer\n            repeat = True\n        return \"give_up\"\n\n    def _forget(self, now):\n        while self.sent and self.sent[0][0] <= now - self.window:\n            self.repeats -= self.sent.popleft()[1]\n"
+  }
+ ],
+ "takeaway": "Limiting retries per request does not limit load: it multiplies it by the limit, and layers multiply each other. Bound retries as a share of all traffic too, and make 'I gave up' different from 'try again' in every interface between layers.",
+ "explanation": "**The tempting way** is three tries for every request. It helps against a single bad moment. When the bottom server is down, 1000 requests become 3000. With three such layers, one user action reaches the bottom up to 27 times, at the moment it has no capacity at all.\n\n**Why the solution works.** Two limits do different jobs. Three tries bound what one request costs. The one-in-ten rule bounds what all requests cost together: at most one request in ten is a repeat, however many fail, so the server sees at most about 1.1 times the normal load. And a caller that stops answers `give_up`. If it passed `busy` upward, the layer above would do its own three tries around yours.\n\n**Another design** is a circuit breaker, which stops all requests after many failures. It protects more, and needs a way to find out that the server is back.\n\n**Still missing for production:** pauses with random jitter before a repeat, only repeating operations that are safe to repeat, and a deadline for the whole call.",
+ "lesson": {
+  "pattern": {
+   "text": "**Retry budget.** Retries are paid from a budget that is a fraction of the ordinary traffic, in addition to a small cap per request.",
+   "sources": [
+    "sre-ch21"
+   ]
+  },
+  "insight": {
+   "text": "The answer a layer gives upward is part of its retry policy. A failure must say whether trying again can help, or every layer will find out for itself.",
+   "sources": [
+    "sre-ch21"
+   ]
+  },
+  "invariant": {
+   "text": "After every repeat, repeats are at most a tenth of the requests then in the window, and no call sends more than three. A layer that used up its tries answers with the word nobody repeats, so the layers above add nothing."
+  },
+  "limits": {
+   "text": "Suits many small requests to a shared dependency. A caller with very little traffic gets almost no repeats from a share limit and may need a small minimum. It does nothing for requests that must not be done twice; those need an idempotency key first."
+  },
+  "context": [
+   {
+    "claim": "Google's book describes a budget of up to three attempts per request together with a per-client ratio of retries below 10%, and an 'overloaded; don't retry' answer so that only the layer directly above the rejecting one retries.",
+    "basis": "documented",
+    "sources": [
+     "sre-ch21"
+    ]
+   },
+   {
+    "claim": "The same book names retries as a way in which overload spreads, and also advises randomised exponential backoff, which this exercise leaves out.",
+    "basis": "documented",
+    "sources": [
+     "sre-ch22"
+    ]
+   },
+   {
+    "claim": "Chapter 21 lets an overloaded answer be retried at once, because another server will probably take it, while chapter 22 says always to back off: the advice depends on whether the retry goes elsewhere.",
+    "basis": "inferred",
+    "sources": [
+     "sre-ch21",
+     "sre-ch22"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "sre-ch21",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Handling Overload",
+   "author": "Google (O'Reilly, 2017); Alejandro Forero Cuervo",
+   "locator": "chapter 21",
+   "url": "https://sre.google/sre-book/handling-overload/#deciding-to-retry-4ksZczHj",
+   "why": "The two retry budgets and how much traffic each allows. Earlier in the chapter: client-side throttling, a companion technique."
+  },
+  {
+   "id": "sre-ch22",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Addressing Cascading Failures",
+   "author": "Google (O'Reilly, 2017); Mike Ulrich",
+   "locator": "chapter 22",
+   "url": "https://sre.google/sre-book/addressing-cascading-failures/#retires",
+   "why": "How retries turn an overload into a cascading failure, and what else to do about it."
+  }
+ ],
+ "provenance": {
+  "repo": "Google SRE book",
+  "sources": [
+   {
+    "ref": "sre-ch21"
+   },
+   {
+    "ref": "sre-ch22"
+   }
+  ],
+  "abstraction": "Kept: a per-request cap, a per-client retry share and the separate 'do not retry' answer across layers. Simplified away: backoff, several backends, criticality and deadlines.",
+  "introduced": [
+   "The four answer words",
+   "The window length and its boundary",
+   "Immediate repeats",
+   "The exact integer form of one in ten"
+  ]
+ },
+ "no_harder": "Pauses between tries, priorities and deadlines were considered. Each adds a rule beside the two limits without breaking the way they are kept."
+}

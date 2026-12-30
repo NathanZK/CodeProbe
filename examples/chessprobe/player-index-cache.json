@@ -1387,5 +1387,70 @@
     "abstraction": "Keeps the per-account generation, the shared build and the order of commit and invalidation. Threads became asyncio tasks; transactions, idle expiry, the capacity limit and metrics are gone.\n\nIn ChessProbe, `getOrBuild` in `PositionSimilarityCache` and `DynamicSimilarityCache` does this with an `AtomicLong` and a monitor per account. `DerivedProcessingCoordinator.invalidateSimilarityCachesAfterCommit` delays the invalidation until the transaction has committed, for the same reason that `add_game` saves first. The real code runs on threads, so an invalidation can still slip in between comparing the generation and storing the entry. That is why each entry also carries its generation, which is compared again on every read. `DynamicSimilarityCache` also limits the number of accounts and drops idle ones."
   },
   "variant_of": "stale-index-build-after-import",
-  "adds": "several reads share one build, and imports never wait for a build"
+  "adds": "several reads share one build, and imports never wait for a build",
+  "topics": [
+    {
+      "id": "caching",
+      "because": [
+        "after a read and an import overlap, the next read is current",
+        "an empty index is remembered"
+      ]
+    },
+    {
+      "id": "request-coalescing",
+      "because": [
+        "three overlapping reads share one build"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Generation-checked cache filling, combined with single flight. A counter per key goes up on each invalidation, and a value is stored only if the counter did not move while it was built. A lock per key makes overlapping readers share the build."
+    },
+    "insight": {
+      "text": "An invalidation can only remove what is there. A build in flight is not there yet, so the invalidation has to leave a trace that the build can check afterwards."
+    },
+    "invariant": {
+      "text": "Every stored index was built from a generation that was still current when it was stored, and each finished save raises the generation and removes the entry. So a stored index contains all games whose `add_game` had finished, and a call that starts later gets at least those."
+    },
+    "limits": {
+      "text": "This works because all writes go through this object and there is no await between compare and store. With threads, keep the generation with the entry and check it on reading. With several servers each cache needs to hear of writes, or the version must live in the shared store.",
+      "sources": [
+        "cache"
+      ]
+    },
+    "context": [
+      {
+        "claim": "ChessProbe's cache has a generation per account: an index whose build started under an older one goes to its caller and is not kept, and builds for one account are serialised.",
+        "basis": "documented",
+        "sources": [
+          "cache"
+        ]
+      },
+      {
+        "claim": "A later fix made each committed batch of derived data invalidate both similarity caches; before it, only an unused helper did so.",
+        "basis": "documented",
+        "sources": [
+          "fix"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "cache",
+      "kind": "file",
+      "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicSimilarityCache.kt",
+      "symbol": "getOrBuild",
+      "title": "The similarity index cache",
+      "why": "The generation check, the lock per account and the check again on every read."
+    },
+    {
+      "id": "fix",
+      "kind": "commit",
+      "commit": "ce6e8ce",
+      "title": "Make background jobs recoverable and bounded",
+      "why": "Includes where invalidation was wired to the commit of new data."
+    }
+  ]
 }

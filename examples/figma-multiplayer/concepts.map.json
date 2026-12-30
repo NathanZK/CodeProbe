@@ -1,0 +1,280 @@
+{
+ "repo": "Figma multiplayer",
+ "kind": "article",
+ "references": [
+  {
+   "id": "figma-mp",
+   "kind": "article",
+   "title": "How Figma's multiplayer technology works",
+   "author": "Evan Wallace (Figma co-founder)",
+   "locator": "whole post, 16 October 2019",
+   "url": "https://www.figma.com/blog/how-figmas-multiplayer-technology-works/",
+   "why": "A production design for live co-editing: per-property last-writer-wins, unacknowledged edits, trees, ordering, undo."
+  },
+  {
+   "id": "figma-order",
+   "kind": "article",
+   "title": "Realtime editing of ordered sequences",
+   "author": "Evan Wallace",
+   "locator": "whole post, 6 March 2017",
+   "url": "https://www.figma.com/blog/realtime-editing-of-ordered-sequences/",
+   "why": "Fractional indexing, its stated drawbacks, and why OT was not used."
+  },
+  {
+   "id": "figma-journal",
+   "kind": "article",
+   "title": "Making multiplayer more reliable",
+   "author": "Darren Tsung (Figma)",
+   "locator": "whole post, 20 October 2022",
+   "url": "https://www.figma.com/blog/making-multiplayer-more-reliable/",
+   "why": "Checkpoints plus a sequence-numbered journal, and a lock so that only one server writes it."
+  },
+  {
+   "id": "figma-code",
+   "kind": "article",
+   "title": "Building Figma's code layers (German edition)",
+   "author": "Figma",
+   "locator": "published 25 June 2025 according to the page metadata",
+   "url": "https://www.figma.com/de-de/blog/building-figmas-code-layers/",
+   "why": "Figma's own later move to Eg-walker for text in code files, where per-property overwriting is not enough.",
+   "access": "The English address now redirects to a different article; this link is the German translation."
+  },
+  {
+   "id": "evan-frac",
+   "kind": "article",
+   "title": "CRDT: Fractional Indexing",
+   "author": "Evan Wallace",
+   "locator": "12 November 2022",
+   "url": "https://madebyevan.com/algos/crdt-fractional-indexing/",
+   "why": "The server-free variant with random jitter, and the limits of floating point and interleaving."
+  },
+  {
+   "id": "move-paper",
+   "kind": "paper",
+   "title": "A highly-available move operation for replicated trees",
+   "author": "Kleppmann, Mulligan, Gomes, Beresford",
+   "locator": "IEEE TPDS 33(7), 2021, sections 1-2",
+   "url": "https://martin.kleppmann.com/papers/move-op.pdf",
+   "why": "Why concurrent moves create cycles or duplicates, shown in Google Drive and Dropbox, and a proven algorithm."
+  },
+  {
+   "id": "fugue",
+   "kind": "paper",
+   "title": "The Art of the Fugue: Minimizing Interleaving in Collaborative Text Editing",
+   "author": "Weidner, Kleppmann",
+   "locator": "arXiv 2305.00583 v3, abstract",
+   "url": "https://arxiv.org/abs/2305.00583",
+   "why": "Why merged concurrent insertions can interleave in many CRDT and OT algorithms."
+  }
+ ],
+ "topics": [
+  {
+   "id": "sync",
+   "name": "How multiplayer works (2019)",
+   "domain": "Concurrency",
+   "explored": "yes"
+  },
+  {
+   "id": "ordering",
+   "name": "Editing ordered sequences (2017 and 2022)",
+   "domain": "Concurrency",
+   "explored": "yes"
+  },
+  {
+   "id": "reliability",
+   "name": "Making multiplayer more reliable (2022)",
+   "domain": "Reliability",
+   "explored": "yes"
+  },
+  {
+   "id": "later",
+   "name": "Code layers (2025) and the two papers used as checks",
+   "domain": "Concurrency",
+   "explored": "partly",
+   "note": "Read for the claims they check, not in full."
+  }
+ ],
+ "concepts": [
+  {
+   "id": "property-lww",
+   "name": "Last writer wins, per property, ordered by the server",
+   "topic": "sync",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "The server keeps the last value it received for each property of each object; changes to different properties do not collide. One value survives a collision whole, so concurrent text edits lose one side. Keeping whole objects instead would lose unrelated changes. Limit stated by the post: simultaneous edits of one text value. Superseded for code text: figma-code uses an event-graph algorithm.",
+   "sources": [
+    {
+     "ref": "figma-mp",
+     "note": "Syncing object properties: server order replaces timestamps"
+    },
+    {
+     "ref": "figma-code",
+     "note": "whole post: where Figma found per-property overwriting not enough"
+    }
+   ]
+  },
+  {
+   "id": "pending-edits",
+   "name": "Show your own unacknowledged change",
+   "topic": "sync",
+   "importance": 3,
+   "prerequisites": [
+    "property-lww"
+   ],
+   "summary": "A client applies its edit at once. Until the server answers, incoming values for the same property are older in server order and must not be shown, or the screen flickers back. If the server can refuse a change, the hidden value is needed again. Inferred: the post says discard; keeping the confirmed value separately is what makes refusal safe.",
+   "sources": [
+    {
+     "ref": "figma-mp",
+     "note": "Syncing object properties: discarding conflicting server changes"
+    },
+    {
+     "ref": "figma-mp",
+     "note": "Syncing trees of objects: refused reparenting"
+    }
+   ]
+  },
+  {
+   "id": "client-ids-offline",
+   "name": "Ids made by clients, offline replay",
+   "topic": "sync",
+   "importance": 1,
+   "prerequisites": [],
+   "summary": "Creation works offline because ids contain a client number. On reconnect the client loads a fresh copy and reapplies its offline edits.",
+   "sources": [
+    {
+     "ref": "figma-mp",
+     "note": "Syncing object creation and removal; Background context: ids and reconnection"
+    }
+   ],
+   "no_exercise": "Concatenating a client number to a counter is one line; replay is part of pending-edits."
+  },
+  {
+   "id": "tombstone-free-delete",
+   "name": "Deletion keeps its undo data in the client",
+   "topic": "sync",
+   "importance": 1,
+   "prerequisites": [],
+   "summary": "The server forgets deleted objects; whoever deleted them holds what undo needs, so documents do not grow for ever. Trade-off: smaller documents against who can restore.",
+   "sources": [
+    {
+     "ref": "figma-mp",
+     "note": "Syncing object creation and removal: design choice"
+    }
+   ],
+   "no_exercise": "A consequence to mention in undo, not a mechanism."
+  },
+  {
+   "id": "concurrent-reparent",
+   "name": "Moves that would form a cycle",
+   "topic": "sync",
+   "importance": 3,
+   "prerequisites": [
+    "property-lww"
+   ],
+   "summary": "Two moves that are each valid can together make two objects each other's parent. The server refuses the second; a client may see the cycle briefly. Delete-and-recreate would instead lose concurrent edits or duplicate the subtree. Contradiction in approach: the server-authority design rejects and accepts a temporary disappearance; the paper orders all moves and skips the unsafe ones without a server.",
+   "sources": [
+    {
+     "ref": "figma-mp",
+     "note": "Syncing trees of objects: parent stored on the child, server rejects cycles"
+    },
+    {
+     "ref": "move-paper",
+     "note": "sections 1-2: cycles and duplicates, decentralised solution"
+    }
+   ]
+  },
+  {
+   "id": "fractional-index",
+   "name": "Order as sortable keys between neighbours",
+   "topic": "ordering",
+   "importance": 3,
+   "prerequisites": [],
+   "summary": "Each child stores a position; inserting takes a key between two neighbours, so one record changes. Floats run out after about 50 inserts into one gap; equal keys leave no room; parent and position must change together.",
+   "sources": [
+    {
+     "ref": "figma-order",
+     "note": "Fractional indexing: benefits and drawbacks"
+    },
+    {
+     "ref": "figma-mp",
+     "note": "Syncing trees of objects: one atomic property"
+    },
+    {
+     "ref": "evan-frac",
+     "note": "algorithm and limits: precision, jitter"
+    }
+   ]
+  },
+  {
+   "id": "interleaving",
+   "name": "Concurrent runs interleave",
+   "topic": "ordering",
+   "importance": 2,
+   "prerequisites": [
+    "fractional-index"
+   ],
+   "summary": "Two people inserting several items at one place can end up alternating. Acceptable for shapes, not for text. Conflict: the 2017 post says OT linearises concurrent insertions instead of interleaving; the Fugue paper says many OT algorithms interleave too. Weigh the paper (formal definition, later, peer-reviewed venue not checked).",
+   "sources": [
+    {
+     "ref": "figma-order",
+     "note": "drawbacks: accepted for design files"
+    },
+    {
+     "ref": "fugue",
+     "note": "abstract; appendix heading A.1.3 Jupiter forward interleaving: also affects many text CRDTs and OT"
+    },
+    {
+     "ref": "evan-frac",
+     "note": "drawbacks: not for text"
+    }
+   ],
+   "no_exercise": "A property to explain; preventing it is research-level (FugueMax)."
+  },
+  {
+   "id": "collaborative-undo",
+   "name": "Undo in a shared document",
+   "topic": "sync",
+   "importance": 3,
+   "prerequisites": [
+    "property-lww"
+   ],
+   "summary": "Undo must not mean 'put back what I had'. Each undo records what it replaces, so undoing several steps and redoing them leaves the document as it was, including other people's later changes.",
+   "sources": [
+    {
+     "ref": "figma-mp",
+     "note": "Implementing undo: the principle"
+    }
+   ]
+  },
+  {
+   "id": "journal-checkpoint",
+   "name": "Checkpoint plus sequence-numbered journal",
+   "topic": "reliability",
+   "importance": 2,
+   "prerequisites": [
+    "property-lww"
+   ],
+   "summary": "Snapshots are expensive, so changes go to a log between them; recovery replays entries newer than the snapshot. Batched entries may overlap the snapshot, harmless only because reapplying last-writer-wins changes is idempotent. Inferred: overlap would be unsafe for non-idempotent operations.",
+   "sources": [
+    {
+     "ref": "figma-journal",
+     "note": "Introducing the journal; Changes, batched: sequence ranges"
+    }
+   ]
+  },
+  {
+   "id": "single-writer-lock",
+   "name": "One server instance per document",
+   "topic": "reliability",
+   "importance": 2,
+   "prerequisites": [],
+   "summary": "Two servers holding the same file would write conflicting histories. Each journal write is conditional on the current lock id. Same mechanism as fencing in the locking map (link rather than duplicate).",
+   "sources": [
+    {
+     "ref": "figma-journal",
+     "note": "Managing conflicting writes: conditional write on lock UUID"
+    }
+   ]
+  }
+ ]
+}

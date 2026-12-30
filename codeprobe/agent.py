@@ -25,6 +25,13 @@ EXTEND = (
     "Publish only exercises that teach something the library does not have yet; stop when you find no more, and say what you left out. "
     "Never modify the user's repositories. Put working files in the current directory."
 )
+STUDY = (
+    "Research this for CodeProbe and turn it into exercises: {subject}\n"
+    "It is a book, an article or only the name of a topic. First read the CodeProbe guide (`{cli} guide`, or the get_guide tool) "
+    "and follow its section 'Books, articles and topics'. Open the sources themselves; a name or a summary is not knowledge. "
+    "Save a concept map with every reference you opened, then write, validate and publish exercises for the concepts that make a good problem, "
+    "and settle for each whether it goes further. A few good ones are enough; say what you left out. Put working files in the current directory."
+)
 HARDER = (
     "The user asks for a harder version of the CodeProbe exercise {exercise}. First read the CodeProbe guide "
     "(`{cli} guide`, or the get_guide tool) and follow its section 'A harder version'. If one change to its world makes a problem worth solving, write and publish it. "
@@ -58,7 +65,7 @@ def start(session):
     session_id = session["id"]
     work = store.home() / "work" / str(session_id)
     work.mkdir(parents=True, exist_ok=True)
-    paths = [r["path"] for r in store.repos()]
+    paths = [r["path"] for r in store.repos() if r["path"]]
     command = [part for a in cfg["command"] for part in
                (paths if a == "{repos}" else [a.replace("{prompt}", session_prompt(session)).replace("{python}", sys.executable)])]
     log = open(work / "agent.log", "wb")

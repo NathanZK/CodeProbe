@@ -20,7 +20,10 @@ def errors(ex, **options):
 def test_the_example_in_the_guide_is_valid(lease):
     guide = (Path(exercises.__file__).parent / "guide.md").read_text()
     ex = json.loads(re.findall(r"```json\n(.*?)```", guide, re.S)[0])
-    report = exercises.validate(ex | {"concepts": lease["concepts"], "provenance": lease["provenance"]})
+    for r in ex["references"]:
+        if r["id"] == "budget-commit":  # the guide's repository is invented, so its commit is replaced by a real one
+            r["commit"] = lease["provenance"]["commit"]
+    report = exercises.validate(ex | {"concepts": lease["concepts"], "provenance": lease["provenance"] | {"introduced": ex["provenance"]["introduced"]}})
     assert report["ok"], report
     assert all(w["caught_by"] for w in report["wrong_solutions"])
 

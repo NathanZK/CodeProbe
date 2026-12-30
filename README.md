@@ -1,6 +1,6 @@
 # CodeProbe
 
-LeetCode-style practice with exercises derived from your own repositories. Any coding agent chooses and writes the exercises.
+LeetCode-style practice with exercises derived from your own repositories, and from books, articles and topics you want to learn. Any coding agent chooses and writes the exercises.
 CodeProbe validates them, runs your Python in a sandbox, grades it, and keeps your history. It never calls a model and needs no API key.
 
 ## Start
@@ -18,7 +18,10 @@ make run
 Open http://localhost:8321, connect a local git repository, and press **Start a practice session**.
 
 The first page suggests what to do next and why. After you pass, you see what to take along, a solution to compare with, and the next exercise.
-**Topics** groups the exercises by idea across your repositories; below that are the unexplored areas and a prompt with which any agent can extend the library.
+**Topics** is a list of names you could search for, such as *Leases* or *Pagination*, across all your sources. An exercise can have several, and each opens the list of its exercises.
+Below that is what each source covers, what is unexplored, and a prompt with which any agent can extend the library.
+**Similar problems** share the reasoning, not the wording, and say what to compare. The *Solution* tab explains the idea, where it applies and where not, and why it exists in the original,
+with links to the source. It opens when you solve the exercise or ask for it. On an unsolved exercise the topics are folded, because their name can give the approach away.
 Many exercises go further: a *harder version* changes one thing about the world of the same problem, so that the first solution no longer works. It is labelled with the family it continues, such as *Who Waits for Whom? II*.
 The agent that writes an exercise also settles this: it writes the harder version, or says why the problem is complete. You can open either one at any time, solved or not, with help or without.
 Some exercises are tagged *debugging*: the program is there, and one fault has to be found.
@@ -61,8 +64,11 @@ The contract for agents is [codeprobe/guide.md](codeprobe/guide.md), also printe
 | `history [id]` | attempts and results |
 | `repo [path]` | connect a repository, or list them |
 | `commits REPO [--path FILE] [--show HASH]` | read a connected repository's history |
-| `coverage [REPO]` | the library by topic: concepts, exercises, unexplored areas |
-| `concepts FILE` | save a repository's concept map |
+| `coverage [SOURCE]` | the library by source and area: concepts, exercises, what is unexplored |
+| `topics` | the list of topics |
+| `concepts FILE` | save the concept map of a repository, book, article or topic |
+| `correct ID FILE` | repair a wrong sentence in a text that opens with the solution. The learner sees the old wording and the reason |
+| `annotate ID FILE` | add topics, similar problems, a lesson or references to a published exercise. The problem itself does not change |
 | `validate FILE`, `publish FILE...` | check an exercise; check and add one or many. What is already in your library stays as it is |
 | `publish FILE --replace` | overwrite one published exercise, only when you ask for it. Its history stays |
 | `assign ID --reason TEXT` | answer the session with an existing exercise |
@@ -73,6 +79,9 @@ The contract for agents is [codeprobe/guide.md](codeprobe/guide.md), also printe
 
 [examples/](examples) has exercises made from CodeProbe itself, ChessProbe and simple-mq. Connect the repository, save its `concepts.map.json` with `concepts`,
 then `publish` the files. Without the repository, use `publish --unverified`. Adding them never changes an exercise you already have.
+
+To study a book, an article or a topic, type it under *Sources* on the first page and give the prompt to an agent. How that works, and how to tell what a source says from what an
+author added, is in [docs/sources.md](docs/sources.md).
 
 Exercises made from your private repositories stay in `~/.codeprobe`; nothing puts them into this repository.
 
@@ -100,6 +109,9 @@ that ranks each concept. Passing hidden cases is evidence of practice, not proof
 ## More
 
 - [docs/design.md](docs/design.md): decisions, alternatives, security model, limits
+- [docs/sources.md](docs/sources.md): repositories, books, articles and topics; what a learner can trace
+- [docs/topics.md](docs/topics.md): the list of topics, and when two problems are similar
+- [docs/concept-mapping.md](docs/concept-mapping.md): how concepts are found, what was missed, and why Graphify is not used
 - [docs/progressive-difficulty.md](docs/progressive-difficulty.md): harder versions of the same problem: why, when, and what was tested
 - [docs/verification.md](docs/verification.md): what was run, and what was not
 - [docs/acceptance-chessprobe.md](docs/acceptance-chessprobe.md): a full run on a large real repository

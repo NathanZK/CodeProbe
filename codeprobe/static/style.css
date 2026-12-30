@@ -84,6 +84,8 @@ td a { font-weight: 550; color: var(--text); }
 .steps { font-family: var(--mono); font-size: 12.5px; background: var(--raised); border-radius: 6px; padding: 8px 12px; overflow-x: auto; }
 .steps > div { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 0; }
 .verdict { font-size: 18px; font-weight: 650; }
+.body h4 { font-size: 13.5px; margin: 14px 0 4px; }
+pre.file { position: relative; max-height: 360px; white-space: pre; }
 .error-text { color: var(--bad); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .solve { display: block; height: auto; } .pane { margin-bottom: 8px; } .right { display: block; } .right .pane { height: 420px; } .gutter { display: none; } }
 .casebar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
@@ -111,5 +113,5 @@ td a { font-weight: 550; color: var(--text); }
   header { flex-wrap: wrap; height: auto; gap: 6px 12px; padding: 8px 12px; }
   .page { padding: 18px 12px 40px; }
   th, td { padding: 8px; }
-  .filters + table th:nth-child(3), .filters + table td:nth-child(3), .filters + table th:nth-child(4), .filters + table td:nth-child(4) { display: none; }
+  .filters + table th:nth-child(3), .filters + table td:nth-child(3) { display: none; }
 }

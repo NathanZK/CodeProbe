@@ -32,11 +32,15 @@ def public_exercise(ex):
             "variant_of", "harder", "adds", "generated_by", "time_limit_s", "memory_mb")
     everything = learning.submissions()
     subs = [s for s in everything if s["exercise_id"] == ex["id"]]
-    # The author's notes explain the mechanism, so they open with the solution.
-    origin = {**ex["provenance"], "abstraction": None, "sources": [{"file": s["file"], "symbol": s["symbol"]} for s in ex["provenance"]["sources"]]}
+    # The author's notes explain the mechanism, so they open with the solution. So does every reference that only the lesson names.
+    origin = {"repo": ex["provenance"]["repo"], "commit": ex["provenance"].get("commit"), "abstraction": None,
+              "sources": [{k: v for k, v in s.items() if k != "note"} for s in ex["provenance"]["sources"]]}
+    named = {s.get("ref") for s in ex["provenance"]["sources"]}
+    references = [{k: r[k] for k in ("id", "kind", "title", "author", "locator", "url", "access") if k in r} for r in ex.get("references", []) if r["id"] in named]
     # Names for the input fields of a function exercise, taken from the signature the user already sees.
     params = next(([a.arg for a in n.args.args] for n in ast.parse(ex["starter_code"]).body
                    if ex["entry"]["kind"] == "function" and getattr(n, "name", None) == ex["entry"]["name"]), [])
+    library = {e["id"]: e for e in store.exercises()}
     original = None
     if ex.get("harder") and store.exercise_path(ex["variant_of"]).exists():
         before = [s for s in everything if s["exercise_id"] == ex["variant_of"]]
@@ -46,10 +50,15 @@ def public_exercise(ex):
     further = learning.further(ex)
     if further["none"] and not solution_open:
         further["none"] = True  # there is a reason, but it may name the approach
-    return {**{k: ex[k] for k in keep if k in ex}, "original": original, "numbered": learning.numbered(ex, {e["id"]: e for e in store.exercises()}), "further": further, "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
+    return {**{k: ex[k] for k in keep if k in ex}, "original": original, "numbered": learning.numbered(ex, library), "further": further,
+            "similar": learning.similar(ex["id"], library), "topics": topic_names(ex), "references": references, "params": params, "provenance": origin, "support_code": ex.get("support_code", ""), "concurrent": ex.get("concurrent", False),
             "examples": ex["tests"]["public"], "hidden_count": len(ex["tests"]["hidden"]),
             "hints": ex["hints"][:shown], "hint_count": len(ex["hints"]), "status": learning.exercise_status(subs),
             "solution_open": solution_open}
+
+
+def topic_names(ex):
+    return [{"id": t["id"], "name": t["name"]} for mine in ex.get("topics", []) for t in learning.TOPICS if t["id"] == mine["id"]]
 
 
 def session_view():
@@ -107,16 +116,10 @@ def attempt(exercise_id, body, kind):
 
 def after(ex):
     """What to take along from a solved exercise, and where to go."""
-    found = learning.library()
-    by_id = {e["id"]: e for e in found}
-    # Harder versions of one problem are offered as that. "Next" and "same idea" mean a different problem.
-    root = {i: [i, *learning.originals(e, by_id)][-1] for i, e in by_id.items()}
-    family = {i for i in root if root[i] == root[ex["id"]]}
-    following = learning.next_up(family)
-    idea = next(e["idea"] for e in found if e["id"] == ex["id"])
-    skip = family | {following and following["exercise"]["id"]}
-    return {"objectives": ex["learning_objectives"], "takeaway": ex.get("takeaway"), "next": following, "idea": idea,
-            "related": [e for e in found if idea and e["idea"] == idea and e["id"] not in skip][:3]}
+    # Harder versions of one problem are offered as that. "Next" and "similar" mean a different problem.
+    exercises = {e["id"]: e for e in store.exercises()}
+    return {"objectives": ex["learning_objectives"], "takeaway": ex.get("takeaway"), "next": learning.next_up(learning.family(ex["id"], exercises)),
+            "similar": learning.similar(ex["id"], exercises)}
 
 
 def hint(exercise_id, body):
@@ -131,7 +134,28 @@ def solution(exercise_id, body):
     ex = store.exercise(exercise_id)
     if not public_exercise(ex)["solution_open"]:
         store.add_help(exercise_id, "solution")
-    return {"code": ex["reference_solution"], "explanation": ex["explanation"], "takeaway": ex.get("takeaway"), "requirements": ex.get("requirements", []), "provenance": ex["provenance"]}
+    rules = {r["id"]: r["text"] for r in ex.get("requirements", [])}
+    because = {t["id"]: [rules.get(b, b) for b in t["because"]] for t in ex.get("topics", [])}
+    return {"code": ex["reference_solution"], "explanation": ex["explanation"], "takeaway": ex.get("takeaway"), "requirements": ex.get("requirements", []), "provenance": ex["provenance"],
+            "corrections": ex.get("corrections", []), "lesson": ex.get("lesson"), "references": ex.get("references", []), "topics": [{**t, "because": because[t["id"]]} for t in topic_names(ex)]}
+
+
+def opened(exercise_id, kind, which, body):
+    """The original behind an exercise: a file at its commit, or a commit with its diff. Only what the exercise lists can be read."""
+    ex = store.exercise(exercise_id)
+    if not public_exercise(ex)["solution_open"]:
+        raise store.UserError("The original opens together with the solution, because it shows the approach.")
+    p = ex["provenance"]
+    listed = p["sources"][int(which):int(which) + 1] if kind == "source" else [r for r in ex.get("references", []) if r["id"] == which]
+    if not listed or not {"file", "commit"} & set(listed[0]):
+        raise store.UserError("This exercise lists no such file or commit.")
+    item = listed[0]
+    root = next((r["path"] for r in store.repos() if r["name"] == p["repo"] and r["path"]), None)
+    if not root:
+        raise store.UserError(f"The repository {p['repo']} is not connected on this computer, so the original cannot be shown.")
+    if "file" in item:
+        return {"title": f"{item['file']} at {p['commit'][:10]}", **store.source_text(root, p["commit"], item["file"], item["symbol"])}
+    return {"title": f"commit {item['commit'][:10]}", "text": store.commits(p["repo"], show=item["commit"]), "line": 1, "url": store.github(root, f"commit/{item['commit']}")}
 
 
 def with_case(ex, result):
@@ -183,13 +207,22 @@ def progress(body):
 
 
 def topics(body):
-    """The library by topic. Summaries and source notes describe the mechanism, so only names are shown."""
+    """The vocabulary, and what each source offers. Summaries and source notes describe the mechanism, so only names are shown."""
     found = learning.coverage()
     for r in found:
         r["prompt"] = agent.prompt(agent.EXTEND, repo=r["repo"])
+        r["references"] = [{k: x[k] for k in ("title", "author", "locator", "url", "access") if k in x} for x in r["references"]]
         for t in r["topics"]:
-            t["concepts"] = [{k: c[k] for k in ("id", "name", "idea", "prerequisites", "no_exercise", "exercises", "also_in") if k in c} for c in t["concepts"]]
-    return found
+            t["concepts"] = [{k: c[k] for k in ("id", "name", "prerequisites", "no_exercise", "exercises", "also_in") if k in c} for c in t["concepts"]]
+    return {"topics": learning.TOPICS, "sources": found}
+
+
+def study(body):
+    """A prompt with which any agent researches a book, an article or a topic. It is copied, not started."""
+    subject = str(body.get("subject", "")).strip()
+    if not 3 <= len(subject) <= 500:
+        raise store.UserError("Name a book, an article with its address, or a topic, in at most 500 characters")
+    return {"prompt": agent.prompt(agent.STUDY, subject=subject)}
 
 
 ID = r"/api/exercises/([a-z0-9-]+)"
@@ -201,15 +234,18 @@ ROUTES = [
     ("POST", ID + "/submit", lambda i, b: attempt(i, b, "submit")),
     ("POST", ID + "/hint", hint),
     ("POST", ID + "/solution", solution),
+    ("GET", ID + r"/(source)/(\d{1,3})", opened),
+    ("GET", ID + r"/(reference)/([a-z0-9-]+)", opened),
     ("GET", r"/api/progress", progress),
     ("GET", r"/api/topics", topics),
+    ("POST", r"/api/study", study),
     ("GET", r"/api/next", lambda b: learning.next_up()),
     ("GET", r"/api/session", lambda b: session_view()),
     ("POST", r"/api/session", new_session),
     ("POST", r"/api/session/cancel", cancel_session),
     # The full report names hidden cases and quotes the reference, so the browser gets only the outcome.
     ("POST", r"/api/inbox", lambda b: [{k: r[k] for k in ("file", "published", "errors") if k in r} for r in exercises.import_inbox()]),
-    ("GET", r"/api/repos", lambda b: [{k: r.get(k) for k in ("name", "path", "head", "problem", "commits_since_analysis")}
+    ("GET", r"/api/repos", lambda b: [{k: r.get(k) for k in ("name", "kind", "path", "head", "problem", "commits_since_analysis")}
                                       | {"concepts": len((r["concept_map"] or {}).get("concepts", []))} for r in store.repos()]),
     ("POST", r"/api/repos", lambda b: {"connected": store.add_repo(str(b.get("path", "")))}),
 ]

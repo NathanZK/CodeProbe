@@ -904,7 +904,7 @@
  "reference_solution": "import heapq\n\n\nclass Clock:\n    def __init__(self):\n        self.now, self.sets = 0, 0\n        self.alarms = {}\n        self.queue = []\n\n    def after(self, delay: int, name: str, repeat: \"int | None\") -> int:\n        \"\"\"Set an alarm. Return its number.\"\"\"\n        number = len(self.alarms) + 1\n        self.alarms[number] = (name, repeat)\n        self._set(self.now + delay, number)\n        return number\n\n    def _set(self, due, number):\n        self.sets += 1\n        heapq.heappush(self.queue, (due, self.sets, number))\n\n    def cancel(self, number: int) -> bool:\n        \"\"\"Stop an alarm. Return whether it would have rung again.\"\"\"\n        if not self.alarms.get(number):\n            return False\n        self.alarms[number] = None\n        return True\n\n    def move(self, seconds: int) -> list:\n        \"\"\"Move the time forward. Return [time, name] for every ring.\"\"\"\n        until, rang = self.now + seconds, []\n        while self.next() is not None and self.next() <= until:\n            due, _, number = heapq.heappop(self.queue)\n            name, repeat = self.alarms[number]\n            rang.append([due, name])\n            if repeat is None:\n                self.alarms[number] = None\n            else:\n                self._set(due + repeat, number)\n        self.now = until\n        return rang\n\n    def next(self) -> \"int | None\":\n        \"\"\"Return the time of the next ring.\"\"\"\n        while self.queue and self.alarms[self.queue[0][2]] is None:\n            heapq.heappop(self.queue)\n        return self.queue[0][0] if self.queue else None\n",
  "no_harder": "The queue is looked at again after every ring. That is the hard part, and the changes I tried need nothing else. If the action of an alarm sets another one, the clock must show the time of the ring at that moment. That is one line, and the queue stays as it is. Pausing an alarm means that you also remember its remaining time. Moving the clock back would be a different problem.",
  "takeaway": "Simulated time is a queue of events, ordered by time and then by when they were set. Jump from event to event, and handle each one before you look for the next, because it may create new ones. Tests, games and simulations of traffic or networks work this way. In your own code, pass the clock in, and time-dependent tests take no time.",
- "explanation": "One tempting solution loops over the alarms and collects the rings of each. For \"every 3 seconds\" and \"once at 7\" it finds 3, 6, 9 and then 7. Sorting afterwards repairs the times, but not the ties: at time 6 a repeating alarm set at 0 has been set again at 4, so it rings *after* one that was set at 1.\n\nA priority queue solves both. Take the earliest event, let it ring, put its next ring into the queue, and only then look for the next. The entries are `(time, counter, number)`, where the counter goes up with each setting.\n\nThe next ring is counted from the last ring (`due + repeat`), not from the end of the jump. Otherwise the rhythm depends on how the test moves the clock.\n\nCancelling only marks the alarm. Its entry stays in the queue and is thrown away when it comes to the front. Searching for it in the queue would be slow.\n\n**Still missing:** alarms whose action sets further alarms. This design allows it, because the queue is looked at again after every ring.",
+ "explanation": "One tempting solution loops over the alarms and collects the rings of each. For \"every 3 seconds\" and \"once at 7\" it finds 3, 6, 9 and then 7. Sorting afterwards repairs the times, but not the ties: at time 6 the alarm that repeats every 3 seconds was last set at 3, so it rings *after* one that was set at 1.\n\nA priority queue solves both. Take the earliest event, let it ring, put its next ring into the queue, and only then look for the next. The entries are `(time, counter, number)`, where the counter goes up with each setting.\n\nThe next ring is counted from the last ring (`due + repeat`), not from the end of the jump. Otherwise the rhythm depends on how the test moves the clock.\n\nCancelling only marks the alarm. Its entry stays in the queue and is thrown away when it comes to the front. Searching for it in the queue would be slow.\n\n**Still missing:** alarms whose action sets further alarms. This design allows it, because the queue is looked at again after every ring.",
  "wrong_solutions": [
   {
    "why": "Lets each alarm ring completely before the next one",
@@ -973,5 +973,90 @@
    }
   ],
   "abstraction": "Keeps virtual time that jumps from timer to timer, with cancelled timers dropped when they come to the front. Tasks and waiting points are gone; repeating alarms are an addition."
- }
+ },
+ "topics": [
+  {
+   "id": "scheduling",
+   "because": [
+    "order",
+    "ties",
+    "repeat"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Timers sit in a priority queue, here a binary heap. A cancelled entry is only marked as removed and stays in the heap until it comes to the front, because taking it out of the middle would break the heap.",
+   "sources": [
+    "heapq"
+   ],
+   "own": "Letting the clock jump to the next timer instead of waiting is called discrete-event simulation with virtual time. Leaving removed entries in place is often called lazy deletion."
+  },
+  "insight": {
+   "text": "A repeating alarm need not be many alarms. Only its next ring exists at any moment, so the queue stays as small as the number of alarms, however far the clock will move."
+  },
+  "invariant": {
+   "text": "The heap holds exactly one entry for every alarm that is still to ring, plus dead entries of cancelled ones. So the first live entry is the next ring, and the loop cannot pass over an earlier one."
+  },
+  "limits": {
+   "text": "Marked entries pile up if many alarms far in the future are set and cancelled; then rebuild the heap now and then. A system with very many short timeouts often uses a timing wheel instead, which trades exact order within a slot for cheaper inserts."
+  },
+  "context": [
+   {
+    "claim": "The code this comes from runs submissions on an event loop with virtual time; its docstring says that sleeps and timeouts are exact and instant.",
+    "basis": "documented",
+    "sources": [
+     "shim"
+    ]
+   },
+   {
+    "claim": "The design note ties virtual time to running concurrent submissions under a scheduler the app controls.",
+    "basis": "documented",
+    "sources": [
+     "design"
+    ]
+   },
+   {
+    "claim": "`next_timer` probably drops cancelled timers before looking at the first one so that the clock never jumps to a timer that will not fire.",
+    "basis": "inferred",
+    "sources": [
+     "shim"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "shim",
+   "kind": "file",
+   "file": "codeprobe/shim.py",
+   "symbol": "VirtualLoop",
+   "title": "The virtual event loop",
+   "why": "How the standard asyncio loop is made to jump from timer to timer."
+  },
+  {
+   "id": "design",
+   "kind": "file",
+   "file": "docs/design.md",
+   "symbol": "scheduler we control",
+   "title": "Design note on concurrency",
+   "why": "Why time and task order are both under the app's control."
+  },
+  {
+   "id": "heapq",
+   "kind": "documentation",
+   "url": "https://docs.python.org/3/library/heapq.html#priority-queue-implementation-notes",
+   "title": "Python heapq: priority queue implementation notes",
+   "why": "Tie-breaking by an entry count, and marking removed entries instead of deleting them."
+  }
+ ],
+ "corrections": [
+  {
+   "field": "explanation",
+   "was": "at time 6 a repeating alarm set at 0 has been set again at 4, so",
+   "now": "at time 6 the alarm that repeats every 3 seconds was last set at 3, so",
+   "why": "With a period of 3 the alarm is set again at 3 and 6, never at 4.",
+   "on": "2026-12-30"
+  }
+ ]
 }

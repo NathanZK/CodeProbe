@@ -1554,5 +1554,83 @@
       }
     ],
     "abstraction": "Keeps the expiring claim, takeover and the token check on every later write. Database rows, transactions, row locks, retry limits and reopening are gone; numbered tokens replace random UUIDs, and the table picks the next job itself.\n\nIn ChessProbe, `DerivedProcessingCoordinator.claimDerivedProcessing` stamps an archive's row with a random `workerToken` and a 30-minute `leaseExpiresAt`. `renewDerivedProcessingLease`, `completeDerivedProcessing` and `failDerivedProcessing` change the row only if it is still being processed under the same token, and do not look at the expiry. `GameImportService.claimLockedJob` makes the same token check for import jobs, and `completeLeasedArtifact` puts it in the `WHERE` clause of the update. The real code also needs row locks or a single conditional `UPDATE`, because workers run at the same time. It also limits retries of continuation artifacts, and reopens an archive when new games are added to it."
-  }
+  },
+  "topics": [
+    {
+      "id": "leases",
+      "because": [
+        "a replaced worker cannot complete the job",
+        "a late worker that was not replaced can still complete"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "A lease with a fencing token: work is lent for a time, every grant gets a new token, and each later write is accepted only with the current one.",
+      "sources": [
+        "kleppmann"
+      ]
+    },
+    "insight": {
+      "text": "Nobody has to decide whether the old worker is dead. Give the job a new token when it is taken again, and whatever the old worker does later is refused by the table itself."
+    },
+    "invariant": {
+      "text": "At most one token is stored per job, tokens only grow, and every method that changes a claimed job compares with the stored one. So after a takeover the earlier holder can change nothing, and a completed job, which is skipped by `claim` and has no token, stays completed."
+    },
+    "limits": {
+      "text": "The token protects only what checks it. A worker that also writes files, calls another service or sends a message needs that side to refuse old tokens or to tolerate repeats. Outside one process, compare and write must be one atomic step, such as a conditional update.",
+      "sources": [
+        "kleppmann"
+      ]
+    },
+    "context": [
+      {
+        "claim": "ChessProbe's derived processing gives each claim a random token and a 30-minute lease, and completing or failing is ignored unless the token is still the active one.",
+        "basis": "documented",
+        "sources": [
+          "coordinator"
+        ]
+      },
+      {
+        "claim": "An issue about the background jobs reported that a long analysis could be claimed a second time and both runs would write. Tokens renewed during the work were the fix.",
+        "basis": "documented",
+        "sources": [
+          "issue863",
+          "fix"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "coordinator",
+      "kind": "file",
+      "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+      "symbol": "completeDerivedProcessing",
+      "title": "Claims and completion",
+      "why": "Token checks under a row lock."
+    },
+    {
+      "id": "issue863",
+      "kind": "issue",
+      "title": "Background jobs that get stuck or run twice",
+      "url": "https://github.com/NathanZK/ChessProbe/issues/863",
+      "why": "Item 5 tells how the double run came about."
+    },
+    {
+      "id": "fix",
+      "kind": "commit",
+      "commit": "ce6e8ce",
+      "title": "Make background jobs recoverable and bounded",
+      "why": "The claim tokens for analysis."
+    },
+    {
+      "id": "kleppmann",
+      "kind": "article",
+      "title": "How to do distributed locking",
+      "author": "Martin Kleppmann",
+      "url": "https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html",
+      "why": "Why an expiring lock alone is not safe and where the token must be checked."
+    }
+  ]
 }

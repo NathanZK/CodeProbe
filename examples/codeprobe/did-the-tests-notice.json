@@ -1,0 +1,1712 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Code",
+ "id": "did-the-tests-notice",
+ "title": "Would the Tests Notice?",
+ "difficulty": "medium",
+ "concepts": [
+  "mutation-check-of-tests"
+ ],
+ "topics": [
+  {
+   "id": "recursion",
+   "because": [
+    "every-point",
+    "one-change"
+   ]
+  },
+  {
+   "id": "canonicalization",
+   "because": [
+    "distinct",
+    "same-result"
+   ]
+  }
+ ],
+ "learning_objectives": [
+  "Make every one-step variant of a nested structure",
+  "Decide exactly when two programs or results are the same"
+ ],
+ "statement": "A test suite that passes says little. To find its gaps, you break the program on purpose in small ways and see whether any test notices.\n\n`support` defines a tiny language: a program is a nested list, and `evaluate(program, variables)` runs it. Implement `survivors(program, cases)`. A case is `[variables, expected]`. The original program passes all cases.\n\nA **mutant** is the program with **one change at one node**, anywhere in the tree:\n\n- `[\"num\", n]` becomes `[\"num\", n + 1]`\n- `[\"bool\", b]` becomes `[\"bool\", not b]`\n- in `[\"op\", name, ...]` the name is replaced by `SWAP[name]`\n- in `[\"if\", cond, then, else]` the whole `cond` is replaced by `[\"bool\", True]`, and, as another mutant, by `[\"bool\", False]`\n- `[\"var\", name]` has no change of its own\n\nMutants are **programs**, not edits: if two changes give the same program it is one mutant, and a change that gives the original program is none.\n\nA case **notices** a mutant if evaluating it raises `Broken` or gives a result that differs from `expected`. A number and a truth value are never the same result: `1` is not `True` and `0` is not `False`.\n\nReturn `[number_of_mutants, survivors]`: the mutants that no case notices, sorted by their text `json.dumps(mutant)`.",
+ "constraints": [
+  "A program has at most 60 nodes",
+  "0 to 20 cases",
+  "`and` and `or` always give a truth value",
+  "Numbers are whole numbers"
+ ],
+ "requirements": [
+  {
+   "id": "every-point",
+   "text": "There is a mutant for every change at every node",
+   "basis": "source"
+  },
+  {
+   "id": "one-change",
+   "text": "A mutant differs from the program in one node only",
+   "basis": "source"
+  },
+  {
+   "id": "distinct",
+   "text": "Each different program counts once, and the original never",
+   "basis": "source"
+  },
+  {
+   "id": "same-result",
+   "text": "Results are compared by kind and value",
+   "basis": "introduced"
+  },
+  {
+   "id": "noticed",
+   "text": "A case notices a mutant that fails to run",
+   "basis": "source"
+  }
+ ],
+ "entry": {
+  "kind": "function",
+  "name": "survivors"
+ },
+ "starter_code": "def survivors(program: list, cases: list) -> list:\n    \"\"\"[number of mutants, mutants that no case notices]\"\"\"\n    ...\n",
+ "support_code": "\"\"\"A tiny language. A program is a nested list; every list is one node:\n\n[\"num\", 3]                 a whole number\n[\"bool\", True]             true or false\n[\"var\", \"x\"]               the value of a variable\n[\"op\", name, left, right]  name is one of  + - < <= and or min max\n[\"if\", cond, then, else]   only the chosen branch is evaluated\n\"\"\"\n\nSWAP = {\"+\": \"-\", \"-\": \"+\", \"<\": \"<=\", \"<=\": \"<\", \"and\": \"or\", \"or\": \"and\", \"min\": \"max\", \"max\": \"min\"}\n\n\nclass Broken(Exception):\n    \"\"\"The program cannot be run: a missing variable.\"\"\"\n\n\ndef evaluate(node, variables):\n    kind = node[0]\n    if kind in (\"num\", \"bool\"):\n        return node[1]\n    if kind == \"var\":\n        if node[1] not in variables:\n            raise Broken(node[1])\n        return variables[node[1]]\n    if kind == \"if\":\n        return evaluate(node[2] if evaluate(node[1], variables) else node[3], variables)\n    a, b = evaluate(node[2], variables), evaluate(node[3], variables)\n    return {\"+\": lambda: a + b, \"-\": lambda: a - b, \"<\": lambda: a < b, \"<=\": lambda: a <= b,\n            \"and\": lambda: bool(a and b), \"or\": lambda: bool(a or b),\n            \"min\": lambda: min(a, b), \"max\": lambda: max(a, b)}[node[1]]()\n",
+ "hints": [
+  "How can one function describe all mutants of a node in terms of the mutants of its children?",
+  "When you build a mutant, which parts of the tree must be new and which may be shared? When are two mutants the same program?",
+  "Yield the changes of the node itself, then for each child each of its mutants placed back at that position. Collect them by their JSON text."
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "one untested boundary",
+    "explanation": "Changing `1` to `2` gives 6, which the case notices, and so does `-`. There are two mutants and none survives.",
+    "args": [
+     [
+      "op",
+      "+",
+      [
+       "var",
+       "x"
+      ],
+      [
+       "num",
+       1
+      ]
+     ],
+     [
+      [
+       {
+        "x": 4
+       },
+       5
+      ]
+     ]
+    ],
+    "expect": [
+     2,
+     []
+    ]
+   },
+   {
+    "name": "a test too weak to see the change",
+    "explanation": "With `x = 0` both `+` and `-` give 0, so the mutant with `-` survives.",
+    "args": [
+     [
+      "op",
+      "+",
+      [
+       "var",
+       "x"
+      ],
+      [
+       "var",
+       "x"
+      ]
+     ],
+     [
+      [
+       {
+        "x": 0
+       },
+       0
+      ]
+     ]
+    ],
+    "expect": [
+     1,
+     [
+      [
+       "op",
+       "-",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "var",
+        "x"
+       ]
+      ]
+     ]
+    ]
+   }
+  ],
+  "hidden": [
+   {
+    "name": "no cases at all",
+    "covers": [
+     "every-point"
+    ],
+    "args": [
+     [
+      "op",
+      "<",
+      [
+       "var",
+       "x"
+      ],
+      [
+       "num",
+       3
+      ]
+     ],
+     []
+    ],
+    "expect": [
+     2,
+     [
+      [
+       "op",
+       "<",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "num",
+        4
+       ]
+      ],
+      [
+       "op",
+       "<=",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "num",
+        3
+       ]
+      ]
+     ]
+    ],
+    "feedback": "A change is missing.",
+    "edge": true
+   },
+   {
+    "name": "a single variable",
+    "covers": [
+     "distinct"
+    ],
+    "args": [
+     [
+      "var",
+      "x"
+     ],
+     [
+      [
+       {
+        "x": 1
+       },
+       1
+      ]
+     ]
+    ],
+    "expect": [
+     0,
+     []
+    ],
+    "edge": true
+   },
+   {
+    "name": "changes deep inside an if",
+    "covers": [
+     "every-point",
+     "one-change"
+    ],
+    "args": [
+     [
+      "if",
+      [
+       "op",
+       "<",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "num",
+        0
+       ]
+      ],
+      [
+       "op",
+       "-",
+       [
+        "num",
+        0
+       ],
+       [
+        "var",
+        "x"
+       ]
+      ],
+      [
+       "if",
+       [
+        "bool",
+        false
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "var",
+        "x"
+       ]
+      ]
+     ],
+     [
+      [
+       {
+        "x": 2
+       },
+       2
+      ]
+     ]
+    ],
+    "expect": [
+     8,
+     [
+      [
+       "if",
+       [
+        "bool",
+        false
+       ],
+       [
+        "op",
+        "-",
+        [
+         "num",
+         0
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ],
+       [
+        "if",
+        [
+         "bool",
+         false
+        ],
+        [
+         "num",
+         1
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ]
+      ],
+      [
+       "if",
+       [
+        "op",
+        "<",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         0
+        ]
+       ],
+       [
+        "op",
+        "+",
+        [
+         "num",
+         0
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ],
+       [
+        "if",
+        [
+         "bool",
+         false
+        ],
+        [
+         "num",
+         1
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ]
+      ],
+      [
+       "if",
+       [
+        "op",
+        "<",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         0
+        ]
+       ],
+       [
+        "op",
+        "-",
+        [
+         "num",
+         0
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ],
+       [
+        "if",
+        [
+         "bool",
+         false
+        ],
+        [
+         "num",
+         2
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ]
+      ],
+      [
+       "if",
+       [
+        "op",
+        "<",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         0
+        ]
+       ],
+       [
+        "op",
+        "-",
+        [
+         "num",
+         1
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ],
+       [
+        "if",
+        [
+         "bool",
+         false
+        ],
+        [
+         "num",
+         1
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ]
+      ],
+      [
+       "if",
+       [
+        "op",
+        "<",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         1
+        ]
+       ],
+       [
+        "op",
+        "-",
+        [
+         "num",
+         0
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ],
+       [
+        "if",
+        [
+         "bool",
+         false
+        ],
+        [
+         "num",
+         1
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ]
+      ],
+      [
+       "if",
+       [
+        "op",
+        "<=",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         0
+        ]
+       ],
+       [
+        "op",
+        "-",
+        [
+         "num",
+         0
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ],
+       [
+        "if",
+        [
+         "bool",
+         false
+        ],
+        [
+         "num",
+         1
+        ],
+        [
+         "var",
+         "x"
+        ]
+       ]
+      ]
+     ]
+    ],
+    "feedback": "Some node was never changed."
+   },
+   {
+    "name": "the same subtree twice",
+    "covers": [
+     "one-change",
+     "every-point"
+    ],
+    "args": [
+     [
+      "op",
+      "+",
+      [
+       "num",
+       1
+      ],
+      [
+       "num",
+       1
+      ]
+     ],
+     [
+      [
+       {},
+       2
+      ]
+     ]
+    ],
+    "expect": [
+     3,
+     []
+    ],
+    "feedback": "Two equal parts were treated as one."
+   },
+   {
+    "name": "equal subtrees inside an if",
+    "covers": [
+     "one-change"
+    ],
+    "args": [
+     [
+      "if",
+      [
+       "bool",
+       true
+      ],
+      [
+       "op",
+       "+",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "num",
+        1
+       ]
+      ],
+      [
+       "op",
+       "+",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "num",
+        1
+       ]
+      ]
+     ],
+     [
+      [
+       {
+        "x": 0
+       },
+       1
+      ]
+     ]
+    ],
+    "expect": [
+     5,
+     [
+      [
+       "if",
+       [
+        "bool",
+        false
+       ],
+       [
+        "op",
+        "+",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         1
+        ]
+       ],
+       [
+        "op",
+        "+",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         1
+        ]
+       ]
+      ],
+      [
+       "if",
+       [
+        "bool",
+        true
+       ],
+       [
+        "op",
+        "+",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         1
+        ]
+       ],
+       [
+        "op",
+        "+",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         2
+        ]
+       ]
+      ],
+      [
+       "if",
+       [
+        "bool",
+        true
+       ],
+       [
+        "op",
+        "+",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         1
+        ]
+       ],
+       [
+        "op",
+        "-",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "num",
+         1
+        ]
+       ]
+      ]
+     ]
+    ],
+    "feedback": "A change in one place also changed an equal part elsewhere."
+   },
+   {
+    "name": "forcing a condition that is already constant",
+    "covers": [
+     "distinct"
+    ],
+    "args": [
+     [
+      "if",
+      [
+       "bool",
+       true
+      ],
+      [
+       "num",
+       1
+      ],
+      [
+       "num",
+       2
+      ]
+     ],
+     [
+      [
+       {},
+       1
+      ]
+     ]
+    ],
+    "expect": [
+     3,
+     [
+      [
+       "if",
+       [
+        "bool",
+        true
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        3
+       ]
+      ]
+     ]
+    ],
+    "feedback": "One program was counted twice, or the original was counted."
+   },
+   {
+    "name": "a number is not a truth value",
+    "covers": [
+     "same-result"
+    ],
+    "args": [
+     [
+      "if",
+      [
+       "bool",
+       true
+      ],
+      [
+       "bool",
+       true
+      ],
+      [
+       "num",
+       1
+      ]
+     ],
+     [
+      [
+       {},
+       true
+      ]
+     ]
+    ],
+    "expect": [
+     3,
+     [
+      [
+       "if",
+       [
+        "bool",
+        true
+       ],
+       [
+        "bool",
+        true
+       ],
+       [
+        "num",
+        2
+       ]
+      ]
+     ]
+    ],
+    "feedback": "A result of another kind was accepted."
+   },
+   {
+    "name": "zero is not false",
+    "covers": [
+     "same-result"
+    ],
+    "args": [
+     [
+      "if",
+      [
+       "bool",
+       false
+      ],
+      [
+       "bool",
+       false
+      ],
+      [
+       "num",
+       0
+      ]
+     ],
+     [
+      [
+       {},
+       0
+      ]
+     ]
+    ],
+    "expect": [
+     3,
+     [
+      [
+       "if",
+       [
+        "bool",
+        false
+       ],
+       [
+        "bool",
+        true
+       ],
+       [
+        "num",
+        0
+       ]
+      ]
+     ]
+    ],
+    "feedback": "A result of another kind was accepted."
+   },
+   {
+    "name": "a mutant that cannot run",
+    "covers": [
+     "noticed"
+    ],
+    "args": [
+     [
+      "if",
+      [
+       "bool",
+       false
+      ],
+      [
+       "var",
+       "y"
+      ],
+      [
+       "num",
+       7
+      ]
+     ],
+     [
+      [
+       {},
+       7
+      ]
+     ]
+    ],
+    "expect": [
+     2,
+     []
+    ],
+    "feedback": "A mutant that fails was counted as unnoticed."
+   },
+   {
+    "name": "several cases together",
+    "covers": [
+     "every-point",
+     "noticed"
+    ],
+    "args": [
+     [
+      "op",
+      "max",
+      [
+       "op",
+       "min",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "num",
+        5
+       ]
+      ],
+      [
+       "num",
+       0
+      ]
+     ],
+     [
+      [
+       {
+        "x": -3
+       },
+       0
+      ],
+      [
+       {
+        "x": 9
+       },
+       5
+      ]
+     ]
+    ],
+    "expect": [
+     4,
+     []
+    ]
+   },
+   {
+    "name": "deep nesting keeps one change each",
+    "covers": [
+     "one-change"
+    ],
+    "args": [
+     [
+      "op",
+      "+",
+      [
+       "op",
+       "+",
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        2
+       ]
+      ],
+      [
+       "op",
+       "-",
+       [
+        "num",
+        3
+       ],
+       [
+        "var",
+        "x"
+       ]
+      ]
+     ],
+     [
+      [
+       {
+        "x": 1
+       },
+       5
+      ]
+     ]
+    ],
+    "expect": [
+     6,
+     []
+    ],
+    "feedback": "A mutant has more than one change."
+   },
+   {
+    "name": "a negative number",
+    "covers": [
+     "every-point"
+    ],
+    "args": [
+     [
+      "num",
+      -1
+     ],
+     []
+    ],
+    "expect": [
+     1,
+     [
+      [
+       "num",
+       0
+      ]
+     ]
+    ],
+    "feedback": "A number was changed in the wrong direction."
+   },
+   {
+    "name": "a logical operator",
+    "covers": [
+     "every-point"
+    ],
+    "args": [
+     [
+      "op",
+      "and",
+      [
+       "var",
+       "x"
+      ],
+      [
+       "var",
+       "y"
+      ]
+     ],
+     [
+      [
+       {
+        "x": true,
+        "y": true
+       },
+       true
+      ]
+     ]
+    ],
+    "expect": [
+     1,
+     [
+      [
+       "op",
+       "or",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "var",
+        "y"
+       ]
+      ]
+     ]
+    ],
+    "feedback": "An operator was not changed."
+   },
+   {
+    "name": "only a later case notices",
+    "covers": [
+     "noticed"
+    ],
+    "args": [
+     [
+      "op",
+      "+",
+      [
+       "var",
+       "x"
+      ],
+      [
+       "var",
+       "x"
+      ]
+     ],
+     [
+      [
+       {
+        "x": 0
+       },
+       0
+      ],
+      [
+       {
+        "x": 0
+       },
+       0
+      ],
+      [
+       {
+        "x": 2
+       },
+       4
+      ]
+     ]
+    ],
+    "expect": [
+     1,
+     []
+    ],
+    "feedback": "A case that notices was not tried."
+   },
+   {
+    "name": "an if that decides an if",
+    "covers": [
+     "every-point"
+    ],
+    "args": [
+     [
+      "if",
+      [
+       "if",
+       [
+        "var",
+        "x"
+       ],
+       [
+        "bool",
+        true
+       ],
+       [
+        "bool",
+        false
+       ]
+      ],
+      [
+       "num",
+       1
+      ],
+      [
+       "num",
+       2
+      ]
+     ],
+     []
+    ],
+    "expect": [
+     8,
+     [
+      [
+       "if",
+       [
+        "bool",
+        false
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        2
+       ]
+      ],
+      [
+       "if",
+       [
+        "bool",
+        true
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        2
+       ]
+      ],
+      [
+       "if",
+       [
+        "if",
+        [
+         "bool",
+         false
+        ],
+        [
+         "bool",
+         true
+        ],
+        [
+         "bool",
+         false
+        ]
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        2
+       ]
+      ],
+      [
+       "if",
+       [
+        "if",
+        [
+         "bool",
+         true
+        ],
+        [
+         "bool",
+         true
+        ],
+        [
+         "bool",
+         false
+        ]
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        2
+       ]
+      ],
+      [
+       "if",
+       [
+        "if",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "bool",
+         false
+        ],
+        [
+         "bool",
+         false
+        ]
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        2
+       ]
+      ],
+      [
+       "if",
+       [
+        "if",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "bool",
+         true
+        ],
+        [
+         "bool",
+         false
+        ]
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        3
+       ]
+      ],
+      [
+       "if",
+       [
+        "if",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "bool",
+         true
+        ],
+        [
+         "bool",
+         false
+        ]
+       ],
+       [
+        "num",
+        2
+       ],
+       [
+        "num",
+        2
+       ]
+      ],
+      [
+       "if",
+       [
+        "if",
+        [
+         "var",
+         "x"
+        ],
+        [
+         "bool",
+         true
+        ],
+        [
+         "bool",
+         true
+        ]
+       ],
+       [
+        "num",
+        1
+       ],
+       [
+        "num",
+        2
+       ]
+      ]
+     ]
+    ],
+    "feedback": "Some node was never changed."
+   },
+   {
+    "name": "sorted by text, not by value",
+    "init": [],
+    "steps": [
+     {
+      "call": "survivors",
+      "args": [
+       [
+        "op",
+        "+",
+        [
+         "num",
+         9
+        ],
+        [
+         "num",
+         1
+        ]
+       ],
+       []
+      ],
+      "expect": [
+       3,
+       [
+        [
+         "op",
+         "+",
+         [
+          "num",
+          10
+         ],
+         [
+          "num",
+          1
+         ]
+        ],
+        [
+         "op",
+         "+",
+         [
+          "num",
+          9
+         ],
+         [
+          "num",
+          2
+         ]
+        ],
+        [
+         "op",
+         "-",
+         [
+          "num",
+          9
+         ],
+         [
+          "num",
+          1
+         ]
+        ]
+       ]
+      ]
+     }
+    ],
+    "covers": [
+     "distinct"
+    ],
+    "feedback": "The order is that of the texts: \"10\" comes before \"9\"."
+   },
+   {
+    "name": "a second program starts from nothing",
+    "init": [],
+    "steps": [
+     {
+      "call": "survivors",
+      "args": [
+       [
+        "num",
+        1
+       ],
+       []
+      ],
+      "expect": [
+       1,
+       [
+        [
+         "num",
+         2
+        ]
+       ]
+      ]
+     },
+     {
+      "call": "survivors",
+      "args": [
+       [
+        "num",
+        5
+       ],
+       []
+      ],
+      "expect": [
+       1,
+       [
+        [
+         "num",
+         6
+        ]
+       ]
+      ]
+     }
+    ],
+    "covers": [
+     "distinct"
+    ],
+    "feedback": "Mutants of an earlier program appeared in the result."
+   },
+   {
+    "name": "the same program with other cases",
+    "init": [],
+    "steps": [
+     {
+      "call": "survivors",
+      "args": [
+       [
+        "num",
+        1
+       ],
+       []
+      ],
+      "expect": [
+       1,
+       [
+        [
+         "num",
+         2
+        ]
+       ]
+      ]
+     },
+     {
+      "call": "survivors",
+      "args": [
+       [
+        "num",
+        1
+       ],
+       [
+        [
+         {},
+         1
+        ]
+       ]
+      ],
+      "expect": [
+       1,
+       []
+      ]
+     }
+    ],
+    "covers": [
+     "noticed"
+    ],
+    "feedback": "The same program was asked about with other cases, and the old answer came back."
+   }
+  ]
+ },
+ "reference_solution": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n",
+ "explanation": "The tempting version walks the tree, changes a node in place, records the program and goes on. The changes pile up: the second recorded program already contains the first change, so most of the \"mutants\" have several faults, which tests notice easily, and the suite looks better than it is.\n\nBuild each mutant as a new value instead: the changes of a node itself, then, for every position that holds a child, each mutant of the child put back at that position, with the other parts shared and never written to. Selecting the position matters: replacing \"the child that equals this one\" also changes a twin elsewhere. Forcing a condition that is already `True` gives the original back, and forcing it to `False` gives the same program as flipping it, so collect mutants by their JSON text. Results need the same care, because in Python `1 == True`.\n\nCopying the whole tree and writing along a path is an equally good design and costs more memory. A real tool also has to ignore changes that cannot make a difference, which no comparison of texts finds.\n",
+ "takeaway": "To test a checker, feed it variants that differ in exactly one respect. Make each variant a fresh value, decide what \"the same\" means before counting, and remember that loose equality hides differences.",
+ "lesson": {
+  "pattern": {
+   "text": "Mutation testing: small deliberate faults measure whether tests can tell a right program from a wrong one. Generating the faults is enumeration of all single edits of a tree.",
+   "sources": [
+    "mutation"
+   ]
+  },
+  "insight": {
+   "text": "Think of \"all mutants of a tree\" recursively: they are the edits of the root plus, for each child slot, all mutants of that child put back into that slot."
+  },
+  "invariant": {
+   "text": "Every value handed out is the original with exactly one node replaced, and the original is never written to, so no mutant can see the change of another."
+  },
+  "limits": {
+   "text": "A surviving mutant may behave like the original for every input, so the score cannot demand zero. It also finds weak cases only for rules the program has, not rules nobody wrote.",
+   "sources": [
+    "design"
+   ]
+  },
+  "context": [
+   {
+    "claim": "CodeProbe puts small faults into a reference solution when an exercise is published and requires at least 80 percent of them to be caught.",
+    "basis": "documented",
+    "sources": [
+     "design",
+     "mutation"
+    ]
+   },
+   {
+    "claim": "The design notes say the limit is below 100 because some changes make no difference, and that attackers still found defects in 33 of 36 exercises that had passed.",
+    "basis": "documented",
+    "sources": [
+     "design"
+    ]
+   },
+   {
+    "claim": "The generator drops a mutant whose unparsed source was seen before, the original included, and restores the tree after each change.",
+    "basis": "documented",
+    "sources": [
+     "mutation"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "mutation",
+   "kind": "file",
+   "file": "codeprobe/mutation.py",
+   "symbol": "mutants",
+   "title": "The mutant generator",
+   "why": "Changes a Python syntax tree in place and restores it, a third design."
+  },
+  {
+   "id": "design",
+   "kind": "file",
+   "file": "docs/design.md",
+   "symbol": "Mutation",
+   "title": "Why mutation testing at publishing",
+   "why": "What the measure does not find."
+  }
+ ],
+ "similar": [
+  {
+   "id": "the-smallest-set-of-tests",
+   "kind": "adjacent",
+   "why": "Both judge tests by the wrong programs they catch. In one the wrong programs are given, in the other you have to make them."
+  },
+  {
+   "id": "is-it-the-same-answer",
+   "kind": "adjacent",
+   "why": "Both depend on a strict notion of sameness for nested values that the language's own equality does not give."
+  }
+ ],
+ "provenance": {
+  "repo": "CodeProbe",
+  "commit": "9655c22",
+  "sources": [
+   {
+    "file": "codeprobe/mutation.py",
+    "symbol": "mutants",
+    "note": "one change, unparse, restore, drop repeats"
+   },
+   {
+    "file": "codeprobe/mutation.py",
+    "symbol": "survivors",
+    "note": "which changes pass every case"
+   }
+  ],
+  "abstraction": "mutation.mutants edits a Python syntax tree in place, unparses it, restores the node and yields only texts not seen before; survivors runs the cases on every mutant until one fails. The exercise swaps Python for a tiny language and returns the surviving trees.",
+  "introduced": [
+   "The tiny language and its changes",
+   "Strict comparison of numbers and truth values",
+   "The sort order and the count in the result"
+  ]
+ },
+ "wrong_solutions": [
+  {
+   "why": "Changes the tree in place and never restores it",
+   "breaks": [
+    "one-change"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef change(node, done):\n    kind = node[0]\n    if kind == \"num\":\n        node[1] += 1\n        done()\n    if kind == \"bool\":\n        node[1] = not node[1]\n        done()\n    if kind == \"op\":\n        node[1] = SWAP[node[1]]\n        done()\n    if kind == \"if\":\n        for forced in (True, False):\n            node[1] = [\"bool\", forced]\n            done()\n    for child in node:\n        if isinstance(child, list):\n            change(child, done)\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    original, found = json.dumps(program), set()\n    copy = json.loads(original)\n    change(copy, lambda: found.add(json.dumps(copy)))\n    found.discard(original)\n    alive = [json.loads(k) for k in sorted(found) if not any(noticed(json.loads(k), v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Compares results with plain equality, where 1 equals True",
+   "breaks": [
+    "same-result"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Keeps every edit, so one program is counted more than once",
+   "breaks": [
+    "distinct"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = sorted(variants(program), key=json.dumps)\n    alive = [m for m in found if not any(noticed(m, v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Removes repeats but counts the original as a mutant",
+   "breaks": [
+    "distinct"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Recurses only into operators, not into branches",
+   "breaks": [
+    "every-point"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list) and kind == \"op\":\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Puts the changed child back by equality, which hits twins too",
+   "breaks": [
+    "one-change"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [changed if part == child else part for part in node]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Treats a mutant that fails to run as unnoticed",
+   "breaks": [
+    "noticed"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return False\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Does not look inside a condition that is itself an `if`",
+   "breaks": [
+    "every-point"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if kind == \"if\" and i == 1 and child[0] == \"if\":\n            continue\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Leaves `and` and `or` unchanged",
+   "breaks": [
+    "every-point"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\" and node[1] not in (\"and\", \"or\"):\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Moves negative numbers away from zero",
+   "breaks": [
+    "every-point"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1 if node[1] >= 0 else node[1] - 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Tries only the first two cases",
+   "breaks": [
+    "noticed"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases[:2])]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Sorts by value instead of by text.",
+   "breaks": [
+    "distinct"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found, key=lambda k: found[k]) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Keeps the mutants of the program before.",
+   "breaks": [
+    "distinct"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\ndef survivors(program, cases, found={}):\n    found.update({json.dumps(m): m for m in variants(program)})\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Keeps the mutants of the program before.",
+   "breaks": [
+    "distinct"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\nALL = {}\ndef survivors(program, cases):\n    found = ALL\n    found.update({json.dumps(m): m for m in variants(program)})\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  },
+  {
+   "why": "Remembers the answer for a program whatever the cases are.",
+   "breaks": [
+    "noticed"
+   ],
+   "code": "import json\nfrom support import SWAP, Broken, evaluate\n\ndef variants(node):\n    kind = node[0]\n    if kind == \"num\":\n        yield [\"num\", node[1] + 1]\n    if kind == \"bool\":\n        yield [\"bool\", not node[1]]\n    if kind == \"op\":\n        yield [\"op\", SWAP[node[1]], node[2], node[3]]\n    if kind == \"if\":\n        yield [\"if\", [\"bool\", True], node[2], node[3]]\n        yield [\"if\", [\"bool\", False], node[2], node[3]]\n    for i, child in enumerate(node):\n        if isinstance(child, list):\n            for changed in variants(child):\n                yield [*node[:i], changed, *node[i + 1:]]\n\ndef noticed(mutant, variables, expected):\n    try:\n        got = evaluate(mutant, variables)\n    except Broken:\n        return True\n    return type(got) is not type(expected) or got != expected\n\n_C = {}\ndef survivors(program, cases):\n    return _C.setdefault(json.dumps(program), _run(program, cases))\n\ndef _run(program, cases):\n    found = {json.dumps(m): m for m in variants(program)}\n    found.pop(json.dumps(program), None)\n    alive = [found[key] for key in sorted(found) if not any(noticed(found[key], v, e) for v, e in cases)]\n    return [len(found), alive]\n"
+  }
+ ],
+ "no_harder": "The next step would be to ignore changes that cannot make a difference, which cannot be decided in general and has no fair judge here."
+}

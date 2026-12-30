@@ -1583,5 +1583,96 @@
       }
     ],
     "abstraction": "`write_atomic` protects one file. In the repository that is enough: `add_all` publishes many exercises, and each is useful without the others. The harder version asks what would be needed if they belonged together. The plan is not in the repository; the database behind `history.db` does the same with its write-ahead log."
-  }
+  },
+  "topics": [
+    {
+      "id": "atomicity",
+      "because": [
+        "together"
+      ]
+    },
+    {
+      "id": "crash-recovery",
+      "because": [
+        "together",
+        "again",
+        "kept"
+      ]
+    },
+    {
+      "id": "idempotency",
+      "because": [
+        "again"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "A redo log (write-ahead log): record the full intent durably, commit it with one atomic step, then apply it, and re-apply it after a crash. The plan file here is a log that holds one transaction.",
+      "sources": [
+        "wal"
+      ]
+    },
+    "insight": {
+      "text": "Recovery needs no memory of how far the writing got. The plan says what each note should become, not how to change it, so carrying all of it out again is always right."
+    },
+    "invariant": {
+      "text": "While a file named `plan` exists, every note it lists will end up with the text in it; while none exists, the notes on disk are consistent. Each operation calls `finish` first, so nobody ever reads in between."
+    },
+    "limits": {
+      "text": "This handles one writer at a time and a log of one save. With concurrent writers or many small changes, use a database. SQLite's rollback journal goes the other way round: it saves the old content and undoes, and deleting the journal is its commit.",
+      "sources": [
+        "sqlite"
+      ]
+    },
+    "context": [
+      {
+        "claim": "`write_atomic` makes a single file safe. `add_all` publishes imported exercises one by one, so an interrupted import leaves some of them.",
+        "basis": "documented",
+        "sources": [
+          "store",
+          "addall"
+        ]
+      },
+      {
+        "claim": "That is probably accepted because each exercise stands alone; no comment or document asks for all-or-nothing imports.",
+        "basis": "inferred",
+        "sources": [
+          "addall"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "store",
+      "kind": "file",
+      "file": "codeprobe/store.py",
+      "symbol": "write_atomic",
+      "title": "The one-file safe write",
+      "why": "What is, and is not, protected by writing and renaming."
+    },
+    {
+      "id": "addall",
+      "kind": "file",
+      "file": "codeprobe/exercises.py",
+      "symbol": "add_all",
+      "title": "Importing many exercises",
+      "why": "The loop that publishes them one at a time."
+    },
+    {
+      "id": "wal",
+      "kind": "documentation",
+      "url": "https://www.postgresql.org/docs/current/wal-intro.html",
+      "title": "PostgreSQL: Write-Ahead Logging",
+      "why": "The same rule in a database: log first, and redo from the log after a crash."
+    },
+    {
+      "id": "sqlite",
+      "kind": "documentation",
+      "url": "https://www.sqlite.org/atomiccommit.html",
+      "title": "Atomic Commit In SQLite",
+      "why": "Each step of a real commit with crashes at every point, also across several files."
+    }
+  ]
 }

@@ -1737,5 +1737,81 @@
     ],
     "abstraction": "Keeps the two-level insert race (row, then losses), the stored baseline and the difference between a lost race and a real failure. Transactions, JPA, mate scores, MultiPV and search depth are gone.\n\nIn ChessProbe, `createOrAdoptAnalysis` in `EngineAnalysisService.kt` inserts the analysis and, on a violation of the unique constraint on the position, loads the stored analysis in a new transaction. It checks the name of the constraint, so that other violations are still reported. `completeMissingMoveEvaluations` then computes each loss from the stored baseline, inserts it with `ON CONFLICT DO NOTHING`, and reads the rows again instead of trusting the insert count. Unlike this exercise, it runs its engine searches before it stores anything, so that no transaction stays open during a search. `PuzzleSubmissionService.record` uses the same insert-then-read pattern for answers that a client sends twice."
   },
-  "time_limit_s": 10
+  "time_limit_s": 10,
+  "topics": [
+    {
+      "id": "optimistic-concurrency",
+      "because": [
+        "overlapping calls agree when the best score varies between searches",
+        "another server analyses the same position at the same time"
+      ]
+    },
+    {
+      "id": "caching",
+      "because": [
+        "a stored best score without any losses is used",
+        "results found before a failed search are kept"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Insert if absent, then read back: a unique key lets the database pick the first writer, and every caller continues with the stored value. PostgreSQL offers it as `INSERT ... ON CONFLICT DO NOTHING`.",
+      "sources": [
+        "pg"
+      ]
+    },
+    "insight": {
+      "text": "Agreement does not require that only one computes, only that nobody uses its own number. Treat what the engine said as a proposal and what the table holds as the fact, at both levels: first the best score, then each loss."
+    },
+    "invariant": {
+      "text": "A row and a loss are written once and never changed. Every loss is computed from `row[\"best\"]` as read from the table, and the answer is taken from a read after all writes. So all callers see one best score and one number per move.",
+      "sources": [
+        "service"
+      ]
+    },
+    "limits": {
+      "text": "It suits results where any one of the proposals is good enough. If later results should replace earlier ones, for example from a deeper search, you need versions and a conditional update. And it saves no engine time when calls overlap; that takes a claim before the work."
+    },
+    "context": [
+      {
+        "claim": "In an experiment with ten imports at once, ChessProbe's analysis workers failed with duplicate key errors on both the analysis of a position and the evaluation of a move.",
+        "basis": "documented",
+        "sources": [
+          "issue418"
+        ]
+      },
+      {
+        "claim": "The work set out to make both callers succeed and use the stored parent row, not merely to have one row left in the database.",
+        "basis": "documented",
+        "sources": [
+          "issue418"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "issue418",
+      "kind": "issue",
+      "title": "Make engine analysis concurrency-safe",
+      "url": "https://github.com/NathanZK/ChessProbe/issues/418",
+      "why": "The observed failure and the required behaviour for parent and child rows."
+    },
+    {
+      "id": "service",
+      "kind": "file",
+      "file": "backend/src/main/kotlin/com/chessprobe/service/EngineAnalysisService.kt",
+      "symbol": "createOrAdoptAnalysis",
+      "title": "Creating or adopting an analysis",
+      "why": "Recovery from the lost race in a new transaction."
+    },
+    {
+      "id": "pg",
+      "kind": "documentation",
+      "title": "PostgreSQL: INSERT, ON CONFLICT clause",
+      "url": "https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT",
+      "why": "What the database promises when two insert the same key."
+    }
+  ]
 }

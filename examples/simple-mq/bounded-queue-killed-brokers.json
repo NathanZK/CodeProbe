@@ -2054,5 +2054,101 @@
       }
     ],
     "abstraction": "`enqueueMessage` in the repository ties the conditional increment and the insert together with `@Transactional`, so a killed process rolls both back. This exercise takes the transaction away and lets a process die between two calls. That situation is an addition; it is what the transaction protects against."
-  }
+  },
+  "topics": [
+    {
+      "id": "capacity-limits",
+      "because": [
+        "capacity",
+        "killed"
+      ]
+    },
+    {
+      "id": "optimistic-concurrency",
+      "because": [
+        "capacity",
+        "ack-once"
+      ]
+    },
+    {
+      "id": "atomicity",
+      "because": [
+        "killed",
+        "failed-write"
+      ]
+    },
+    {
+      "id": "crash-recovery",
+      "because": [
+        "killed"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Modelling capacity as slots with unique keys, claimed by an atomic put-if-absent. The store's uniqueness rule then enforces the limit, the same way a unique column does in a database.",
+      "sources": [
+        "setnx"
+      ]
+    },
+    "insight": {
+      "text": "Turn \"how many are used\" from a number you maintain into something you can see: which places exist. What can be derived from the data can never disagree with it."
+    },
+    "invariant": {
+      "text": "Each message is the value of one of the `capacity` keys, and every change is one atomic call. So after any prefix of a broker's calls there are at most `capacity` messages, and a free place is exactly a missing key."
+    },
+    "limits": {
+      "text": "It suits small capacities: a send to a full queue probes every key. With thousands of places, or an order between messages, use a database transaction around counter and row instead, which is what the source does.",
+      "sources": [
+        "svc"
+      ]
+    },
+    "context": [
+      {
+        "claim": "In the source, `enqueueMessage` is `@Transactional`: the conditional increment and the insert commit or roll back together.",
+        "basis": "documented",
+        "sources": [
+          "svc"
+        ]
+      },
+      {
+        "claim": "The conditional increment replaced a read, check, then write sequence in which several threads could pass the capacity check.",
+        "basis": "documented",
+        "sources": [
+          "pr72"
+        ]
+      },
+      {
+        "claim": "A broker killed between two calls without any transaction is this exercise's assumption, not something the repository reports.",
+        "basis": "unknown",
+        "sources": [
+          "svc"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "svc",
+      "kind": "file",
+      "file": "src/main/kotlin/com/simplemq/simplemq/service/QueueService.kt",
+      "symbol": "enqueueMessage",
+      "title": "Enqueue in one transaction",
+      "why": "The transaction that this exercise takes away."
+    },
+    {
+      "id": "pr72",
+      "kind": "pull_request",
+      "url": "https://github.com/NathanZK/simple-mq/pull/72",
+      "title": "Fix race condition in enqueueMessage",
+      "why": "The race that led to the conditional increment, with its concurrency tests."
+    },
+    {
+      "id": "setnx",
+      "kind": "documentation",
+      "url": "https://redis.io/docs/latest/commands/set/",
+      "title": "Redis SET with NX",
+      "why": "A widely used put-if-absent: the key is set only if it does not exist."
+    }
+  ]
 }

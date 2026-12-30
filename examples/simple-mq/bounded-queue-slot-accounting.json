@@ -667,5 +667,95 @@
       }
     ],
     "abstraction": "Keeps the capacity counter beside the messages; SQL and transactions are replaced by a store with atomic single calls.\n\nIn `simple-mq`, `QueueService.enqueueMessage` does the reservation with `QueueRepository.incrementMessageCountIfNotFull`, and `@Transactional` provides the rollback you wrote by hand. `QueueService.deleteMessage` is worth a second look: it reads the queue, then saves `currentMessageCount - 1` as an absolute value. An enqueue committing in between can be overwritten. `requeueMessage` has the same pattern, plus a separate capacity check."
-  }
+  },
+  "topics": [
+    {
+      "id": "capacity-limits",
+      "because": [
+        "another broker claims the last slot during a send",
+        "a send overlapping an ack on a full queue"
+      ]
+    },
+    {
+      "id": "optimistic-concurrency",
+      "because": [
+        "another broker claims the last slot during a send"
+      ]
+    },
+    {
+      "id": "partial-failure",
+      "because": [
+        "a failed insert uses no capacity"
+      ]
+    },
+    {
+      "id": "idempotency",
+      "because": [
+        "the same message acknowledged twice at once"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Reserve, do, compensate: take the capacity with an atomic conditional update, do the work, and undo the reservation if the work fails. Without a transaction, the undo is a second write of your own."
+    },
+    "insight": {
+      "text": "Both operations need one call whose answer tells you whether you were the one: the conditional increment for a sender, the delete for an acknowledger. Only that winner may move the counter."
+    },
+    "invariant": {
+      "text": "The counter is never lower than the number of stored messages: it goes up before an insert and down only after a delete. So as long as it stays within capacity, the messages do too. It can be briefly too high, which refuses a send but never overfills."
+    },
+    "limits": {
+      "text": "The compensation runs only if the process lives to run it. A broker killed between the two writes leaves the place taken; then use a transaction, or keep one record that is both the reservation and the message."
+    },
+    "context": [
+      {
+        "claim": "The conditional increment in the source replaced a read, check, save and count sequence that let concurrent senders pass the check together.",
+        "basis": "documented",
+        "sources": [
+          "pr72",
+          "repo"
+        ]
+      },
+      {
+        "claim": "`deleteMessage` at this commit still reads the queue and saves the count minus one as an absolute value, so overlapping updates can be lost.",
+        "basis": "inferred",
+        "sources": [
+          "svc"
+        ]
+      },
+      {
+        "claim": "Nothing in the history says why the acknowledge path was not given an atomic update like the enqueue path.",
+        "basis": "unknown",
+        "sources": [
+          "svc"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "svc",
+      "kind": "file",
+      "file": "src/main/kotlin/com/simplemq/simplemq/service/QueueService.kt",
+      "symbol": "deleteMessage",
+      "title": "Acknowledge and requeue",
+      "why": "The absolute counter writes to compare with your relative ones."
+    },
+    {
+      "id": "repo",
+      "kind": "file",
+      "file": "src/main/kotlin/com/simplemq/simplemq/repository/QueueRepository.kt",
+      "symbol": "incrementMessageCountIfNotFull",
+      "title": "The conditional increment",
+      "why": "Capacity check and increment in one UPDATE."
+    },
+    {
+      "id": "pr72",
+      "kind": "pull_request",
+      "url": "https://github.com/NathanZK/simple-mq/pull/72",
+      "title": "Fix race condition in enqueueMessage",
+      "why": "What went wrong with read-modify-write, and the two tests added for it."
+    }
+  ]
 }

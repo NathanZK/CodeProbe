@@ -85,7 +85,7 @@ def mapped(repo):
         {"id": "leases", "name": "Leases", "domain": "Concurrency", "explored": "yes", "paths": ["Lease.kt"]},
         {"id": "refunds", "name": "Refunds", "domain": "Payments", "explored": "no", "paths": ["pay"]}]
     for c in concept_map["concepts"]:
-        c |= {"topic": "leases", "idea": "Leases"}
+        c |= {"topic": "leases"}
     exercises.save_concepts(concept_map)
     return concept_map
 
@@ -114,9 +114,8 @@ def test_a_map_without_topics_still_works(repo, lease):
 
 
 @pytest.mark.parametrize("change, message", [
-    (lambda m: m["concepts"][0].pop("topic"), "lease-expiry: names no topic"),
-    (lambda m: m["concepts"][0].update(topic="ghost"), "unknown topic ghost"),
-    (lambda m: m["concepts"][0].pop("idea"), "lease-expiry: names no idea"),
+    (lambda m: m["concepts"][0].pop("topic"), "lease-expiry: names no area"),
+    (lambda m: m["concepts"][0].update(topic="ghost"), "unknown area ghost"),
     (lambda m: m["topics"][1].update(paths=["nowhere"]), "refunds: nowhere does not exist"),
     (lambda m: m["topics"][1].update(id="leases"), "duplicate topic id leases"),
 ])
@@ -175,9 +174,9 @@ def test_races_on_a_single_object_are_pointed_out(counter, small_ok):
 
 def test_within_an_idea_the_next_exercise_is_an_easier_or_the_original_one(monkeypatch):
     def entry(name, difficulty, **more):
-        return {"id": name, "difficulty": difficulty, "concepts": [name], "repo": "r", "idea": "same", "status": "new", "concurrent": False, "task": "write", "variant_of": None, **more}
+        return {"id": name, "difficulty": difficulty, "concepts": [name], "repo": "r", "topics": [{"id": "same"}], "status": "new", "concurrent": False, "task": "write", "variant_of": None, **more}
     shelf = [entry("deep", "medium"), entry("repair", "easy", task="fix", variant_of="simple"), entry("simple", "easy"),
-             entry("a", "easy", status="solved", idea="other"), entry("b", "easy", status="solved", idea="other")]
+             entry("a", "easy", status="solved", topics=[{"id": "other"}]), entry("b", "easy", status="solved", topics=[{"id": "other"}])]
     monkeypatch.setattr(learning, "library", lambda: shelf)
     monkeypatch.setattr(learning, "evidence", lambda now=None: None)
     monkeypatch.setattr(learning, "recommend", lambda _: [{"concept": e["id"], "repo": "r", "status": "never_practised", "facts": {"last_practised": None}} for e in shelf if e["status"] == "new"])
@@ -267,7 +266,7 @@ def test_the_same_concept_in_two_repositories_is_judged_apart():
 
 def test_level_and_order_of_suggestions(monkeypatch):
     def entry(name, difficulty, **more):
-        return {"id": name, "difficulty": difficulty, "concepts": [name], "repo": "r", "idea": None, "status": "new", "concurrent": False, "task": "write", "variant_of": None, **more}
+        return {"id": name, "difficulty": difficulty, "concepts": [name], "repo": "r", "topics": [], "status": "new", "concurrent": False, "task": "write", "variant_of": None, **more}
     shelf = [entry("one", "easy", status="solved"), entry("one-hard", "hard", concepts=["one"]), entry("two", "medium"), entry("failed", "medium", status="attempted"), entry("simple", "easy")]
     ranked = [{"concept": c, "repo": "r", "status": s, "facts": {"last_practised": None}} for c, s in
               (("failed", "struggling"), ("one", "independent"), ("two", "never_practised"), ("simple", "never_practised"))]

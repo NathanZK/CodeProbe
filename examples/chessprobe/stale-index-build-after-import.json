@@ -640,5 +640,67 @@
       }
     ],
     "abstraction": "Keeps per-member generation checks around a slow index build and invalidates remembered results after saves. The repository's database transactions, capacity limits, metrics and thread coordination are omitted.\n\nA build can finish after its source data changes. It remains a valid answer for a read that began earlier, but storing it as the current index would make subsequent reads stale. Record a per-member generation before building and keep the result only if no save advanced that generation. The repository's similarity caches use this same generation check around index construction, with account scoped invalidation."
-  }
+  },
+  "topics": [
+    {
+      "id": "caching",
+      "because": [
+        "never-stale",
+        "remembered"
+      ]
+    },
+    {
+      "id": "message-ordering",
+      "because": [
+        "never-stale"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Conditional cache fill with a version per key: note the version, build, and store only if the version is unchanged. It is the optimistic check of a compare-and-set applied to a cache."
+    },
+    "insight": {
+      "text": "Returning a result and remembering it are two decisions. The old index is an acceptable answer for the caller who asked before the save, and an unacceptable answer for everybody who asks after it."
+    },
+    "invariant": {
+      "text": "Each save is followed, with no await between, by raising the version and dropping the entry. A build that began earlier sees a different number and stores nothing, so whatever is stored includes every title whose `add_title` has finished."
+    },
+    "limits": {
+      "text": "Nothing here makes simultaneous readers share a build, so each pays for its own; a lock or a shared task per member would. Frequent saves can keep any build from being stored. The version must be raised by every writer, so outside writes to the store break it."
+    },
+    "context": [
+      {
+        "claim": "ChessProbe's similarity cache returns an index whose build started before an invalidation to its caller, but does not keep it.",
+        "basis": "documented",
+        "sources": [
+          "cache"
+        ]
+      },
+      {
+        "claim": "The dynamic index was required to be swapped by a generation counter without locking readers that are already working.",
+        "basis": "documented",
+        "sources": [
+          "issue729"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "cache",
+      "kind": "file",
+      "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicSimilarityCache.kt",
+      "symbol": "invalidate",
+      "title": "The similarity index cache",
+      "why": "Invalidation and the check around the build."
+    },
+    {
+      "id": "issue729",
+      "kind": "issue",
+      "title": "Dynamic inverted-index retrieval baseline",
+      "url": "https://github.com/NathanZK/ChessProbe/issues/729",
+      "why": "The lifecycle requirements of the cached index."
+    }
+  ]
 }

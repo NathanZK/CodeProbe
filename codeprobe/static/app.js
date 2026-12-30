@@ -58,6 +58,13 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** "Title II" for a harder version of Title. Without its original it has no number. */
 const familyTag = (e) => e.harder ? [' ', h('span', { cls: 'tag' }, e.numbered || 'harder version')] : null;
 
+/** A link out of the app, only to https. */
+const external = (url, text) => (/^https:\/\//.test(url || '') ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, text) : null);
+
+const topicLinks = (topics) => topics.map((t, i) => [i ? ', ' : '', h('a', { href: `#/topic/${t.id}` }, t.name)]);
+
+const copyButton = (text) => h('button', { onclick: (e) => navigator.clipboard.writeText(text).then(() => { e.target.textContent = 'Copied'; }) }, 'Copy prompt');
+
 /** Status mark, title and level of one exercise. */
 function exerciseLink(e) {
   const [mark, tone, status] = SOLVED[e.status];
@@ -67,7 +74,7 @@ function exerciseLink(e) {
 
 function nextCard(next, title) {
   const e = next.exercise;
-  return [h('h1', {}, title), h('p', {}, exerciseLink(e)), h('p', { cls: 'muted' }, next.why, e.idea ? ` The idea: ${e.idea.toLowerCase()}.` : ''),
+  return [h('h1', {}, title), h('p', {}, exerciseLink(e)), h('p', { cls: 'muted' }, next.why),
     h('button', { cls: 'primary', onclick: () => { location.hash = `#/e/${e.id}`; } }, next.status === 'never_practised' ? 'Start' : 'Open')];
 }
 
@@ -250,7 +257,8 @@ function sessionCard(state, refresh, next, fresh) {
 }
 
 async function library() {
-  const filter = { difficulty: '', status: '' };
+  const filter = { difficulty: '', status: '', topic: '' };
+  const study = { subject: '', prompt: '' };  // kept while the page redraws
   const page = h('div', { cls: 'page' });
   view.replaceChildren(page);
 
@@ -260,13 +268,13 @@ async function library() {
     if (!page.isConnected) return;
     const rows = h('tbody');
     const fill = () => {
-      const shown = exercises.filter((e) => (!filter.difficulty || e.difficulty === filter.difficulty) && (!filter.status || e.status === filter.status)).sort((a, b) => done(a) - done(b) || byLevel(a, b));
+      const shown = exercises.filter((e) => (!filter.difficulty || e.difficulty === filter.difficulty) && (!filter.status || e.status === filter.status) && (!filter.topic || e.topics.some((t) => t.id === filter.topic))).sort((a, b) => done(a) - done(b) || byLevel(a, b));
       rows.replaceChildren(...shown.map((e) => {
         const [mark, colour, label] = SOLVED[e.status];
         return h('tr', {}, h('td', { cls: colour, title: label, 'aria-label': label }, mark), h('td', {}, h('a', { href: `#/e/${e.id}` }, e.title), e.task === 'fix' ? [' ', h('span', { cls: 'tag' }, 'debugging')] : null, familyTag(e)),
-          h('td', { cls: 'muted' }, e.idea || ''), h('td', { cls: 'muted nowrap' }, e.repo), h('td', { cls: e.difficulty }, e.difficulty));
+          h('td', { cls: 'muted nowrap' }, e.repo), h('td', { cls: e.difficulty }, e.difficulty));
       }));
-      if (!shown.length) rows.append(h('tr', {}, h('td', { colspan: 5, cls: 'muted' }, exercises.length ? 'No exercise matches these filters.' : 'No exercises yet. Start a practice session to get the first one.')));
+      if (!shown.length) rows.append(h('tr', {}, h('td', { colspan: 4, cls: 'muted' }, exercises.length ? 'No exercise matches these filters.' : 'No exercises yet. Start a practice session to get the first one.')));
     };
     const choose = (key, all, options) => h('select', { 'aria-label': `Filter by ${key}`, onchange: (e) => { filter[key] = e.target.value; fill(); } },
       h('option', { value: '' }, all), options.map(([v, label]) => h('option', { value: v, selected: filter[key] === v }, label)));
@@ -278,19 +286,33 @@ async function library() {
       event.preventDefault();
       try { await api('/repos', { path: path.value }); await refresh(); } catch (e) { problem.textContent = e.message; }
     };
+    const topicNames = [...new Map(exercises.flatMap((e) => e.topics).map((t) => [t.id, t.name]))].sort((a, b) => a[1].localeCompare(b[1]));
+
+    const subject = h('input', { cls: 'grow', placeholder: 'A book, an article with its address, or a topic', 'aria-label': 'A book, article or topic', value: study.subject, oninput: (e) => { study.subject = e.target.value; } });
+    const studyProblem = h('p', { cls: 'error-text', role: 'alert' });
+    const studyBox = h('div', { 'aria-live': 'polite' });
+    const showPrompt = () => studyBox.replaceChildren(...(study.prompt ? [h('p', {}, 'Give this to any coding agent on this computer. It researches the source and adds exercises.'), h('pre', {}, study.prompt), copyButton(study.prompt)] : []));
+    const ask = async (event) => {
+      event.preventDefault();
+      studyProblem.textContent = '';
+      try { study.prompt = (await api('/study', { subject: subject.value })).prompt; showPrompt(); } catch (e) { studyProblem.textContent = e.message; }
+    };
+    showPrompt();
     const fresh = exercises.every((e) => e.status === 'new');
     page.replaceChildren(
-      fresh ? h('p', { cls: 'intro' }, 'CodeProbe turns mechanisms from your own repositories into small exercises. Read the task, write Python, run it, submit. When you pass, you see the solution, what to take from it, and what to do next.') : '',
+      fresh ? h('p', { cls: 'intro' }, 'CodeProbe turns mechanisms from your own repositories, and from books, articles and topics, into small exercises. Read the task, write Python, run it, submit. When you pass, you see the solution, what to take from it, and what to do next.') : '',
       sessionCard(state, refresh, next, fresh),
       h('div', { cls: 'row filters' }, h('h2', {}, 'Exercises'),
         choose('difficulty', 'Any difficulty', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']]),
-        choose('status', 'Any status', Object.entries(SOLVED).map(([k, v]) => [k, v[2]]))),
-      h('table', {}, h('thead', {}, h('tr', {}, h('th', { 'aria-label': 'Status' }), ['Title', 'Idea', 'Repository', 'Difficulty'].map((t) => h('th', {}, t)))), rows),
-      h('h2', {}, 'Repositories'),
+        choose('status', 'Any status', Object.entries(SOLVED).map(([k, v]) => [k, v[2]])),
+        topicNames.length ? choose('topic', 'Any topic', topicNames) : null),
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', { 'aria-label': 'Status' }), ['Title', 'Source', 'Difficulty'].map((t) => h('th', {}, t)))), rows),
+      h('h2', {}, 'Sources'),
       h('div', { cls: 'card' },
-        repos.map((r) => h('div', { cls: 'row' }, h('strong', {}, r.name), h('span', { cls: 'mono muted grow' }, r.path),
+        repos.map((r) => h('div', { cls: 'row' }, h('strong', {}, r.name), r.kind === 'repository' ? h('span', { cls: 'mono muted grow' }, r.path) : h('span', { cls: 'muted grow' }, r.kind),
           r.problem ? h('span', { cls: 'bad' }, r.problem) : h('span', { cls: 'muted' }, r.concepts ? `${r.concepts} concepts${r.commits_since_analysis ? `, ${r.commits_since_analysis} commits behind` : ''}` : 'not analysed yet'))),
-        h('form', { cls: 'row', onsubmit: connect, style: repos.length ? 'margin-top:12px' : '' }, path, h('button', {}, 'Connect')), problem));
+        h('form', { cls: 'row', onsubmit: connect, style: repos.length ? 'margin-top:12px' : '' }, path, h('button', {}, 'Connect')), problem,
+        h('form', { cls: 'row', onsubmit: ask, style: 'margin-top:12px' }, subject, h('button', {}, 'Get the prompt')), studyProblem, studyBox));
     clearTimeout(poll);
     if (state.session && ['waiting', 'running'].includes(state.session.status)) {
       const again = async () => {
@@ -330,49 +352,48 @@ function topicCard(topic, names) {
         }) : c.also_in.length ? h('span', { cls: 'muted' }, 'Also practised in ', c.also_in.map((e, i) => [i ? ', ' : '', h('a', { href: `#/e/${e.id}` }, e.title)])) : h('span', { cls: 'muted' }, c.no_exercise ? `Left out: ${c.no_exercise}` : 'No exercise yet')))))) : h('p', { cls: 'muted' }, 'No concepts recorded.')));
 }
 
-/** The learner's view: exercises of all repositories by the idea behind them. */
-function ideaCard(idea, concepts) {
-  const exercises = concepts.flatMap((c) => c.exercises).sort(byLevel);
-  const n = (status) => exercises.filter((e) => e.status === status).length;
-  const empty = concepts.filter((c) => !c.exercises.length);
-  const other = [n('solved_with_help') ? `${n('solved_with_help')} with help` : '', n('attempted') ? `${n('attempted')} not passed yet` : ''].filter(Boolean).join(', ');
-  return h('details', { cls: 'case topic', open: exercises.some((e) => e.status === 'attempted') },
-    h('summary', {}, h('strong', { cls: 'grow' }, idea), other ? h('span', { cls: 'warn' }, other) : null,
-      h('span', { cls: exercises.length && n('solved') === exercises.length ? 'good' : '' }, exercises.length ? `${n('solved')} of ${exercises.length} solved alone` : 'no exercises yet')),
-    h('div', {}, exercises.length ? h('table', {}, h('tbody', {}, exercises.map((e) => {
-      const c = concepts.find((x) => x.exercises.includes(e));
-      return h('tr', {}, h('td', {}, exerciseLink(e), e.adds ? h('div', { cls: 'muted' }, `${e.harder ? 'What changes' : 'Adds'}: ${e.adds}`) : null),
-        h('td', { cls: 'muted' }, c.name, h('div', {}, e.repo), c.before.length ? h('div', {}, 'Easier after ', c.before.map((p, i) => [i ? ', ' : '', h('a', { href: `#/e/${p.id}` }, p.title)])) : null));
-    }))) : null,
-    empty.length ? h('p', { cls: 'muted' }, `${exercises.length ? 'Also part of this' : 'Found in your repositories'}: ${empty.map((c) => c.name).join('; ')}.`) : null));
-}
-
+/** The learner's view: the topics there are exercises for, by group. */
 async function topics() {
-  const repos = await api('/topics');
-  const ideas = Object.create(null);  // an idea may be called "constructor"
-  for (const r of repos) {
-    const all = r.topics.flatMap((t) => t.concepts);
-    for (const c of all) {
-      c.before = c.prerequisites.flatMap((p) => all.find((x) => x.id === p)?.exercises || []);
-      (ideas[c.idea || 'Other'] ||= []).push(c);
-    }
-  }
-  const size = (list) => list.flatMap((c) => c.exercises).length;
+  const [{ topics: vocabulary, sources }, exercises] = await Promise.all([api('/topics'), api('/exercises')]);
+  const of = (id) => exercises.filter((e) => e.topics.some((t) => t.id === id));
+  const used = vocabulary.filter((t) => of(t.id).length);
+  const bare = exercises.filter((e) => !e.topics.length).sort(byLevel);
   view.replaceChildren(h('div', { cls: 'page' }, h('h1', {}, 'Topics'),
-    repos.length ? [h('p', { cls: 'muted' }, 'The same idea turns up in different places. Exercises are grouped by idea, easier ones first.'),
-      Object.entries(ideas).filter(([, concepts]) => size(concepts)).sort((a, b) => size(b[1]) - size(a[1])).map(([idea, concepts]) => ideaCard(idea, concepts)),
-      h('h2', {}, 'What the library covers'), h('p', { cls: 'muted' }, 'For extending it: the parts of each repository, how far an agent has read them, and what has no exercise.'),
-      repos.map((r) => {
+    used.length ? [h('p', { cls: 'muted' }, 'The same topic turns up in different places.'),
+      [...new Set(used.map((t) => t.group))].map((group) => [h('h2', {}, group), h('ul', {}, used.filter((t) => t.group === group).map((t) => {
+        const mine = of(t.id);
+        return h('li', {}, h('a', { href: `#/topic/${t.id}` }, t.name), h('span', { cls: 'muted' }, `  ${mine.filter((e) => e.status.startsWith('solved')).length} of ${mine.length} solved`));
+      }))])] : h('p', { cls: 'muted' }, 'No exercise names a topic yet.'),
+    bare.length ? h('details', { cls: 'case' }, h('summary', {}, `${count(bare.length, 'exercise')} without a topic`), h('div', {}, bare.map((e) => h('div', {}, exerciseLink(e))))) : null,
+    h('h2', {}, 'What the library covers'),
+    sources.length ? [h('p', { cls: 'muted' }, 'For extending it: the areas of each source, how far an agent has read them, and what has no exercise.'),
+      sources.map((r) => {
         const names = Object.fromEntries(r.topics.flatMap((t) => t.concepts.map((c) => [c.id, c.name])));
         const domains = [...new Set(r.topics.map((t) => t.domain))];
         const unclaimed = Object.entries(r.unclaimed);
-        return h('details', { cls: 'case' }, h('summary', {}, h('strong', { cls: 'grow' }, r.repo), h('span', { cls: 'muted' }, `${count(r.topics.length, 'part')}, ${count(Object.keys(names).length, 'concept')}`)), h('div', {},
+        return h('details', { cls: 'case' }, h('summary', {}, h('strong', { cls: 'grow' }, r.repo), h('span', { cls: 'muted' }, `${r.kind === 'repository' ? '' : `${r.kind}, `}${count(r.topics.length, 'area')}, ${count(Object.keys(names).length, 'concept')}`)), h('div', {},
+          r.references.length ? [h('h3', {}, 'Read from'), h('ul', {}, r.references.map((x) => referenceItem(x)))] : null,
           domains.map((d) => [h('h3', {}, d), r.topics.filter((t) => t.domain === d).map((t) => topicCard(t, names))]),
-          unclaimed.length ? h('details', { cls: 'case' }, h('summary', {}, h('span', { cls: 'grow' }, 'Code outside every part'), h('span', { cls: 'muted' }, `${unclaimed.reduce((n, [, k]) => n + k, 0)} of ${r.code_files} files`)),
+          unclaimed.length ? h('details', { cls: 'case' }, h('summary', {}, h('span', { cls: 'grow' }, 'Code outside every area'), h('span', { cls: 'muted' }, `${unclaimed.reduce((n, [, k]) => n + k, 0)} of ${r.code_files} files`)),
             h('div', {}, h('ul', {}, unclaimed.map(([dir, n]) => h('li', {}, h('code', {}, dir), ` ${n}`))))) : null,
           h('h3', {}, 'Extend this library'), h('p', {}, 'Give this to any coding agent on this computer. It adds exercises where the library is thin.'),
-          h('pre', {}, r.prompt), h('button', { onclick: (e) => navigator.clipboard.writeText(r.prompt).then(() => { e.target.textContent = 'Copied'; }) }, 'Copy prompt')));
-      })] : h('p', { cls: 'muted' }, 'Topics appear once an agent has analysed a repository.')));
+          h('pre', {}, r.prompt), copyButton(r.prompt)));
+      })] : h('p', { cls: 'muted' }, 'Sources appear once an agent has analysed one.')));
+}
+
+async function topicPage(id) {
+  const [{ topics: vocabulary }, exercises] = await Promise.all([api('/topics'), api('/exercises')]);
+  const topic = vocabulary.find((t) => t.id === id);
+  if (!topic) throw new Error(`There is no topic called ${id}.`);
+  const mine = exercises.filter((e) => e.topics.some((t) => t.id === id)).sort(byLevel);
+  const related = vocabulary.filter((t) => (topic.related || []).includes(t.id));
+  view.replaceChildren(h('div', { cls: 'page' }, h('p', {}, h('a', { href: '#/topics' }, 'Topics'), h('span', { cls: 'muted' }, ` / ${topic.group}`)),
+    h('h1', {}, topic.name), h('p', { cls: 'intro' }, topic.about),
+    (topic.aliases || []).length ? h('p', { cls: 'muted' }, `Also called: ${topic.aliases.join(', ')}.`) : null,
+    related.length ? h('p', {}, 'Related: ', topicLinks(related)) : null,
+    mine.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Exercise', 'Source', 'Other topics'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, mine.map((e) => h('tr', {}, h('td', {}, exerciseLink(e)), h('td', { cls: 'muted' }, e.repo), h('td', {}, topicLinks(e.topics.filter((t) => t.id !== id)))))))
+      : h('p', { cls: 'muted' }, 'No exercise in this topic yet.')));
 }
 
 // --- progress --------------------------------------------------------------------------------
@@ -387,7 +408,7 @@ async function progress() {
     h('p', { cls: 'muted' }, 'What your submissions show, weakest first. Passing tests is evidence of practice, not proof of production correctness.'),
     h('table', {}, h('thead', {}, h('tr', {}, ['Concept', 'Evidence', 'Exercises', 'Submissions', 'Help used', 'Next review'].map((t) => h('th', {}, t)))),
       h('tbody', {}, tried.length ? tried.map((c) => h('tr', {},
-        h('td', {}, h('strong', {}, c.name), h('div', { cls: 'muted' }, c.idea ? `${c.idea}, ${c.repo}` : c.repo)), h('td', { cls: `nowrap ${EVIDENCE[c.status][1]}` }, EVIDENCE[c.status][0]),
+        h('td', {}, h('strong', {}, c.name), h('div', { cls: 'muted' }, c.repo)), h('td', { cls: `nowrap ${EVIDENCE[c.status][1]}` }, EVIDENCE[c.status][0]),
         h('td', {}, links(c)), h('td', { cls: 'nowrap' }, `${c.facts.submissions - c.facts.failed_submissions} of ${c.facts.submissions} accepted`),
         h('td', { cls: 'nowrap' }, [c.facts.hints_used ? count(c.facts.hints_used, 'hint') : '', c.facts.solutions_revealed ? 'solution' : ''].filter(Boolean).join(', ') || 'none'), h('td', { cls: 'nowrap' }, c.facts.review_due || '')))
         : h('tr', {}, h('td', { colspan: 6, cls: 'muted' }, 'Nothing submitted yet. ', h('a', { href: '#/' }, 'Start with the suggested exercise.'))))),
@@ -460,14 +481,88 @@ function furtherCard(ex) {
         h('button', { onclick: ask }, none ? 'Ask again' : 'Ask for a harder version')], problem);
 }
 
+// One entry per direction: as stored here, and seen from the other side.
+const RELATION = {
+  same_idea: ['Same idea, another setting'], less_explicit: ['Same technique, fewer cues', 'Same technique, stated more openly'],
+  adjacent: ['A neighbouring idea'], contrast: ['Looks alike, needs another approach'], combines: ['Needs this idea and more', 'One part of this, on its own'],
+};
+
+/** Other problems with related reasoning. */
+function similarCard(similar) {
+  if (!similar.length) return null;
+  return h('div', {}, h('h3', {}, 'Similar problems'), similar.map((s) => h('div', { cls: 'exercise' },
+    h('div', {}, exerciseLink(s)), h('p', {}, h('strong', {}, RELATION[s.kind].at(s.incoming ? -1 : 0)), '. ', markdownInline(s.why)))));
+}
+
+/** A file or a commit behind an exercise, fetched when it is first opened. */
+function original(path, label) {
+  const box = h('div');
+  let asked = false;
+  return h('details', { cls: 'case', ontoggle: async (event) => {
+    if (!event.target.open || asked) return;
+    asked = true;
+    box.replaceChildren(h('p', { cls: 'muted' }, 'Loading…'));
+    try {
+      const o = await api(path);
+      const lines = o.text.split('\n');
+      const mark = h('mark', {}, lines[o.line - 1] || ' ');
+      const text = h('pre', { cls: 'file', tabindex: 0, 'aria-label': o.title }, lines.slice(0, o.line - 1).map((l) => `${l}\n`).join(''), mark, `\n${lines.slice(o.line).join('\n')}`);
+      box.replaceChildren(h('p', { cls: 'muted' }, o.title, ' ', external(o.url, 'On GitHub')), text);
+      text.scrollTop = mark.offsetTop - 40;
+    } catch (e) {
+      asked = false;
+      box.replaceChildren(h('p', { cls: 'error-text' }, e.message));
+    }
+  } }, h('summary', {}, label), box);
+}
+
+/** Something to read: where it is, why open it, and whether the learner can. `open` shows the original in the app. */
+function referenceItem(r, open, note) {
+  return h('li', {}, external(r.url, r.title) || h('strong', {}, r.title), h('span', { cls: 'muted' }, [r.author, r.locator].filter(Boolean).map((x) => `, ${x}`)),
+    r.why ? h('div', {}, markdownInline(r.why)) : null, note ? h('div', { cls: 'muted' }, note) : null,
+    r.access ? h('div', { cls: 'muted' }, `Access: ${r.access}`) : null, open ? original(open, 'Open the original') : null);
+}
+
+const openable = (id, r) => (['file', 'commit'].includes(r.kind) ? `/exercises/${id}/reference/${r.id}` : null);
+
+const CLAIM = { documented: 'Documented', inferred: 'Inferred from the evidence', plausible: 'Plausible, not confirmed', unknown: 'Not known' };
+const RULE = { source: 'from the source', inferred: 'follows from it', introduced: 'added for the exercise' };
+
+const FIELD = { explanation: 'this explanation', takeaway: '“Take this along”', abstraction: 'the notes on the source' };
+
+/** Somebody who read the old wording should find out what was wrong with it. */
+function corrected(corrections) {
+  return corrections.length ? h('details', { cls: 'case' }, h('summary', {}, `Corrected since it was published (${corrections.length})`),
+    h('ul', {}, corrections.map((c) => h('li', {}, `${c.on}, in ${FIELD[c.field]}: `, h('del', {}, c.was), c.now ? [' ', h('ins', {}, c.now)] : null, h('div', { cls: 'muted' }, c.why))))) : null;
+}
+
+/** The Solution tab. An exercise without a lesson has only the older parts. */
+function solutionView(id, s) {
+  const refs = new Map(s.references.map((r) => [r.id, r]));
+  const cited = (ids) => (ids ? h('ul', {}, ids.map((i) => refs.get(i)).filter(Boolean).map((r) => referenceItem(r, openable(id, r)))) : null);
+  const part = (title, p) => [title ? h('h4', {}, title) : null, markdown(p.text), cited(p.sources), p.own ? [h('div', { cls: 'muted' }, 'Added by the author, not in a source named here:'), markdown(p.own)] : null];
+  const { lesson } = s;
+  const { introduced } = s.provenance;
+  return [
+    s.takeaway ? [h('h3', {}, 'Take this along'), markdown(s.takeaway)] : null,
+    lesson ? [h('h3', {}, 'The idea'), part('The pattern', lesson.pattern), part('The insight', lesson.insight), part('What always holds', lesson.invariant)] : null,
+    s.takeaway || lesson ? h('h3', {}, 'Why') : null, markdown(s.explanation), corrected(s.corrections), h('h3', {}, 'One solution'), h('pre', {}, s.code),
+    lesson ? [h('h3', {}, 'Where it applies and does not'), part(null, lesson.limits),
+      h('h3', {}, 'Why it exists in the original'), lesson.context.map((c) => [h('p', {}, h('span', { cls: 'tag' }, CLAIM[c.basis]), ' ', markdownInline(c.claim)), cited(c.sources)])] : null,
+    s.requirements.length ? [h('h3', {}, 'What the cases check'), h('ul', {}, s.requirements.map((r) => h('li', {}, r.text, r.basis ? [' ', h('span', { cls: 'tag' }, RULE[r.basis])] : null)))] : null,
+    introduced ? [h('h3', {}, 'Added to make this a problem'), h('ul', {}, introduced.map((x) => h('li', {}, x)))] : null,
+    lesson && s.topics.length ? h('details', { cls: 'case' }, h('summary', {}, 'Why these topics'),
+      h('div', {}, s.topics.map((t) => [h('p', {}, topicLinks([t])), h('ul', {}, t.because.map((b) => h('li', {}, b)))]))) : null,
+  ];
+}
+
 /** Shown on a pass: what to take along and where to go. */
 function afterCard(ex, after, showSolution) {
   return h('div', { cls: 'after' },
     after.takeaway ? [h('h3', {}, 'Take this along'), markdown(after.takeaway)] : [h('h3', {}, 'You practised'), h('ul', {}, after.objectives.map((o) => h('li', {}, o)))],
     h('p', {}, h('button', { onclick: showSolution }, 'Compare with the solution')),
-    furtherCard(ex),
-    after.next ? [h('h3', {}, 'Or a different problem'), h('p', {}, exerciseLink(after.next.exercise), h('span', { cls: 'muted' }, ` ${after.next.why}`))] : h('p', {}, 'Nothing else is open or due.'),
-    after.related.length ? [h('h3', {}, `Same idea: ${after.idea.toLowerCase()}`), after.related.map((e) => h('div', {}, exerciseLink(e)))] : null);
+    furtherCard(ex), similarCard(after.similar),
+    after.next ? [h('h3', {}, 'Or a different problem'), h('p', {}, exerciseLink(after.next.exercise), h('span', { cls: 'muted' }, ` ${after.next.why}`))] : h('p', {}, 'Nothing else is open or due.'));
 }
 
 async function solve(id) {
@@ -490,7 +585,6 @@ async function solve(id) {
   };
 
   // --- statement side
-  const source = (s) => h('li', {}, h('code', {}, s.file), ' ', h('code', {}, s.symbol), s.note ? h('div', { cls: 'muted' }, s.note) : null);
   const left = tabs({
     Description: () => {
       const [, colour, label] = SOLVED[ex.status];
@@ -501,7 +595,9 @@ async function solve(id) {
         markdown(ex.statement), h('h3', {}, 'Examples'),
         ex.examples.map((c, i) => h('div', {}, h('p', {}, h('strong', {}, `${i + 1}. `), c.name), caseBody(ex, c), c.explanation ? h('p', { cls: 'muted' }, markdownInline(c.explanation)) : null)),
         h('h3', {}, 'Constraints'), h('ul', {}, ex.constraints.map((c) => h('li', {}, markdownInline(c))), h('li', {}, `${ex.time_limit_s || 2} s CPU and ${ex.memory_mb || 256} MB per case`)),
-        ex.support_code ? h('p', { cls: 'muted' }, 'Provided code is in the support.py tab. Import from it with ', h('code', {}, 'from support import ...')) : null, furtherCard(ex)];
+        ex.support_code ? h('p', { cls: 'muted' }, 'Provided code is in the support.py tab. Import from it with ', h('code', {}, 'from support import ...')) : null,
+        ex.topics.length ? h('details', { cls: 'case', open: ex.solution_open }, h('summary', {}, 'Topics'), h('div', {}, topicLinks(ex.topics))) : null,
+        furtherCard(ex), similarCard(ex.similar)];
     },
     Hints: () => [h('p', { cls: 'muted' }, 'Hints are recorded. A solve within a day of using one does not count as unaided.'),
       h('ol', {}, ex.hints.map((t) => h('li', {}, markdown(t)))),
@@ -517,14 +613,20 @@ async function solve(id) {
         return [h('p', {}, 'Opens when you solve the exercise. You can also open it now; that is recorded, and a solve within a day will not count as unaided.'),
           h('button', { onclick: async () => { await api(`/exercises/${id}/solution`, {}); ex.solution_open = true; left.show('Solution'); } }, 'Give up and show the solution')];
       }
-      const s = await api(`/exercises/${id}/solution`, {});
-      return [s.takeaway ? [h('h3', {}, 'Take this along'), markdown(s.takeaway), h('h3', {}, 'Why')] : null, markdown(s.explanation), h('h3', {}, 'One solution'), h('pre', {}, s.code),
-        s.requirements.length ? [h('h3', {}, 'What the cases check'), h('ul', {}, s.requirements.map((r) => h('li', {}, r.text)))] : null].flat();
+      return solutionView(id, await api(`/exercises/${id}/solution`, {}));
     },
     Source: async () => {
-      const from = ex.solution_open ? (await api(`/exercises/${id}/solution`, {})).provenance : ex.provenance;
+      const s = ex.solution_open ? await api(`/exercises/${id}/solution`, {}) : null;
+      const from = s ? s.provenance : ex.provenance;
+      const refs = new Map((s || ex).references.map((r) => [r.id, r]));
+      const source = (x, n) => {
+        const r = refs.get(x.ref);
+        if (r) return referenceItem(r, s && openable(id, r), x.note);
+        return h('li', {}, h('code', {}, x.file || x.ref), ' ', x.symbol ? h('code', {}, x.symbol) : null, x.note ? h('div', { cls: 'muted' }, x.note) : null,
+          s && x.file ? original(`/exercises/${id}/source/${n}`, `Open ${x.file}`) : null);
+      };
       return [h('h3', {}, 'You practise'), h('ul', {}, ex.learning_objectives.map((o) => h('li', {}, o))), h('p', {}, ex.concepts.map((c) => h('span', { cls: 'tag' }, c))),
-        h('h3', {}, 'Where it comes from'), h('p', {}, h('strong', {}, from.repo), ' at ', h('code', {}, from.commit.slice(0, 10))), h('ul', {}, from.sources.map(source)),
+        h('h3', {}, 'Where it comes from'), h('p', {}, h('strong', {}, from.repo), from.commit ? [' at ', h('code', {}, from.commit.slice(0, 10))] : null), h('ul', {}, from.sources.map(source)),
         from.abstraction ? markdown(from.abstraction) : h('p', { cls: 'muted' }, 'What these places do, and what the exercise leaves out, opens with the solution.'),
         ex.variant_of ? h('p', {}, 'Variation of ', h('a', { href: `#/e/${ex.variant_of}` }, ex.variant_of)) : null,
         ex.generated_by ? h('p', { cls: 'muted' }, `Written by ${ex.generated_by}, validated by CodeProbe.`) : null];
@@ -684,10 +786,11 @@ async function route() {
   leave = undefined;
   actions.replaceChildren();
   const hash = location.hash || '#/';
-  for (const a of document.querySelectorAll('header nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === hash);
+  const topic = hash.match(/^#\/topic\/([a-z0-9-]+)$/);
+  for (const a of document.querySelectorAll('header nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === (topic ? '#/topics' : hash));
   const exercise = hash.match(/^#\/e\/([a-z0-9-]+)$/);
   try {
-    const done = await (exercise ? solve(exercise[1]) : hash === '#/progress' ? progress() : hash === '#/topics' ? topics() : library());
+    const done = await (exercise ? solve(exercise[1]) : hash === '#/progress' ? progress() : hash === '#/topics' ? topics() : topic ? topicPage(topic[1]) : library());
     if (mine === visit) leave = done; else if (done) done();
   } catch (e) {
     view.replaceChildren(h('div', { cls: 'page' }, h('h1', {}, 'This page could not load'), h('p', { cls: 'error-text' }, e.message), h('a', { href: '#/' }, 'Back to exercises')));

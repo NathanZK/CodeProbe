@@ -700,5 +700,113 @@
       }
     ],
     "abstraction": "The first exercise left links out. This one puts them back: `Handler.static` calls `resolve()`, which follows links and `..` together, before it compares. The dictionary of links stands for the disk. In the repository the operating system does the walk; the limit for circles is the exercise's own. Content types and missing files are left out."
-  }
+  },
+  "topics": [
+    {
+      "id": "path-and-url-safety",
+      "because": [
+        "reached",
+        "inside",
+        "decode"
+      ]
+    },
+    {
+      "id": "graph-traversal",
+      "because": [
+        "circle",
+        "follow"
+      ]
+    },
+    {
+      "id": "canonicalization",
+      "because": [
+        "decode",
+        "reached"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Pathname resolution as operating systems do it: walk component by component, splice in each symbolic link's target, and bound the number of links followed. The security rule around it is to check the canonical path, never the text of the request.",
+      "sources": [
+        "man",
+        "cwe"
+      ]
+    },
+    "insight": {
+      "text": "Treat the path as a stack of work still to do. A link adds work on top of it, so links inside link targets need no special case."
+    },
+    "invariant": {
+      "text": "`path` is at every moment a true location, with no link, `.` or `..` in it, and `todo` is what remains relative to it. Therefore removing the last element for `..` is correct, and at the end `path` is the true location."
+    },
+    "limits": {
+      "text": "A check like this is only as good as the moment it was made: whoever can change links can swap one before the file is opened (a time-of-check to time-of-use race).",
+      "sources": [
+        "toctou"
+      ],
+      "own": "Where others write to the tree, open relative to a directory handle and refuse or constrain links at open time. Linux has `openat2` for this."
+    },
+    "context": [
+      {
+        "claim": "The source's `static` calls `resolve()`, which follows links and `..`, and then asks whether the result is inside the folder.",
+        "basis": "documented",
+        "sources": [
+          "server"
+        ]
+      },
+      {
+        "claim": "The app's tests send plain, percent-encoded and nested `..` requests and expect them to be refused.",
+        "basis": "documented",
+        "sources": [
+          "test"
+        ]
+      },
+      {
+        "claim": "The check came with the first commit, and no comment or design note says why it is written this way.",
+        "basis": "unknown",
+        "sources": [
+          "server"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "server",
+      "kind": "file",
+      "file": "codeprobe/server.py",
+      "symbol": "is_relative_to",
+      "title": "The static file handler",
+      "why": "The two-line version of this exercise, on a real disk."
+    },
+    {
+      "id": "test",
+      "kind": "file",
+      "file": "tests/test_app.py",
+      "symbol": "/static/%2e%2e/server.py",
+      "title": "Tests of refused paths",
+      "why": "Which hostile requests the project checks."
+    },
+    {
+      "id": "man",
+      "kind": "documentation",
+      "url": "https://man7.org/linux/man-pages/man7/path_resolution.7.html",
+      "title": "path_resolution(7)",
+      "why": "How Linux walks a path, and its limit of 40 links."
+    },
+    {
+      "id": "cwe",
+      "kind": "documentation",
+      "url": "https://cwe.mitre.org/data/definitions/22.html",
+      "title": "CWE-22: Path Traversal",
+      "why": "Known forms of the attack and the advice on decoding before checking."
+    },
+    {
+      "id": "toctou",
+      "kind": "documentation",
+      "url": "https://cwe.mitre.org/data/definitions/367.html",
+      "title": "CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition",
+      "why": "What goes wrong when a resource changes between the check and its use, with examples on files."
+    }
+  ]
 }

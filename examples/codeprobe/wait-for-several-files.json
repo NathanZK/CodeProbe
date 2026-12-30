@@ -2409,5 +2409,97 @@
       }
     ],
     "abstraction": "CodeProbe recognises a deadlock only when nothing can continue any more. The first exercise asked for a warning before that, and allowed each task one wait. This one drops that assumption. The harder situation is not in the repository; it comes from the exercise itself, and is what database servers face when a transaction waits behind others for several locks."
-  }
+  },
+  "topics": [
+    {
+      "id": "deadlock",
+      "because": [
+        "circle",
+        "later",
+        "no-false-alarm"
+      ]
+    },
+    {
+      "id": "graph-traversal",
+      "because": [
+        "circle",
+        "later"
+      ]
+    },
+    {
+      "id": "locking",
+      "because": [
+        "turns"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Deadlock detection on a wait-for graph with queued lock requests. PostgreSQL's lock manager calls a wait on a holder a hard edge and a wait on a waiter ahead in the queue a soft edge.",
+      "sources": [
+        "lmgr"
+      ]
+    },
+    "insight": {
+      "text": "Order in a queue is a promise about the future. Draw that promise as an arrow now, and a deadlock that would only appear later is visible at the request that causes it."
+    },
+    "invariant": {
+      "text": "The graph of holders and queue predecessors never has a circle. A request adds arrows only from the asker, so any new circle goes through it, and one search from those arrows back to the asker is enough."
+    },
+    "limits": {
+      "text": "Refusing the newcomer is one policy. PostgreSQL first lets requests wait, checks after a delay, and may reorder a queue to break a soft circle instead of aborting anyone. Shared locks change which waiters block each other.",
+      "sources": [
+        "lmgr"
+      ]
+    },
+    "context": [
+      {
+        "claim": "The source reports a deadlock only when no task can continue and no timer is left.",
+        "basis": "documented",
+        "sources": [
+          "run"
+        ]
+      },
+      {
+        "claim": "That is probably enough there, since the purpose is to fail a submission's test case, not to prevent the wait.",
+        "basis": "inferred",
+        "sources": [
+          "run",
+          "test"
+        ]
+      },
+      {
+        "claim": "Several locks per task and waiting queues come from this exercise, not from the repository.",
+        "basis": "documented",
+        "sources": [
+          "run"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "run",
+      "kind": "file",
+      "file": "codeprobe/sandbox.py",
+      "symbol": "def run_race",
+      "title": "Running a race",
+      "why": "The after-the-fact deadlock report."
+    },
+    {
+      "id": "test",
+      "kind": "file",
+      "file": "tests/test_sandbox.py",
+      "symbol": "test_lock_order_deadlock_is_found",
+      "title": "The deadlock test",
+      "why": "A lock-order deadlock that the app must find."
+    },
+    {
+      "id": "lmgr",
+      "kind": "documentation",
+      "url": "https://raw.githubusercontent.com/postgres/postgres/master/src/backend/storage/lmgr/README",
+      "title": "PostgreSQL lock manager README",
+      "why": "The deadlock detector: hard and soft edges and queue reordering."
+    }
+  ]
 }

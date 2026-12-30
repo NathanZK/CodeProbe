@@ -1,0 +1,1529 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Sonnet",
+ "id": "your-change-stays-put",
+ "title": "Your Change, Before the Server Answers",
+ "difficulty": "easy",
+ "concepts": [
+  "pending-edits",
+  "property-lww"
+ ],
+ "learning_objectives": [
+  "Show a user their own change before it is confirmed",
+  "Keep what is shown apart from what is known to be true"
+ ],
+ "statement": "Several people edit one drawing. A server keeps the true values and puts all changes into one order; the last change applied wins. Your program is one person's copy. It should feel instant and calm.\n\nImplement `Replica()`:\n\n- `set(prop, value)` is your own change. It returns the change's number: 1, 2, 3, ... across all properties. The change is sent to the server, which answers later.\n- `receive(message)` gets the next message from the server, in the server's order:\n  - `[\"value\", prop, value]`: somebody else's change, applied by the server at this point.\n  - `[\"ok\", number]`: the server applied your change at this point.\n  - `[\"refused\", number]`: the server did not apply your change and never will.\n- `get(prop)` returns what the person sees, or `None` if there is nothing to see.\n\nWhat the person should see:\n\n1. A change of their own shows at once.\n2. No jumping back: as long as a change of theirs to a property is unanswered, the property shows their **newest unanswered** value.\n3. When nothing of theirs is unanswered for a property, it shows exactly the server's value as of the last message.",
+ "constraints": [
+  "Values are strings or integers, never `None`",
+  "The server answers your changes in the order you made them, each exactly once",
+  "A property has no server value until the server has applied a change to it",
+  "At most 1000 calls per case"
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Replica"
+ },
+ "starter_code": "class Replica:\n    def __init__(self):\n        ...\n\n    def set(self, prop: str, value) -> int:\n        \"\"\"Change a property; return the number of the change.\"\"\"\n        ...\n\n    def receive(self, message: list) -> None:\n        \"\"\"Take in the next message from the server.\"\"\"\n        ...\n\n    def get(self, prop: str):\n        \"\"\"What the person sees.\"\"\"\n        ...\n",
+ "hints": [
+  "While your change is waiting, somebody else's value arrives. You do not show it. May you throw it away?",
+  "What is the server's value right after it says 'ok' to your first of two changes?",
+  "Keep two things apart: what you know the server has, and your unanswered changes. What is shown follows from both."
+ ],
+ "requirements": [
+  {
+   "id": "own",
+   "text": "Your own change is visible as soon as it is made.",
+   "basis": "source"
+  },
+  {
+   "id": "hold",
+   "text": "While a change of yours to a property is unanswered, the property shows your newest unanswered value, whatever others' messages say.",
+   "basis": "source"
+  },
+  {
+   "id": "refused",
+   "text": "After a refusal the property shows your newest remaining unanswered value, or else the server's value, including what arrived while it was hidden.",
+   "basis": "introduced"
+  },
+  {
+   "id": "final",
+   "text": "With nothing unanswered, the property shows the server's value: the last change the server applied, yours or another's.",
+   "basis": "inferred"
+  }
+ ],
+ "topics": [
+  {
+   "id": "replication",
+   "because": [
+    "own",
+    "hold",
+    "final"
+   ]
+  },
+  {
+   "id": "message-ordering",
+   "because": [
+    "hold",
+    "refused"
+   ]
+  }
+ ],
+ "similar": [
+  {
+   "id": "current-request-results",
+   "kind": "contrast",
+   "why": "Both get answers that are older than what the user last did. Compare what may be thrown away in each."
+  }
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "your change shows before the server answers",
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "red"
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "red"
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     }
+    ],
+    "explanation": "Your change is visible at once, and the answer changes nothing."
+   },
+   {
+    "name": "somebody else's earlier change does not make yours jump back",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "yellow"
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     }
+    ],
+    "explanation": "The server applied yellow first and your blue after it, so blue is the value in the end. Showing yellow in between would be a flicker."
+   },
+   {
+    "name": "a refused change disappears",
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "red"
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "red"
+     }
+    ],
+    "explanation": "The server did not apply blue, so its value is still red."
+   }
+  ],
+  "hidden": [
+   {
+    "name": "a property nobody touched has no value",
+    "init": [],
+    "steps": [
+     {
+      "call": "get",
+      "args": [
+       "x"
+      ],
+      "expect": null
+     }
+    ],
+    "covers": [
+     "final"
+    ],
+    "edge": true
+   },
+   {
+    "name": "two changes of yours and the answer to the first",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "green"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "green"
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "green"
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "yellow"
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "green"
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "green"
+     }
+    ],
+    "covers": [
+     "own",
+     "hold"
+    ],
+    "feedback": "An older value showed while a newer change of yours was waiting."
+   },
+   {
+    "name": "others changes to other properties show at once",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "width",
+        4
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "width"
+      ],
+      "expect": 4
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "red"
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     }
+    ],
+    "covers": [
+     "own",
+     "hold"
+    ]
+   },
+   {
+    "name": "what others wrote while you were waiting returns when you are refused",
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "red"
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "yellow"
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "yellow"
+     }
+    ],
+    "covers": [
+     "refused"
+    ],
+    "feedback": "After the refusal the value differs from the server's."
+   },
+   {
+    "name": "a value that arrived before the first answer survives a refusal of the second",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "green"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "yellow"
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     }
+    ],
+    "covers": [
+     "refused",
+     "final"
+    ]
+   },
+   {
+    "name": "refusing the newest change shows your earlier one again",
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "red"
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "green"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "green"
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     }
+    ],
+    "covers": [
+     "refused",
+     "final"
+    ]
+   },
+   {
+    "name": "refusing an older change keeps the newer one visible",
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "red"
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "green"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "green"
+     }
+    ],
+    "covers": [
+     "refused",
+     "hold"
+    ]
+   },
+   {
+    "name": "everything refused gives back the last value of others",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "green"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "pink"
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "green"
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "pink"
+     }
+    ],
+    "covers": [
+     "refused",
+     "final"
+    ]
+   },
+   {
+    "name": "refusing the only change of a new property leaves it without a value",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "note",
+       "hi"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "note"
+      ],
+      "expect": null
+     }
+    ],
+    "covers": [
+     "refused"
+    ],
+    "edge": true
+   },
+   {
+    "name": "others values show again as soon as nothing of yours is waiting",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "fill",
+        "red"
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "red"
+     }
+    ],
+    "covers": [
+     "final"
+    ],
+    "feedback": "A value from the server stayed hidden."
+   },
+   {
+    "name": "the same value set twice is still two changes",
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       2
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       2
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        3
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 3
+     }
+    ],
+    "covers": [
+     "hold",
+     "refused"
+    ]
+   },
+   {
+    "name": "changes are numbered across properties",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "a",
+       1
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "b",
+       2
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "b",
+        9
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "b"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "b"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "get",
+      "args": [
+       "a"
+      ],
+      "expect": 1
+     }
+    ],
+    "covers": [
+     "own",
+     "refused"
+    ]
+   },
+   {
+    "name": "zero and the empty text from the server are values",
+    "covers": [
+     "final",
+     "refused"
+    ],
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "a",
+        0
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "a"
+      ],
+      "expect": 0
+     },
+     {
+      "call": "set",
+      "args": [
+       "a",
+       5
+      ],
+      "expect": 1
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "a"
+      ],
+      "expect": 0
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "b",
+        ""
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "b"
+      ],
+      "expect": ""
+     }
+    ],
+    "feedback": "A value the server has is not shown.",
+    "edge": true
+   },
+   {
+    "name": "zero and the empty text of your own are values",
+    "covers": [
+     "own",
+     "hold"
+    ],
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        7
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       0
+      ],
+      "expect": 1
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 0
+     },
+     {
+      "call": "set",
+      "args": [
+       "s",
+       ""
+      ],
+      "expect": 2
+     },
+     {
+      "call": "get",
+      "args": [
+       "s"
+      ],
+      "expect": ""
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 0
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "s"
+      ],
+      "expect": ""
+     }
+    ],
+    "feedback": "A value you set is not shown.",
+    "edge": true
+   },
+   {
+    "name": "one of two changes with the same value is refused",
+    "covers": [
+     "hold",
+     "refused"
+    ],
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       2
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       2
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "refused",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "ok",
+        2
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 2
+     }
+    ],
+    "feedback": "Refusing one change also removed another."
+   },
+   {
+    "name": "setting the current value is a change too",
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        1
+       ]
+      ]
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       1
+      ],
+      "expect": 1
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        9
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 1
+     }
+    ],
+    "covers": [
+     "hold"
+    ],
+    "feedback": "Setting the value that is shown already is a change too, and holds the property until it is answered."
+   },
+   {
+    "name": "the tenth change is newer than the ninth",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "n",
+       1
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       2
+      ],
+      "expect": 2
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       3
+      ],
+      "expect": 3
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       4
+      ],
+      "expect": 4
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       5
+      ],
+      "expect": 5
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       6
+      ],
+      "expect": 6
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       7
+      ],
+      "expect": 7
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       8
+      ],
+      "expect": 8
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       9
+      ],
+      "expect": 9
+     },
+     {
+      "call": "set",
+      "args": [
+       "n",
+       10
+      ],
+      "expect": 10
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 10
+     }
+    ],
+    "covers": [
+     "refused"
+    ],
+    "feedback": "Change 10 is newer than change 9."
+   },
+   {
+    "name": "newest, not greatest",
+    "init": [],
+    "steps": [
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "red"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "set",
+      "args": [
+       "fill",
+       "blue"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "get",
+      "args": [
+       "fill"
+      ],
+      "expect": "blue"
+     }
+    ],
+    "covers": [
+     "refused"
+    ],
+    "feedback": "The newest value counts, not the greatest."
+   },
+   {
+    "name": "zero replaces a value",
+    "init": [],
+    "steps": [
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        5
+       ]
+      ]
+     },
+     {
+      "call": "receive",
+      "args": [
+       [
+        "value",
+        "n",
+        0
+       ]
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "n"
+      ],
+      "expect": 0
+     }
+    ],
+    "covers": [
+     "final"
+    ],
+    "feedback": "Zero replaces the value before."
+   }
+  ]
+ },
+ "reference_solution": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)]\n        return self.server.get(prop)\n",
+ "wrong_solutions": [
+  {
+   "why": "Applies every message of the server as it arrives, and then its own value again on 'ok'.",
+   "breaks": [
+    "hold"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.shown, self.changes, self.n = {}, {}, 0\n    def set(self, prop, value):\n        self.n += 1\n        self.changes[self.n] = (prop, value, self.shown.get(prop))\n        self.shown[prop] = value\n        return self.n\n    def receive(self, message):\n        if message[0] == \"value\":\n            self.shown[message[1]] = message[2]\n        else:\n            prop, value, before = self.changes.pop(message[1])\n            self.shown[prop] = value if message[0] == \"ok\" else before\n    def get(self, prop):\n        return self.shown.get(prop)\n"
+  },
+  {
+   "why": "Ignores what others wrote while a change is waiting, and goes back to the value from before the change on a refusal.",
+   "breaks": [
+    "refused"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.shown, self.changes, self.n = {}, {}, 0\n    def set(self, prop, value):\n        self.n += 1\n        self.changes[self.n] = (prop, value, self.shown.get(prop))\n        self.shown[prop] = value\n        return self.n\n    def receive(self, message):\n        if message[0] == \"value\":\n            if not any(p == message[1] for p, _, _ in self.changes.values()):\n                self.shown[message[1]] = message[2]\n        else:\n            prop, value, before = self.changes.pop(message[1])\n            if message[0] == \"refused\":\n                self.shown[prop] = before\n    def get(self, prop):\n        return self.shown.get(prop)\n"
+  },
+  {
+   "why": "Remembers one waiting change per property and takes the first answer for it.",
+   "breaks": [
+    "hold"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting[prop] = {self.last_id: value}\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting.pop(prop, {}).get(change)\n            if value is None:\n                return\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)]\n        return self.server.get(prop)\n"
+  },
+  {
+   "why": "Keeps the server's value only when it is visible, so an accepted change is forgotten.",
+   "breaks": [
+    "final"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\" and prop not in self.server:\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)]\n        return self.server.get(prop)\n"
+  },
+  {
+   "why": "Falls back to the server's value after any refusal, hiding changes that are still waiting.",
+   "breaks": [
+    "refused"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"refused\":\n                self.waiting[prop] = {}\n                self.changed = {c: p for c, p in self.changed.items() if p != prop}\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)]\n        return self.server.get(prop)\n"
+  },
+  {
+   "why": "Shows the server's value as soon as one of its own changes has been answered.",
+   "breaks": [
+    "own"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)] if len(mine) > 1 or prop not in self.server else self.server[prop]\n        return self.server.get(prop)\n"
+  },
+  {
+   "why": "Treats a value that counts as false, such as 0 or the empty text, as if nothing were waiting.",
+   "breaks": [
+    "own"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop) or {}\n        return mine.get(max(mine, default=0)) or self.server.get(prop)\n"
+  },
+  {
+   "why": "Answers None whenever the server's value counts as false.",
+   "breaks": [
+    "final"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)]\n        return self.server.get(prop) or None\n"
+  },
+  {
+   "why": "After a refusal drops every waiting change that has the same value.",
+   "breaks": [
+    "hold"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop][change]\n            if kind == 'refused':\n                self.waiting[prop] = {c: v for c, v in self.waiting[prop].items() if v != value}\n            else:\n                del self.waiting[prop][change]\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)]\n        return self.server.get(prop)\n"
+  },
+  {
+   "why": "Does not track a change that alters nothing on the screen.",
+   "breaks": [
+    "hold"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        if prop not in self.waiting and self.server.get(prop) == value:\n            self.changed[self.last_id] = None\n            return self.last_id\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            if prop is None:\n                return\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)]\n        return self.server.get(prop)\n"
+  },
+  {
+   "why": "Compares the numbers of changes as text.",
+   "breaks": [
+    "refused"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine, key=str)]\n        return self.server.get(prop)\n"
+  },
+  {
+   "why": "Takes the greatest of the unanswered values.",
+   "breaks": [
+    "refused"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return max(mine.values(), key=str)\n        return self.server.get(prop)\n"
+  },
+  {
+   "why": "Keeps the old value when the new one is empty.",
+   "breaks": [
+    "final"
+   ],
+   "code": "class Replica:\n    def __init__(self):\n        self.server = {}  # property -> the server's value, as far as we know\n        self.waiting = {}  # property -> {change id: value}, oldest first\n        self.changed = {}  # change id -> property\n        self.last_id = 0\n\n    def set(self, prop, value):\n        self.last_id += 1\n        self.waiting.setdefault(prop, {})[self.last_id] = value\n        self.changed[self.last_id] = prop\n        return self.last_id\n\n    def receive(self, message):\n        if message[0] == \"value\":\n            _, prop, value = message\n            self.server[prop] = value or self.server.get(prop, value)\n        else:\n            kind, change = message\n            prop = self.changed.pop(change)\n            value = self.waiting[prop].pop(change)\n            if kind == \"ok\":\n                self.server[prop] = value\n\n    def get(self, prop):\n        mine = self.waiting.get(prop)\n        if mine:\n            return mine[max(mine)]\n        return self.server.get(prop)\n"
+  }
+ ],
+ "takeaway": "Show a prediction, but keep the confirmed state separately and never overwrite one with the other. Wherever a screen updates before the server has agreed, ask what it shows if the server says no, and what arrived while you were not looking.",
+ "explanation": "**The tempting ways** keep one value per property. *Apply everything:* you set blue, the server still has to apply somebody's earlier yellow, the screen shows yellow and then blue again: a flicker. *Ignore others while waiting:* the flicker is gone, but the yellow is thrown away. If your blue is then refused, you show the old red while the server has yellow, and nothing will correct it.\n\n**Why the solution works.** It stores two things that mean different things: the server's value as far as the messages tell, updated by every `value` and every `ok`, and the list of your unanswered changes. The screen is derived: the newest unanswered change if there is one, else the server's value. A refusal only removes a change from the list, and the right value is already there.\n\n**Other designs:** wait for the answer before showing anything (simple and slow), or merge without a central order (CRDTs), which needs more data per value.\n\n**Still missing for production:** losing the connection, where unanswered changes must be sent again, and text, where the last writer winning throws away a colleague's typing.",
+ "lesson": {
+  "pattern": {
+   "text": "**Optimistic update with a confirmed layer and a pending queue.** The client predicts the value the server will end up with and corrects the prediction only when it has to. Figma's article describes discarding conflicting server changes while a change is unanswered; keeping them in case of a refusal is this exercise's own design.",
+   "sources": [
+    "figma-mp"
+   ]
+  },
+  "insight": {
+   "text": "A message can be irrelevant to what you show and still be essential to what you know."
+  },
+  "invariant": {
+   "text": "After every message the confirmed layer equals the server's values at that point, and the pending queue holds exactly your unanswered changes in order. Because the server applies yours after everything it has already sent you, your newest pending value is the best guess of the outcome."
+  },
+  "limits": {
+   "text": "Fits values that are replaced whole and a server that decides the order. Not for counters or running text, where concurrent changes must be combined: use operations that can be transformed or merged there. Figma itself later used a different algorithm for text in code.",
+   "sources": [
+    "figma-mp",
+    "figma-code"
+   ]
+  },
+  "context": [
+   {
+    "claim": "Figma applies property changes on the client at once and discards incoming server changes that conflict with unacknowledged ones, to avoid flicker.",
+    "basis": "documented",
+    "sources": [
+     "figma-mp"
+    ]
+   },
+   {
+    "claim": "Keeping the discarded value matters only if the server can refuse. The article describes refusal for one case, a move that would make objects each other's parents; refusing any change is this exercise's addition.",
+    "basis": "inferred",
+    "sources": [
+     "figma-mp"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "figma-mp",
+   "kind": "article",
+   "title": "How Figma's multiplayer technology works",
+   "author": "Evan Wallace (Figma co-founder)",
+   "locator": "whole post, 16 October 2019",
+   "url": "https://www.figma.com/blog/how-figmas-multiplayer-technology-works/",
+   "why": "How the whole design hangs together: objects, trees, undo, and why it is simpler than the alternatives."
+  },
+  {
+   "id": "figma-code",
+   "kind": "article",
+   "title": "Building Figma's code layers (German edition)",
+   "author": "Figma",
+   "locator": "published 25 June 2025 according to the page metadata",
+   "url": "https://www.figma.com/de-de/blog/building-figmas-code-layers/",
+   "why": "Where per-property overwriting stopped being enough and what replaced it for code.",
+   "access": "The English address now redirects to a different article; this link is the German translation."
+  }
+ ],
+ "provenance": {
+  "repo": "Figma multiplayer",
+  "sources": [
+   {
+    "ref": "figma-mp"
+   },
+   {
+    "ref": "figma-code"
+   }
+  ],
+  "abstraction": "Kept: instant local changes over a server-ordered, per-property last-writer-wins store. Simplified away: objects and trees, the network, reconnecting.",
+  "introduced": [
+   "Refusal of any change",
+   "Answers in the order of the changes",
+   "The message format",
+   "Numbering of changes"
+  ]
+ },
+ "no_harder": "Sending unanswered changes again after a lost connection adds bookkeeping to the same design. Merging text instead of replacing values is a different problem with other rules."
+}
