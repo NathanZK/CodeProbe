@@ -1072,5 +1072,77 @@
    }
   ],
   "abstraction": "Keeps the order of `write_atomic`: helper file, then replace. The disk with power cuts, the names chosen by users and the leftovers are additions. In the repository the helper name contains the process id."
- }
+ },
+ "topics": [
+  {
+   "id": "crash-recovery",
+   "because": [
+    "complete",
+    "kept"
+   ]
+  },
+  {
+   "id": "atomicity",
+   "because": [
+    "complete"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Atomic file replacement by write-then-rename. POSIX requires that during `rename` onto an existing name, that name keeps referring to either the old or the new file.",
+   "sources": [
+    "posix"
+   ]
+  },
+  "insight": {
+   "text": "The danger is not the crash but the time during which the only copy is incomplete. Writing elsewhere moves all of that time onto a file that nobody reads."
+  },
+  "invariant": {
+   "text": "`note/<name>` is only ever changed by a rename of a completely written file. So it always holds a whole text: the previous one until the rename, the new one after it."
+  },
+  "limits": {
+   "text": "Atomic for readers is not the same as durable: without `fsync` of the file and then of its directory, a power failure can lose or empty the new version. It also covers one file only; changes to several need a log or a database."
+  },
+  "context": [
+   {
+    "claim": "The source's `write_atomic` writes a temporary file beside the target, with the process id in its name, then replaces the target.",
+    "basis": "documented",
+    "sources": [
+     "store"
+    ]
+   },
+   {
+    "claim": "The process id is probably there so that two processes saving the same file do not share a temporary one.",
+    "basis": "inferred",
+    "sources": [
+     "store"
+    ]
+   },
+   {
+    "claim": "It does not call `fsync`, and nothing says whether surviving a power failure was a goal.",
+    "basis": "unknown",
+    "sources": [
+     "store"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "store",
+   "kind": "file",
+   "file": "codeprobe/store.py",
+   "symbol": "write_atomic",
+   "title": "The five-line safe write",
+   "why": "The original order of write and replace."
+  },
+  {
+   "id": "posix",
+   "kind": "documentation",
+   "url": "https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html",
+   "title": "POSIX rename()",
+   "why": "What is guaranteed when the new name already exists."
+  }
+ ]
 }

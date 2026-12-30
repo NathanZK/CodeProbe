@@ -7326,5 +7326,87 @@
       }
     ],
     "abstraction": "Keeps claims by path, the most specific one winning, and the count of unowned files. Added: claims change one at a time and the numbers are asked for after each change. The repository recounts everything from the files each time, which is enough at its size."
-  }
+  },
+  "topics": [
+    {
+      "id": "trees-and-hierarchies",
+      "because": [
+        "specific",
+        "unclaim",
+        "parts"
+      ]
+    },
+    {
+      "id": "indexing",
+      "because": [
+        "fast"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Incremental maintenance of subtree aggregates: keep a count on every node of the path tree and update only the ancestors of what changed. The rule being maintained is longest-prefix match.",
+      "sources": [
+        "rfc"
+      ]
+    },
+    "insight": {
+      "text": "A claim does not touch files. It moves one block, everything below it that nobody deeper holds, from one owner to another, and that block's size is already known."
+    },
+    "invariant": {
+      "text": "For every path, `free` counts the files at or below it not taken by a claim strictly further down. So a claimed path owns exactly its `free`, and adding or removing a claim changes only the ancestors up to the next claim."
+    },
+    "limits": {
+      "text": "It works because a change affects one path to the root. If rules were patterns such as `*.py`, one change could move files all over the tree; then recompute, or index files by the property the pattern tests."
+    },
+    "context": [
+      {
+        "claim": "The source computes coverage from all code files each time it is asked for.",
+        "basis": "documented",
+        "sources": [
+          "cov"
+        ]
+      },
+      {
+        "claim": "There, code that no topic claims is counted by its first two folders, which shows where a repository is not yet analysed.",
+        "basis": "inferred",
+        "sources": [
+          "cov",
+          "design"
+        ]
+      },
+      {
+        "claim": "Claims that change one at a time are this exercise's addition; the repository has no such operation.",
+        "basis": "documented",
+        "sources": [
+          "cov"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "cov",
+      "kind": "file",
+      "file": "codeprobe/learning.py",
+      "symbol": "def coverage",
+      "title": "Coverage by topic",
+      "why": "The full recount that is enough at this size."
+    },
+    {
+      "id": "design",
+      "kind": "file",
+      "file": "docs/design.md",
+      "symbol": "Coverage is computed",
+      "title": "Design note on topics",
+      "why": "What topics and their folders are for."
+    },
+    {
+      "id": "rfc",
+      "kind": "documentation",
+      "url": "https://www.rfc-editor.org/rfc/rfc1812#section-5.2.4.3",
+      "title": "RFC 1812: forwarding and longest match",
+      "why": "The most-specific-rule-wins principle in IP routing."
+    }
+  ]
 }

@@ -1809,5 +1809,88 @@
       }
     ],
     "abstraction": "Keeps serial jobs per account, shared keys, fair turns per position and the engine reserved for interactive use. Threads, timeouts, the database and versioned reads are gone; explicit start and finish calls replace the workers.\n\nIn ChessProbe, `AccountAnalysisQueue` does this with threads. `submit` starts a `drain` loop only when the account's queue was empty, so each account has one loop and its jobs are serial. The analysis services call `withPermit` once per position. It takes a turn on `jobSlots`, a fair `Semaphore` with one permit fewer than the engine pool, and at least one. Without fairness, the job that just finished a position could take the permit straight back. `finish` removes a job only after its outcome is recorded.\n\nThe rule for failures is simplified. In the repository a job that throws leaves the queue and the next one runs, but a game analysis logs a single failed position and goes on. The exercise also leaves out giving up after a maximum wait, recording outcomes in the database, and repeating a read when the queue changed while it ran."
-  }
+  },
+  "topics": [
+    {
+      "id": "scheduling",
+      "because": [
+        "more jobs do not buy more turns",
+        "accounts wait again in the order their searches end"
+      ]
+    },
+    {
+      "id": "capacity-limits",
+      "because": [
+        "one engine stays free for visitors"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Round-robin fair queuing: every party has its own queue, and the parties with work take turns one unit at a time. John Nagle described it for network switches, so that one busy sender cannot crowd out the others.",
+      "sources": [
+        "rfc970"
+      ],
+      "own": "A cap below capacity, which reserves room for urgent work, is a separate idea and comes from the repository."
+    },
+    "insight": {
+      "text": "Make the thing that waits for a turn the account, not the job or the position, and make a turn as small as one search. Then the size of anybody's backlog cannot matter."
+    },
+    "invariant": {
+      "text": "An account is in `waiting` exactly when it has jobs and no running search, and it enters at the back when that becomes true. So the queue is ordered by the start of each wait, no account is searching twice, and at most `limit` searches run."
+    },
+    "limits": {
+      "text": "Turns are equal in number, not in time: an account with slower positions gets more engine time. Priorities or weights need a different choice of the next account. A turn is one search long, so others soon get in, but a running search is never interrupted."
+    },
+    "context": [
+      {
+        "claim": "ChessProbe holds one permit fewer than its engine pool for background jobs, so that interactive searches are not starved, and uses a fair semaphore so a job cannot take its permit straight back.",
+        "basis": "documented",
+        "sources": [
+          "queue",
+          "sem"
+        ]
+      },
+      {
+        "claim": "Each position takes its own permit, so that a long job does not hold engine capacity between positions.",
+        "basis": "documented",
+        "sources": [
+          "service"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "queue",
+      "kind": "file",
+      "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+      "symbol": "jobSlots",
+      "title": "The account analysis queue",
+      "why": "How threads and a semaphore do what the explicit queue does here."
+    },
+    {
+      "id": "service",
+      "kind": "file",
+      "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisService.kt",
+      "symbol": "withPermit",
+      "title": "Analysing an account",
+      "why": "Where one permit per position is taken."
+    },
+    {
+      "id": "sem",
+      "kind": "documentation",
+      "title": "Java Semaphore",
+      "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Semaphore.html",
+      "why": "What fairness guarantees and what it costs in throughput."
+    },
+    {
+      "id": "rfc970",
+      "kind": "documentation",
+      "title": "RFC 970: On Packet Switches With Infinite Storage",
+      "author": "John Nagle",
+      "url": "https://www.rfc-editor.org/rfc/rfc970.html",
+      "why": "The original argument for one queue per source served in turn."
+    }
+  ]
 }

@@ -704,7 +704,7 @@
  "reference_solution": "class _Wrong(Exception):\n    pass\n\n\ndef read(text: str) -> list:\n    \"\"\"Return [\"value\", v] or [\"error\", position].\"\"\"\n    at = 0\n\n    def skip():\n        nonlocal at\n        while text[at:at + 1] == \" \":\n            at += 1\n\n    def expect(word):\n        nonlocal at\n        for letter in word:\n            if text[at:at + 1] != letter:\n                raise _Wrong\n            at += 1\n\n    def value():\n        nonlocal at\n        skip()\n        here = text[at:at + 1]\n        for word, meaning in ((\"true\", True), (\"false\", False), (\"null\", None)):\n            if here == word[0]:\n                expect(word)\n                return meaning\n        if here == '\"':\n            return string()\n        if here == \"[\":\n            return items()\n        start = at\n        if here == \"-\":\n            at += 1\n        digits = at\n        while text[at:at + 1] in tuple(\"0123456789\"):\n            at += 1\n        if at == digits:\n            raise _Wrong\n        return int(text[start:at])\n\n    def string():\n        nonlocal at\n        at += 1\n        parts = []\n        while text[at:at + 1] != '\"':\n            if text[at:at + 1] == \"\\\\\":\n                at += 1\n                if text[at:at + 1] not in ('\"', \"\\\\\"):\n                    raise _Wrong\n            if at >= len(text):\n                raise _Wrong\n            parts.append(text[at])\n            at += 1\n        at += 1\n        return \"\".join(parts)\n\n    def items():\n        nonlocal at\n        at += 1\n        found = []\n        skip()\n        if text[at:at + 1] == \"]\":\n            at += 1\n            return found\n        while True:\n            found.append(value())\n            skip()\n            if text[at:at + 1] == \"]\":\n                at += 1\n                return found\n            expect(\",\")\n\n    try:\n        result = value()\n        skip()\n        if at < len(text):\n            raise _Wrong\n    except _Wrong:\n        return [\"error\", at]\n    return [\"value\", result]\n",
  "no_harder": "The strongest change is text that arrives in pieces. It breaks the recursion, but only by asking for the same rules with a stack that you keep yourself. Reading everything again after each piece is correct too, because an error at the end of the text means that more is needed. More kinds of values are one more branch each.",
  "takeaway": "To read nested input, write one function for each kind of value and let them call each other. One position moves forward and never back. Then the error position comes for free: it is where you stand. This technique is called recursive descent. It suits filters, formulas, templates and small configuration languages, and it never needs `eval`.",
- "explanation": "Splitting at commas works for `[1, 2]` and fails as soon as a list or a text contains a comma: `[\"a,b\"]` becomes `\"a` and `b\"`. Text inside brackets has a structure, and splitting does not see it.\n\nReading from left to right does. `value` looks at one character and knows what follows. `items` calls `value` for each entry, and `value` calls `items` for a list. The call stack remembers how deep we are.\n\nAll functions share one position, and it moves only over characters that are fine. So when something is unexpected, the position is already the first wrong character. That works for `trie` only if words are compared letter by letter.\n\n`isdigit()` is a small trap: `\"²\".isdigit()` is true, and `int(\"²\")` fails. When a rule says \"digits\", list them.\n\n**Another way** is to split the text into tokens first and then read those. That is worthwhile for bigger languages, but the tokens must remember their positions.\n\n**Why not `eval`?** It would run whatever the user typed. `[3, open(\"secret\").read()]` is a value too.",
+ "explanation": "Splitting at commas works for `[1, 2]` and fails as soon as a list or a text contains a comma: `[\"a,b\"]` becomes `\"a` and `b\"`. Text inside brackets has a structure, and splitting does not see it.\n\nReading from left to right does. `value` looks at one character and knows what follows. `items` calls `value` for each entry, and `value` calls `items` for a list. The call stack remembers how deep we are.\n\nAll functions share one position, and it moves only over characters that are fine. So when something is unexpected, the position is already the first wrong character. For a misspelt word such as `trie` instead of `true` this holds only if words are compared letter by letter.\n\n`isdigit()` is a small trap: `\"²\".isdigit()` is true, and `int(\"²\")` fails. When a rule says \"digits\", list them.\n\n**Another way** is to split the text into tokens first and then read those. That is worthwhile for bigger languages, but the tokens must remember their positions.\n\n**Why not `eval`?** It would run whatever the user typed. `[3, open(\"secret\").read()]` is a value too.",
  "wrong_solutions": [
   {
    "why": "Splits a list at its commas",
@@ -775,5 +775,115 @@
    }
   ],
   "abstraction": "Keeps the idea that typed input is read as data, with a useful error place. The repository uses the parser of Python (`ast`) and an allow list of nodes; here the parser is written by hand."
- }
+ },
+ "topics": [
+  {
+   "id": "parsing",
+   "because": [
+    "values",
+    "escapes",
+    "position"
+   ]
+  },
+  {
+   "id": "recursion",
+   "because": [
+    "values"
+   ]
+  }
+ ],
+ "similar": [
+  {
+   "id": "is-it-the-same-answer",
+   "kind": "adjacent",
+   "why": "Both handle values nested to any depth and must name the exact place where something goes wrong: a position in a text in one, a way through two values in the other."
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Recursive-descent parsing: each rule of the grammar is a function, and the functions call one another as the rules refer to one another. It needs one character of lookahead here.",
+   "sources": [
+    "ci"
+   ]
+  },
+  "insight": {
+   "text": "The next character alone decides which kind of value starts. Because no rule ever has to be tried and taken back, the position never retreats."
+  },
+  "invariant": {
+   "text": "Whenever a function returns, the text before the position is a complete, valid piece of the input. So the first time something does not fit, the current position is the earliest character that cannot be right."
+  },
+  "limits": {
+   "text": "Deeply nested input overflows Python's call stack. `ast.literal_eval` runs no code but can still be crashed by hostile input.",
+   "sources": [
+    "lit"
+   ],
+   "own": "Limit the depth or keep your own stack. For a large or growing grammar use a parser generator, and for a standard format use its library."
+  },
+  "context": [
+   {
+    "claim": "Test cases that users type are parsed with `ast` and never evaluated, as the module's first line says.",
+    "basis": "documented",
+    "sources": [
+     "tc"
+    ]
+   },
+   {
+    "claim": "Only an allow list of syntax nodes becomes a value; anything else is refused with the line number.",
+    "basis": "documented",
+    "sources": [
+     "tc"
+    ]
+   },
+   {
+    "claim": "Evaluation is probably avoided because parsing runs in the app itself, outside the sandbox that confines submissions.",
+    "basis": "inferred",
+    "sources": [
+     "tc",
+     "design"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "tc",
+   "kind": "file",
+   "file": "codeprobe/testcases.py",
+   "symbol": "def value",
+   "title": "The allow-list reader",
+   "why": "The same job done on Python's syntax tree."
+  },
+  {
+   "id": "design",
+   "kind": "file",
+   "file": "docs/design.md",
+   "symbol": "Tests are data, not code",
+   "title": "Design note",
+   "why": "What is allowed to run outside the sandbox."
+  },
+  {
+   "id": "ci",
+   "kind": "book",
+   "url": "https://craftinginterpreters.com/parsing-expressions.html#recursive-descent-parsing",
+   "title": "Crafting Interpreters: Recursive Descent Parsing",
+   "why": "How grammar rules become functions, and error reporting.",
+   "author": "Robert Nystrom"
+  },
+  {
+   "id": "lit",
+   "kind": "documentation",
+   "url": "https://docs.python.org/3/library/ast.html#ast.literal_eval",
+   "title": "Python ast.literal_eval",
+   "why": "The warning about untrusted input."
+  }
+ ],
+ "corrections": [
+  {
+   "field": "explanation",
+   "was": "That works for `trie` only if words are compared letter by letter.",
+   "now": "For a misspelt word such as `trie` instead of `true` this holds only if words are compared letter by letter.",
+   "why": "`trie` was named without saying what it stands for.",
+   "on": "2026-12-30"
+  }
+ ]
 }

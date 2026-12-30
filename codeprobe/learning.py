@@ -2,11 +2,15 @@
 
 Deliberately rule-based and free of scores. The connected agent makes the final choice.
 """
+import json
 import time
 from collections import Counter
+from importlib.resources import files
 
 from . import store
 from .store import DAY
+
+TOPICS = json.loads(files(__package__).joinpath("topics.json").read_text())
 
 LEVELS = ["easy", "medium", "hard"]
 REPEAT = ("struggling", "due_for_review", "assisted")  # solved before, and worth solving again
@@ -25,6 +29,13 @@ def originals(ex, exercises):
         found.append(ex["variant_of"])
         ex = exercises[ex["variant_of"]]
     return found
+
+
+def family(exercise_id, exercises):
+    """Ids of one problem in all its worlds: where it began and every harder version from there."""
+    def root(i):
+        return [i, *originals(exercises[i], exercises)][-1]
+    return {i for i in exercises if root(i) == root(exercise_id)}
 
 
 def numbered(ex, exercises):
@@ -98,7 +109,7 @@ def evidence(now=None):
         level = {"never_practised": 0, "assisted": max(last_level - 1, 0), "due_for_review": best, "independent": min(best + 1, 2)}.get(
             status, max(last_level - 1, 0) if sum(not s["accepted"] for s in counted[-3:]) == 3 else last_level)
         found.append({
-            "concept": c["id"], "name": c["name"], "idea": c.get("idea"), "repo": repo, "status": status, "no_exercise": c.get("no_exercise"),
+            "concept": c["id"], "name": c["name"], "repo": repo, "status": status, "no_exercise": c.get("no_exercise"),
             "importance": c["importance"], "places_in_repo": len(c["sources"]), "prerequisites": c["prerequisites"],
             "suggested_difficulty": LEVELS[level],
             "facts": {
@@ -147,12 +158,12 @@ def recommend(found):
 def library():
     subs, scores, everything = submissions(), store.mutation_scores(), store.exercises()
     by_id = {e["id"]: e for e in everything}
-    ideas = {(r["name"], c["id"]): c.get("idea") for r in store.repos() for c in (r["concept_map"] or {}).get("concepts", [])}
+    names = {t["id"]: t["name"] for t in TOPICS}
     return [{
         "id": e["id"], "title": e["title"], "difficulty": e["difficulty"], "concepts": e["concepts"], "repo": e["provenance"]["repo"],
         "variant_of": e.get("variant_of"), "concurrent": e.get("concurrent", False), "generated_by": e.get("generated_by"),
         "harder": e.get("harder", False), "numbered": numbered(e, by_id), "no_harder": "no_harder" in e, "adds": e.get("adds"), "requirements": len(e.get("requirements", [])), "hidden_cases": len(e["tests"]["hidden"]), "mutants_rejected": scores.get(e["id"]),
-        "idea": ideas.get((e["provenance"]["repo"], e["concepts"][0])),
+        "topics": [{"id": t["id"], "name": names[t["id"]]} for t in e.get("topics", []) if t["id"] in names],
         "task": e.get("task", "write"), "status": exercise_status([s for s in subs if s["exercise_id"] == e["id"]]),
     } for e in everything]
 
@@ -161,7 +172,7 @@ def next_up(exclude=(), now=None):
     """The published exercise to do next, with the reason in words for the learner. None when nothing is new, open or due.
 
     Concepts come in the order of `recommend`, but levels build on each other: medium after two easy exercises solved,
-    hard after two medium ones, and within an idea the easier ones come first. Help makes no difference to that. It is an order, not a gate: nothing is left out."""
+    hard after two medium ones, and within a topic the easier ones come first. Help makes no difference to that. It is an order, not a gate: nothing is left out."""
     now = now or time.time()
     found, exercises = recommend(evidence(now)), library()
     # A pass now would still count as assisted, and would only test memory.
@@ -171,6 +182,10 @@ def next_up(exclude=(), now=None):
     solved = Counter(e["difficulty"] for e in exercises if e["status"].startswith("solved"))
     earned = 2 if solved["medium"] + solved["hard"] >= 2 else 1 if sum(solved.values()) >= 2 else 0
     options = []
+
+    def topic(e):
+        return e["topics"][0]["id"] if e["topics"] else None
+
     for place, c in enumerate(found):
         repeat = c["status"] in REPEAT
         for e in exercises:
@@ -181,10 +196,10 @@ def next_up(exclude=(), now=None):
                 level = LEVELS.index(e["difficulty"])
                 new, too_hard = e["status"] == "new", e["status"] == "new" and level > earned
                 # The very first exercise has no overlapping calls and nothing to debug. A variation comes
-                # after its original, which it may give away. Within an idea the easier ones come first.
+                # after its original, which it may give away. Within a topic the easier ones come first.
                 # Trying the original again, or reviewing it, comes before its harder version.
                 later = new and (before and (repeat or not before["status"].startswith("solved")) or not solved and (e["concurrent"] or e["task"] == "fix") or e["variant_of"] in untried
-                                 or e["idea"] is not None and any(o["idea"] == e["idea"] and o["id"] in untried and LEVELS.index(o["difficulty"]) < level for o in exercises))
+                                 or topic(e) is not None and any(topic(o) == topic(e) and o["id"] in untried and LEVELS.index(o["difficulty"]) < level for o in exercises))
                 options.append(((too_hard, bool(later), level if too_hard else place, e["status"] == "solved", level, place), e, c))
     if not options:
         return None
@@ -206,6 +221,18 @@ def further(ex):
     return {"harder": [e for e in library() if e["harder"] and e["variant_of"] == ex["id"]], "none": ex.get("no_harder")}
 
 
+def similar(exercise_id, exercises):
+    """Problems with related reasoning. A pair is stored in one of the two exercises and shown at both; `incoming` says that this is the other one."""
+    entries, found = {e["id"]: e for e in library()}, {}
+    same_problem = family(exercise_id, exercises)
+    for e in exercises.values():
+        for s in e.get("similar", []):
+            other = s["id"] if e["id"] == exercise_id else e["id"] if s["id"] == exercise_id else None
+            if other in exercises and other not in same_problem:
+                found[other] = {**entries[other], "kind": s["kind"], "why": s["why"], "incoming": other == e["id"]}
+    return list(found.values())
+
+
 def no_harder(exercise_id, reason):
     """Settle that an exercise needs no harder version. Also answers the open request for one, if there is one."""
     if not reason.strip():
@@ -214,26 +241,26 @@ def no_harder(exercise_id, reason):
 
 
 def coverage(name=None):
-    """What each analysed repository offers by topic, what is still thin, and which code no topic claims."""
+    """What each analysed source offers by area, what is still thin, and which code no area claims."""
     found, exercises = [], library()
     for repo in [store.repo(name)] if name else store.repos():
         concept_map = repo["concept_map"]
         if not concept_map:
             continue
         try:
-            files = store.code_files(repo["path"], concept_map["commit"])
+            files = store.code_files(repo["path"], concept_map["commit"]) if repo["path"] else []
         except (store.UserError, OSError):
             files = []  # the repository moved; its library still works
         mine, claimed, topics = [e for e in exercises if e["repo"] == repo["name"]], set(), []
-        for t in concept_map.get("topics") or [{"id": None, "name": "All concepts", "domain": "Not sorted into topics", "explored": None, "paths": []}]:
+        for t in concept_map.get("topics") or [{"id": None, "name": "All concepts", "domain": "Not sorted into areas", "explored": None, "paths": []}]:
             concepts = [c for c in concept_map["concepts"] if c.get("topic") == t["id"]]
-            inside = {f for f in files if any(f == p.rstrip("/") or f.startswith(p.rstrip("/") + "/") for p in t["paths"])}
+            inside = {f for f in files if any(f == p.rstrip("/") or f.startswith(p.rstrip("/") + "/") for p in t.get("paths", []))}
             claimed |= inside
-            topics.append({**t, "code_files": len(inside), "files_cited": len({s["file"] for c in concepts for s in c["sources"]}), "concepts": [
+            topics.append({**t, "code_files": len(inside), "files_cited": len({s["file"] for c in concepts for s in c["sources"] if "file" in s}), "concepts": [
                 {**c, "exercises": [e for e in mine if e["concepts"][0] == c["id"]],
                  "also_in": [{"id": e["id"], "title": e["title"]} for e in mine if c["id"] in e["concepts"][1:]]} for c in concepts]})
         unclaimed = Counter("/".join(f.split("/")[:-1][:2]) or "." for f in files if f not in claimed)
-        found.append({"repo": repo["name"], "commit": concept_map["commit"], "code_files": len(files), "topics": topics,
+        found.append({"repo": repo["name"], "kind": repo["kind"], "commit": concept_map.get("commit"), "references": concept_map.get("references", []), "code_files": len(files), "topics": topics,
                       "unclaimed": dict(unclaimed.most_common()) if concept_map.get("topics") else {}})
     return found
 
@@ -268,7 +295,7 @@ def brief():
     return {
         "session": store.session(),
         "repositories": [{
-            "name": r["name"], "path": r["path"], "head": r.get("head"), "problem": r.get("problem"),
+            "name": r["name"], "kind": r["kind"], "path": r["path"], "head": r.get("head"), "problem": r.get("problem"),
             "needs_analysis": r["concept_map"] is None, "commits_since_analysis": r.get("commits_since_analysis"),
         } for r in repos],
         "recommendations": recommend(evidence())[:10],

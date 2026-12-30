@@ -622,5 +622,81 @@
    }
   ],
   "abstraction": "Keeps the rules of `sandbox.equal`: booleans are no numbers, whole numbers are exact, floats have a tolerance. Reporting the place is an addition. In the repository the tolerance is relative as well."
- }
+ },
+ "topics": [
+  {
+   "id": "recursion",
+   "because": [
+    "where",
+    "first"
+   ]
+  },
+  {
+   "id": "canonicalization",
+   "because": [
+    "kinds",
+    "numbers"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Structural (deep) equality with a diff path: walk two trees together and report the first place where they part. Floating-point leaves are compared with a tolerance.",
+   "sources": [
+    "isclose"
+   ]
+  },
+  "insight": {
+   "text": "The path does not have to be carried down. A failing call knows only that it failed here; each caller adds the one step it took, so the path assembles itself on the way up."
+  },
+  "invariant": {
+   "text": "A call returns `None` exactly when the two values are the same under the rules, and otherwise a path relative to its own two values. By induction on the nesting, the outermost result is the path from the top."
+  },
+  "limits": {
+   "text": "A fixed absolute tolerance is wrong for very large or very small floats: at 1e12 neighbouring floats are already further apart than 0.000001. Use a relative tolerance as well, as `math.isclose` does.",
+   "sources": [
+    "isclose"
+   ]
+  },
+  "context": [
+   {
+    "claim": "The source's `equal` is JSON equality except that True is not 1 and floats have a small tolerance, as its docstring says.",
+    "basis": "documented",
+    "sources": [
+     "sandbox"
+    ]
+   },
+   {
+    "claim": "It only answers yes or no. Reporting the place was added for this exercise.",
+    "basis": "documented",
+    "sources": [
+     "sandbox"
+    ]
+   },
+   {
+    "claim": "The booleans are probably separated because Python treats True as equal to 1, which would accept a wrong kind of answer.",
+    "basis": "inferred",
+    "sources": [
+     "sandbox"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "sandbox",
+   "kind": "file",
+   "file": "codeprobe/sandbox.py",
+   "symbol": "def equal",
+   "title": "How answers are judged",
+   "why": "The original comparison, with relative and absolute tolerance."
+  },
+  {
+   "id": "isclose",
+   "kind": "documentation",
+   "url": "https://docs.python.org/3/library/math.html#math.isclose",
+   "title": "Python math.isclose",
+   "why": "The difference between relative and absolute tolerance."
+  }
+ ]
 }

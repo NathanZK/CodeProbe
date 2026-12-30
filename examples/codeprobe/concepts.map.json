@@ -290,6 +290,86 @@
      "note": "run_race reports a deadlock when no task can continue and no timer is left"
     }
    ]
+  },
+  {
+   "id": "loopback-request-trust",
+   "name": "A local server must check who is calling",
+   "summary": "A server bound to loopback accepts a request only if the Host header names it and any Origin is its own, and writes require a JSON content type. Without this another website can drive the server through the user's browser, or reach it by DNS rebinding.",
+   "importance": 3,
+   "prerequisites": [],
+   "sources": [
+    {
+     "file": "codeprobe/server.py",
+     "symbol": "trusted",
+     "note": "Host and Origin"
+    },
+    {
+     "file": "codeprobe/server.py",
+     "symbol": "do_POST",
+     "note": "content type and size"
+    }
+   ],
+   "topic": "web-server"
+  },
+  {
+   "id": "redact-untrusted-results",
+   "name": "Nothing hidden leaves through the answer",
+   "summary": "A report about hidden cases passes on only fields the host chose: an exception name only if it is a standard one and a line number only if it lies in the submission, and nothing after the first failure. Otherwise the program under test names its own exception after the input and reads the tests back.",
+   "importance": 3,
+   "prerequisites": [],
+   "sources": [
+    {
+     "file": "codeprobe/sandbox.py",
+     "symbol": "redact",
+     "note": "allow-listed values"
+    },
+    {
+     "file": "codeprobe/sandbox.py",
+     "symbol": "visible",
+     "note": "up to first failure"
+    }
+   ],
+   "topic": "judging"
+  },
+  {
+   "id": "first-answer-wins",
+   "name": "Only an open request changes state",
+   "summary": "A state change is applied only while the request is still waiting or running, so a late process exit or timeout cannot overwrite the answer that already arrived.",
+   "importance": 2,
+   "prerequisites": [],
+   "sources": [
+    {
+     "file": "codeprobe/store.py",
+     "symbol": "update_session",
+     "note": "guarded update"
+    },
+    {
+     "file": "codeprobe/agent.py",
+     "symbol": "wait",
+     "note": "late failure report"
+    }
+   ],
+   "topic": "storage"
+  },
+  {
+   "id": "mutation-check-of-tests",
+   "name": "Test the tests with small wrong programs",
+   "summary": "Small changes are made to a correct program one at a time, equal results are dropped, and the program is restored after each; a change that no test notices marks a gap. Restoring and de-duplicating are what make the count trustworthy.",
+   "importance": 2,
+   "prerequisites": [],
+   "sources": [
+    {
+     "file": "codeprobe/mutation.py",
+     "symbol": "mutants",
+     "note": "apply, unparse, restore"
+    },
+    {
+     "file": "codeprobe/mutation.py",
+     "symbol": "survivors",
+     "note": "which changes pass every case"
+    }
+   ],
+   "topic": "judging"
   }
  ]
 }

@@ -277,6 +277,12 @@ def test_threads_are_refused_clearly():
     assert result["status"] == "error" and "threads are not supported" in result["error"]["message"]
 
 
+def test_a_copy_of_the_solution_shares_nothing_with_it():
+    ex = exercise(support_code="from codeprobe import solution_copy\ndef elsewhere():\n    return solution_copy().add()\n")
+    code = "from support import elsewhere\nseen = []\ndef add():\n    seen.append(1)\n    return len(seen)\ndef f(x):\n    return [add(), elsewhere(), elsewhere(), add()]\n"
+    assert got(sandbox.run_case(ex, code, {"name": "c", "args": [0], "expect": 0})) == [1, 1, 1, 2]
+
+
 def test_state_does_not_leak_between_cases_or_interleavings():
     code = "calls = []\ndef f(x):\n    calls.append(x)\n    return len(calls)"
     case = {"name": "r", "steps": [{"race": {"a": {"call": "f", "args": [1]}, "b": {"call": "f", "args": [2]}}, "expect_any": [{"a": 1, "b": 2}, {"a": 2, "b": 1}]}]}

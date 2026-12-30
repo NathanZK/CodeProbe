@@ -648,5 +648,81 @@
       }
     ],
     "abstraction": "Keeps the rule that visibility decides eligibility while enqueue time decides order. Polls take several messages instead of one; row locking, delivery limits, acknowledgement and dead-lettering are gone.\n\nIn the repository, `findLockAndUpdateMessageAtomic` in `MessageRepository.kt` makes the same separation in SQL: `WHERE visible_at <= :now` filters, `ORDER BY created_at ASC` orders, and the `UPDATE` sets only `visible_at` and `delivery_count`, never `created_at`. It takes one message per call (`LIMIT 1`), not a batch. It also handles what this exercise leaves out: `FOR UPDATE SKIP LOCKED` keeps two concurrent consumers off the same row, and messages that reach `max_deliveries` are no longer delivered."
-  }
+  },
+  "topics": [
+    {
+      "id": "leases",
+      "because": [
+        "the exact instant a message becomes available",
+        "the timeout runs from the poll that received the message"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "A queue with a visibility timeout, polled in batches. Order of service and eligibility are two independent attributes: one fixed at enqueue, one rewritten at every delivery.",
+      "sources": [
+        "sqs"
+      ]
+    },
+    "insight": {
+      "text": "A hidden message keeps its place. Treat hiding as a filter over a fixed line, not as removing and re-inserting."
+    },
+    "invariant": {
+      "text": "The list is in enqueue order throughout, so each batch is the first `count` visible messages of that order. A redelivered message therefore comes before every newer one."
+    },
+    "limits": {
+      "text": "Scanning from the front costs time for every hidden message ahead. A real store keeps an index, and with many consumers order is only approximate: rows locked by others are skipped, and retries finish late.",
+      "sources": [
+        "repo"
+      ]
+    },
+    "context": [
+      {
+        "claim": "The source's dequeue filters on `visible_at` and orders by `created_at`, changing only the deadline and delivery count.",
+        "basis": "documented",
+        "sources": [
+          "repo"
+        ]
+      },
+      {
+        "claim": "A later change indexed `(queue_id, created_at)` and dropped the updated columns from the index, to avoid sorting and costly index maintenance on polls.",
+        "basis": "documented",
+        "sources": [
+          "pr76"
+        ]
+      },
+      {
+        "claim": "No text says why messages should keep their original place after a redelivery rather than go to the back.",
+        "basis": "unknown",
+        "sources": [
+          "repo"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "repo",
+      "kind": "file",
+      "file": "src/main/kotlin/com/simplemq/simplemq/repository/MessageRepository.kt",
+      "symbol": "ORDER BY m.created_at ASC",
+      "title": "The dequeue query",
+      "why": "Filter, order and update side by side."
+    },
+    {
+      "id": "pr76",
+      "kind": "pull_request",
+      "url": "https://github.com/NathanZK/simple-mq/pull/76",
+      "title": "Optimize messages index for HOT updates",
+      "why": "Query plans before and after the index change."
+    },
+    {
+      "id": "sqs",
+      "kind": "documentation",
+      "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html",
+      "title": "Amazon SQS visibility timeout",
+      "why": "How standard and FIFO queues differ once messages are hidden."
+    }
+  ]
 }

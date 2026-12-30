@@ -1,26 +1,31 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CodeProbe concept map for one repository",
+  "title": "CodeProbe concept map for one source",
   "type": "object",
   "additionalProperties": false,
-  "required": ["repo", "commit", "concepts"],
+  "required": ["repo", "concepts"],
+  "if": {"required": ["kind"]},
+  "then": {"required": ["references"], "not": {"required": ["commit"]}},
+  "else": {"required": ["commit"], "not": {"required": ["references"]}, "properties": {"topics": {"items": {"required": ["paths"]}}}},
   "properties": {
-    "repo": {"type": "string"},
+    "repo": {"type": "string", "pattern": "^[^/\\\\]+$", "description": "Name of the connected repository, or a short name for the book, article or topic."},
+    "kind": {"enum": ["book", "article", "topic"], "description": "Only for a source that is not a repository. A topic is a subject you researched yourself."},
+    "references": {"type": "array", "minItems": 1, "description": "With kind: every source you opened. Concepts cite them by id. Exercises copy the ones they use.", "items": {"type": "object"}},
     "commit": {"type": "string", "pattern": "^[0-9a-f]{7,40}$", "description": "Commit that was analysed."},
     "topics": {
       "type": "array",
       "minItems": 1,
-      "description": "The areas of the repository, including the ones not explored yet. With topics, every concept names one.",
+      "description": "The areas of the source, including the ones not explored yet: parts of a repository, chapters of a book. (Not the topics learners browse by.) With areas, every concept names one.",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name", "domain", "explored", "paths"],
+        "required": ["id", "name", "domain", "explored"],
         "properties": {
           "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
           "name": {"type": "string", "minLength": 3},
           "domain": {"type": "string", "minLength": 3, "description": "Engineering domain that groups topics, such as Concurrency or Payments."},
           "explored": {"enum": ["no", "partly", "yes"], "description": "How much of `paths` was read for concepts. Be honest: the app shows the number of files beside it."},
-          "paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^(?!\\.{0,2}/)."}, "description": "Files or directories, relative to the repository root."},
+          "paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^(?!\\.{0,2}/)."}, "description": "Files or directories, relative to the repository root. Needed for a repository."},
           "note": {"type": "string", "description": "What was left out, and why."}
         }
       }
@@ -35,10 +40,10 @@
         "properties": {
           "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
           "name": {"type": "string"},
-          "topic": {"type": "string", "description": "Id of its topic."},
-          "idea": {"type": "string", "minLength": 3, "maxLength": 40, "description": "The general engineering idea behind it, such as Doing it once. Learners browse by it across repositories, so reuse the names that coverage lists. Required with topics."},
+          "topic": {"type": "string", "description": "Id of its area."},
+          "idea": {"type": "string", "minLength": 3, "maxLength": 40, "description": "No longer used: learners browse by the topics of exercises. Accepted in older maps."},
           "no_exercise": {"type": "string", "minLength": 15, "description": "Set when the concept makes no good exercise: why. It is then never recommended."},
-          "summary": {"type": "string", "minLength": 20, "description": "The mechanism as this repository uses it, and what goes wrong without it."},
+          "summary": {"type": "string", "minLength": 20, "description": "The mechanism as this source describes or uses it, and what goes wrong without it."},
           "importance": {"enum": [1, 2, 3], "description": "3: the system breaks without it. 1: minor."},
           "prerequisites": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
           "sources": {
@@ -47,8 +52,9 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["file", "symbol"],
-              "properties": {"file": {"type": "string"}, "symbol": {"type": "string", "minLength": 2}, "note": {"type": "string"}}
+              "description": "needs either `file` and `symbol`, or `ref`",
+              "oneOf": [{"required": ["file", "symbol"]}, {"required": ["ref"]}],
+              "properties": {"ref": {"type": "string", "description": "Id of a reference, when the source is not a repository."}, "file": {"type": "string"}, "symbol": {"type": "string", "minLength": 2}, "note": {"type": "string"}}
             }
           }
         }

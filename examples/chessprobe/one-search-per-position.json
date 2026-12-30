@@ -1842,5 +1842,102 @@
       }
     ],
     "abstraction": "Combines two mechanisms that the repository uses in different places. `createOrAdoptAnalysis` lets the first stored analysis win and accepts that two servers may search for the same position. `DerivedProcessingCoordinator` guards other work with a claim that has a token and ends after 30 minutes. Guarding the engine search with such a claim is an addition. One score per position replaces the best score and the losses, and 60 seconds replace 30 minutes. Renewing a claim is left out."
-  }
+  },
+  "topics": [
+    {
+      "id": "request-coalescing",
+      "because": [
+        "one-search",
+        "soon"
+      ]
+    },
+    {
+      "id": "leases",
+      "because": [
+        "one-search",
+        "dead"
+      ]
+    },
+    {
+      "id": "optimistic-concurrency",
+      "because": [
+        "one-truth"
+      ]
+    },
+    {
+      "id": "partial-failure",
+      "because": [
+        "failure"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Request coalescing across servers with a lease: whoever claims the key does the work, the others wait for the stored result, and the claim expires by itself. Within one process the same idea is often called single flight.",
+      "sources": [
+        "kleppmann",
+        "singleflight"
+      ]
+    },
+    "insight": {
+      "text": "Waiting callers need no message about what happened to the searcher. One question repeated every second, is there a score and if not can I claim, covers success, failure and death alike."
+    },
+    "invariant": {
+      "text": "A search starts only after a claim was obtained and a look after it found no score. While that claim lasts, nobody else obtains one. The table keeps the first stored score and every return value is read from it, so callers agree even when a claim has run out."
+    },
+    "limits": {
+      "text": "A timed claim saves work; it cannot guarantee that only one works. Where a second worker would do harm and not only cost time, the storage itself must refuse the old holder, for example by a number that grows with each claim (fencing).",
+      "sources": [
+        "kleppmann"
+      ]
+    },
+    "context": [
+      {
+        "claim": "ChessProbe's concurrency work on engine analysis asked for one authoritative stored result and for no database lock to be held across the engine search without need.",
+        "basis": "documented",
+        "sources": [
+          "issue418"
+        ]
+      },
+      {
+        "claim": "The expiring claim with a token guards other work in the repository, the derived processing of an imported month. Putting one around the engine search is an addition of this exercise.",
+        "basis": "documented",
+        "sources": [
+          "coordinator"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "coordinator",
+      "kind": "file",
+      "file": "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+      "symbol": "claimDerivedProcessing",
+      "title": "Claims for derived processing",
+      "why": "A real claim in a database table, with token, expiry and release."
+    },
+    {
+      "id": "issue418",
+      "kind": "issue",
+      "title": "Make engine analysis concurrency-safe",
+      "url": "https://github.com/NathanZK/ChessProbe/issues/418",
+      "why": "The invariants asked for, and the race that was observed."
+    },
+    {
+      "id": "kleppmann",
+      "kind": "article",
+      "title": "How to do distributed locking",
+      "author": "Martin Kleppmann",
+      "url": "https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html",
+      "why": "Locks for efficiency against locks for correctness, and fencing tokens."
+    },
+    {
+      "id": "singleflight",
+      "kind": "documentation",
+      "title": "Go package singleflight",
+      "url": "https://pkg.go.dev/golang.org/x/sync/singleflight",
+      "why": "The one-process form, where waiting callers share the outcome directly."
+    }
+  ]
 }

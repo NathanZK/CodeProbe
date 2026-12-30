@@ -30,7 +30,8 @@
           "note": "UPDATE ... WHERE leaseToken = :leaseToken"
         }
       ],
-      "idea": "Handing out work"
+      "idea": "Handing out work",
+      "topic": "import"
     },
     {
       "id": "bounded-retry-accounting",
@@ -56,7 +57,8 @@
           "symbol": "recoverEligiblePositions"
         }
       ],
-      "idea": "Trying again"
+      "idea": "Trying again",
+      "topic": "continuation"
     },
     {
       "id": "reopen-completed-work",
@@ -77,7 +79,8 @@
           "note": "Reopens only when new games were added"
         }
       ],
-      "idea": "Handing out work"
+      "idea": "Handing out work",
+      "topic": "import"
     },
     {
       "id": "generation-guarded-cache",
@@ -103,7 +106,8 @@
           "note": "Invalidation waits for the commit"
         }
       ],
-      "idea": "Reading data that changes"
+      "idea": "Reading data that changes",
+      "topic": "similarity"
     },
     {
       "id": "versioned-consistent-read",
@@ -122,7 +126,8 @@
           "note": "Records the outcome before the job leaves the queue"
         }
       ],
-      "idea": "Reading data that changes"
+      "idea": "Reading data that changes",
+      "topic": "jobs"
     },
     {
       "id": "serial-queue-per-key",
@@ -144,19 +149,16 @@
           "symbol": "withPermitOrFallback"
         }
       ],
-      "idea": "Handing out work"
+      "idea": "Handing out work",
+      "topic": "jobs"
     },
     {
       "id": "idempotent-insert-and-adopt",
       "name": "Idempotent insert, then read the winner",
-      "summary": "Writers insert under a unique key, tolerate losing the race, and re-read the stored row; a reused submission id with a different answer is a conflict. Without it retries and concurrent workers create duplicates, or a loser continues from data that was never stored.",
+      "summary": "Writers insert under a unique key, tolerate losing the race, and re-read the stored row. Without it retries and concurrent workers create duplicates, or a loser continues from data that was never stored.",
       "importance": 3,
       "prerequisites": [],
       "sources": [
-        {
-          "file": "backend/src/main/kotlin/com/chessprobe/service/PuzzleSubmissionService.kt",
-          "symbol": "isMatchingSubmission"
-        },
         {
           "file": "backend/src/main/kotlin/com/chessprobe/service/EngineAnalysisService.kt",
           "symbol": "createOrAdoptAnalysis"
@@ -174,7 +176,8 @@
           "symbol": "ensureDerivedProcessingRecord"
         }
       ],
-      "idea": "One winner"
+      "idea": "One winner",
+      "topic": "engine"
     },
     {
       "id": "cancel-complete-arbitration",
@@ -192,7 +195,8 @@
           "symbol": "completeJob"
         }
       ],
-      "idea": "One winner"
+      "idea": "One winner",
+      "topic": "clustering"
     },
     {
       "id": "paced-retry-with-backoff",
@@ -210,7 +214,8 @@
           "symbol": "calculateBackoffMs"
         }
       ],
-      "idea": "Trying again"
+      "idea": "Trying again",
+      "topic": "import"
     },
     {
       "id": "engine-watchdog-recovery",
@@ -228,7 +233,8 @@
           "symbol": "handleCandidateFailure"
         }
       ],
-      "idea": "Trying again"
+      "idea": "Trying again",
+      "topic": "engine"
     },
     {
       "id": "checkpoint-interval-progress",
@@ -247,7 +253,8 @@
         }
       ],
       "idea": "Dates and time zones",
-      "no_exercise": "Specific to this product; little to transfer."
+      "no_exercise": "Specific to this product; little to transfer.",
+      "topic": "weakness"
     },
     {
       "id": "bm25-inverted-index",
@@ -266,7 +273,7 @@
         }
       ],
       "idea": "Search and ranking",
-      "no_exercise": "A known formula to look up, not a decision to work out."
+      "topic": "similarity"
     },
     {
       "id": "relaxed-mutual-neighbours",
@@ -280,7 +287,8 @@
           "symbol": "isEligibleEdge"
         }
       ],
-      "idea": "Things that depend on each other"
+      "idea": "Things that depend on each other",
+      "topic": "clustering"
     },
     {
       "id": "stale-async-response-guards",
@@ -295,7 +303,8 @@
           "note": "Suppresses poll results after cancellation or job replacement."
         }
       ],
-      "idea": "Late and out-of-order messages"
+      "idea": "Late and out-of-order messages",
+      "topic": "fe-state"
     },
     {
       "id": "cancelled-job-lifecycle",
@@ -310,7 +319,736 @@
           "note": "Starts and cancels recurring discovery."
         }
       ],
-      "idea": "One winner"
+      "idea": "One winner",
+      "topic": "fe-state"
+    },
+    {
+      "id": "archive-completeness",
+      "name": "A month is recorded only when it is complete",
+      "idea": "Reading data that changes",
+      "importance": 3,
+      "prerequisites": [],
+      "summary": "A month of games is marked as imported only if it is over and no limit cut it. Otherwise the missing games would never be fetched.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/MonthImportCoordinator.kt",
+          "symbol": "importMonth",
+          "note": "records a month only if it is over and was not cut by the limit"
+        }
+      ],
+      "topic": "import"
+    },
+    {
+      "id": "requeue-missed-item",
+      "name": "A missed puzzle comes again at the end of its group",
+      "idea": "State on the screen",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "A puzzle that was missed is added at the end of its group, unless it is waiting there already. The item on the screen stays the same, although positions move.",
+      "sources": [
+        {
+          "file": "frontend/src/utils/puzzleQueue.ts",
+          "symbol": "requeue",
+          "note": "adds the missed puzzle at the end of its weakness and keeps the open item open"
+        },
+        {
+          "file": "frontend/src/utils/puzzleQueue.ts",
+          "symbol": "runAt",
+          "note": "a block of neighbours"
+        }
+      ],
+      "topic": "fe-state"
+    },
+    {
+      "id": "bounded-idle-cache",
+      "name": "A cache is limited by number and by idle time",
+      "idea": "Limited capacity",
+      "importance": 3,
+      "prerequisites": [],
+      "summary": "Search data of accounts stays in memory until it is unused for some time or too many accounts are held. Without the limits the memory fills up.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicSimilarityCache.kt",
+          "symbol": "DynamicSimilarityCache",
+          "note": "limits by number of accounts and by idle time; counts removals"
+        }
+      ],
+      "topic": "similarity"
+    },
+    {
+      "id": "failure-minimisation",
+      "name": "Random clicking is recorded and replayed",
+      "idea": "Finding the cause",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "An exploration clicks at random and records every action, so that a failure can be replayed. Short recordings are easier to understand.",
+      "sources": [
+        {
+          "file": "frontend/exploration/replay.ts",
+          "symbol": "replayRunner",
+          "note": "replays the recorded clicks of a random exploration"
+        },
+        {
+          "file": "frontend/exploration/trace.ts",
+          "symbol": "TraceEntry",
+          "note": "one recorded action"
+        }
+      ],
+      "topic": "test-tooling"
+    },
+    {
+      "id": "session-lifetime",
+      "name": "Sessions end by inactivity and by age",
+      "idea": "Who may do this",
+      "importance": 3,
+      "prerequisites": [],
+      "summary": "A session has an idle limit that use extends and an absolute limit that nothing extends. Without the second one a stolen token works for ever.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/auth/IdentitySessionService.kt",
+          "symbol": "resolveSession",
+          "note": "checks revocation, idle and absolute end, then slides the idle end but not beyond the absolute one"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/auth/IdentitySessionService.kt",
+          "symbol": "cleanupExpiredSessions",
+          "note": "removes sessions that are over"
+        }
+      ],
+      "topic": "accounts"
+    },
+    {
+      "id": "pausable-stopwatch",
+      "name": "Thinking time is measured without the pauses",
+      "idea": "Clocks and timers",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "The time for a puzzle stops while the window is in the background. The timers can be started, paused and resumed in any order.",
+      "sources": [
+        {
+          "file": "frontend/src/utils/timedTraining.ts",
+          "symbol": "StopwatchTimer",
+          "note": "pauses, resumes and starts again for each attempt"
+        }
+      ],
+      "topic": "fe-state"
+    },
+    {
+      "id": "login-attempt-limits",
+      "name": "Sign-in attempts are limited by email and by client",
+      "idea": "Limited capacity",
+      "importance": 3,
+      "prerequisites": [],
+      "summary": "Attempts are counted for the email and for the client address in fixed windows. The client is checked first, a success is refunded for the email only, and the number of tracked keys is limited.",
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/web/AuthRateLimiter.kt",
+          "symbol": "acquire",
+          "note": "counts the client first, then the email; refuses when too many keys are tracked"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/web/AuthRateLimiter.kt",
+          "symbol": "refund",
+          "note": "takes a successful login back from the email count only"
+        }
+      ],
+      "topic": "accounts"
+    },
+    {
+      "id": "history-entries",
+      "name": "The back button leads to the page before",
+      "idea": "State on the screen",
+      "importance": 2,
+      "prerequisites": [],
+      "summary": "A move between pages writes one history entry, and a choice in a dialog replaces the entry of the dialog. Otherwise \"back\" shows the same page again or a finished dialog.",
+      "sources": [
+        {
+          "file": "frontend/src/utils/tabHistory.ts",
+          "symbol": "writeTabEntry",
+          "note": "one entry per move between pages; a choice in a dialog takes the entry of the dialog"
+        }
+      ],
+      "topic": "fe-state"
+    },
+    {
+      "id": "ordered-shared-inserts",
+      "name": "Take shared rows in one order",
+      "summary": "Workers that insert many rows into one shared table insert them sorted by the unique key, skip rows that already exist and read the stored ones back. Without one order two imports that share positions each hold a row the other waits for, and one of them is aborted.",
+      "importance": 3,
+      "prerequisites": [
+        "idempotent-insert-and-adopt"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+          "symbol": "insertPositionsConflictSafe",
+          "note": "sorted by hash before insert"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+          "symbol": "persistOccurrencesConflictSafe",
+          "note": "the same rule for occurrences"
+        }
+      ],
+      "topic": "import"
+    },
+    {
+      "id": "mark-before-read",
+      "name": "Note what you are about to cover before reading it",
+      "summary": "A build records which inputs it covers, or whether its input was complete, before it loads the data. Without this an input that arrives during the build is counted as covered, or a partial result is cached as complete.",
+      "importance": 3,
+      "prerequisites": [
+        "generation-guarded-cache"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/PositionClusteringService.kt",
+          "symbol": "createInitialSnapshot",
+          "note": "analysed games recorded before positions are loaded"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/PositionSimilarityService.kt",
+          "symbol": "findDynamicSimilarPositions",
+          "note": "preparation state read before the corpus; unsettled corpus is not cached"
+        }
+      ],
+      "topic": "similarity"
+    },
+    {
+      "id": "durable-backlog-behind-bounded-queue",
+      "name": "A bounded queue that may forget",
+      "summary": "Work is first written as pending rows, then offered to a bounded in-memory queue that refuses duplicates and drops what does not fit; a periodic sweep refills it from the rows. Without the rows, overflow or a restart loses work; without deduplication the sweep floods the queue.",
+      "importance": 3,
+      "prerequisites": [
+        "lease-with-ownership-token"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
+          "symbol": "enqueuePositions",
+          "note": "drop and count, never block"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
+          "symbol": "recoverEligiblePositions",
+          "note": "sweep refills from stored rows"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/SimilarityPreparationService.kt",
+          "symbol": "seedPendingForAccount",
+          "note": "rows before queue"
+        }
+      ],
+      "topic": "continuation"
+    },
+    {
+      "id": "release-before-waiting",
+      "name": "Do not wait while holding what others need",
+      "summary": "A request that finds another worker already computing gives its engine permit back before it waits, then takes the work over if that claim expires; a finished job writes its outcome outside the queue lock that waiting requests hold connections for. Without this, waiters hold the capacity or connections the work needs to finish.",
+      "importance": 3,
+      "prerequisites": [
+        "lease-with-ownership-token",
+        "serial-queue-per-key"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicQueryResolver.kt",
+          "symbol": "resolveLive",
+          "note": "the permit block returns before awaitHolder runs"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/DynamicQueryResolver.kt",
+          "symbol": "awaitHolder",
+          "note": "bounded wait, takeover"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+          "symbol": "finish",
+          "note": "outcome recorded outside the lock, before the job leaves"
+        }
+      ],
+      "topic": "similarity"
+    },
+    {
+      "id": "identity-owned-client-state",
+      "name": "Browser state belongs to one user",
+      "summary": "Saved browser state records whose it is and is wiped when that changes; sign-out is broadcast to other tabs, and an answer requested under an earlier session is dropped. Without this the next person on a shared browser sees the previous user's data.",
+      "importance": 3,
+      "prerequisites": [
+        "stale-async-response-guards"
+      ],
+      "sources": [
+        {
+          "file": "frontend/src/utils/browserStores.ts",
+          "symbol": "reconcileSessionStorageOwner",
+          "note": "owner change clears scoped keys"
+        },
+        {
+          "file": "frontend/src/hooks/useAccountSession.ts",
+          "symbol": "loadOwnedAccounts",
+          "note": "request version and owner check"
+        },
+        {
+          "file": "frontend/src/hooks/useAccountSession.ts",
+          "symbol": "BroadcastChannel",
+          "note": "other tabs"
+        }
+      ],
+      "topic": "fe-state"
+    },
+    {
+      "id": "publish-whole-snapshot",
+      "name": "Build beside the live version, then switch",
+      "summary": "A rebuild writes a new version while readers keep the old one; all versions are promoted together in one transaction, a failed part keeps its old version, and an empty version built before any data is not reused. Without this readers see half a build or a permanently empty result.",
+      "importance": 2,
+      "prerequisites": [
+        "cancel-complete-arbitration"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/clustering/PositionClusteringService.kt",
+          "symbol": "promoteSnapshots",
+          "note": "one transaction"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
+          "symbol": "hasReusableSnapshot",
+          "note": "empty snapshot rule"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
+          "symbol": "completeJob",
+          "note": "partial success"
+        }
+      ],
+      "topic": "clustering"
+    },
+    {
+      "id": "pages-over-changing-list",
+      "name": "Loading pages of a list that moves",
+      "summary": "Each query has an identity, so a late page of an old query is dropped; one page is loaded at a time; rows that shifted between pages are removed by id; a refresh replaces all loaded pages at once. Without this rows repeat, or old results mix into new ones.",
+      "importance": 2,
+      "prerequisites": [
+        "stale-async-response-guards"
+      ],
+      "sources": [
+        {
+          "file": "frontend/src/hooks/usePagedList.ts",
+          "symbol": "usePagedList",
+          "note": "query identity and dedupe"
+        },
+        {
+          "file": "frontend/src/hooks/usePagedList.ts",
+          "symbol": "useRefresh",
+          "note": "swap all loaded pages"
+        }
+      ],
+      "topic": "fe-state"
+    },
+    {
+      "id": "optimistic-count-reconcile",
+      "name": "A counter shown before the server confirms",
+      "summary": "The first read is awaited before a write, the shown count is advanced on success, and a later read is merged only upwards and only if the same item is still shown. Without this an answer is counted twice or a slow read takes a count back.",
+      "importance": 2,
+      "prerequisites": [
+        "stale-async-response-guards"
+      ],
+      "sources": [
+        {
+          "file": "frontend/src/hooks/usePuzzleAttemptCount.ts",
+          "symbol": "storeAttempt",
+          "note": "wait for the first read"
+        },
+        {
+          "file": "frontend/src/hooks/usePuzzleAttemptCount.ts",
+          "symbol": "newest",
+          "note": "monotonic merge"
+        }
+      ],
+      "topic": "fe-state"
+    },
+    {
+      "id": "resume-multi-step-write",
+      "name": "Retry a two-step save from the failed step",
+      "summary": "An answer is saved in two calls with one id; a retry skips the step that succeeded, runs once at a time, and is offered only for errors that can pass. Without this a retry advances the shown count twice, or the second record is lost.",
+      "importance": 2,
+      "prerequisites": [
+        "idempotent-insert-and-adopt"
+      ],
+      "sources": [
+        {
+          "file": "frontend/src/hooks/usePuzzleAttemptCount.ts",
+          "symbol": "attemptStored",
+          "note": "which step is left"
+        },
+        {
+          "file": "frontend/src/hooks/usePuzzleAttemptCount.ts",
+          "symbol": "retryable",
+          "note": "which failures may be retried"
+        }
+      ],
+      "topic": "fe-state"
+    },
+    {
+      "id": "confidence-gated-ranking",
+      "name": "Act on a rate only when the sample supports it",
+      "summary": "A score rate changes the ranking only when there are enough games and its Wilson interval lies clearly on one side of the comparison rate. Without this three lost games outrank a long record.",
+      "importance": 2,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/WeaknessPriorityPolicy.kt",
+          "symbol": "wilsonBounds",
+          "note": "interval"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/WeaknessPriorityPolicy.kt",
+          "symbol": "assess",
+          "note": "sample floor and margin"
+        },
+        {
+          "file": "backend/src/main/resources/application.yml",
+          "symbol": "sample-floor",
+          "note": "enabled by default"
+        }
+      ],
+      "topic": "weakness"
+    },
+    {
+      "id": "shared-job-capability",
+      "name": "Who may see and replace a shared job",
+      "summary": "A guest who starts a job gets a token; others can neither read nor cancel it, unknown jobs look the same as wrong tokens, the token is replaced only while nothing runs, and a signed-in owner pre-empts a guest's job. Without this a stranger reads or blocks another person's work.",
+      "importance": 2,
+      "prerequisites": [
+        "cancel-complete-arbitration"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/GuestAnalysisTokens.kt",
+          "symbol": "admit",
+          "note": "rotation only when idle"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
+          "symbol": "canAccessJob",
+          "note": "three ways in"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/weakness/RecurringWeaknessDiscoveryService.kt",
+          "symbol": "triggerDiscovery",
+          "note": "owner pre-empts guest"
+        }
+      ],
+      "topic": "accounts"
+    },
+    {
+      "id": "reused-key-different-request",
+      "name": "Same key, different request",
+      "summary": "A submission id is accepted again only when every field matches what was stored; otherwise it is a conflict. Without the comparison a client bug silently reports success for an answer that was never saved.",
+      "importance": 2,
+      "prerequisites": [
+        "idempotent-insert-and-adopt"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/PuzzleSubmissionService.kt",
+          "symbol": "isMatchingSubmission",
+          "note": "compare stored and requested"
+        }
+      ],
+      "topic": "weakness"
+    },
+    {
+      "id": "group-share-weighting",
+      "name": "Make a weight mean its share",
+      "summary": "Two groups of features are each normalised before the weights are applied, so the setting is the real share of each group in the similarity. Without this the group with more or rarer features dominates whatever the weight says.",
+      "importance": 1,
+      "prerequisites": [
+        "bm25-inverted-index"
+      ],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/similarity/clustering/PositionClusterSimilarityScorer.kt",
+          "symbol": "computeBlockNormalizedTerms",
+          "note": "block normalisation"
+        }
+      ],
+      "topic": "similarity"
+    },
+    {
+      "id": "durations-from-clock-readings",
+      "name": "Think time from clock readings",
+      "summary": "Time spent on a move is the previous own clock plus the increment minus the new clock; a missing, duplicated or impossible reading discards all move times of that game, not the game itself. Without the all-or-nothing rule one bad tag shifts every later duration.",
+      "importance": 1,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+          "symbol": "calculatePlyDecisionTimes",
+          "note": "derive and validate"
+        }
+      ],
+      "topic": "import"
+    },
+    {
+      "id": "priority-from-decaying-events",
+      "name": "Priority recomputed from a log of events",
+      "summary": "An item's priority is a baseline plus boosts for mistakes in games that fade with their age and a small capped boost for failed attempts that does not, minus a cooldown after a solve, never below zero, with a fixed tie break. Without decay old mistakes dominate for ever, and without the cooldown a solved item comes straight back.",
+      "importance": 2,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AdaptivePuzzleSchedulingPolicy.kt",
+          "symbol": "schedule",
+          "note": "decay, cooldown, clamp"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/AdaptivePuzzleSchedulingPolicy.kt",
+          "symbol": "order",
+          "note": "deterministic ties"
+        }
+      ],
+      "topic": "weakness"
+    },
+    {
+      "id": "line-protocol-injection",
+      "name": "Text that reaches a line protocol",
+      "summary": "A value sent to a subprocess that reads one command per line is validated first: no line breaks, exact structure, and only a newly written form of it is sent. Without this a newline in user input becomes a second command.",
+      "importance": 1,
+      "prerequisites": [],
+      "sources": [
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/similarity/FenPositionValidator.kt",
+          "symbol": "validateOrthodoxFen",
+          "note": "reject before use"
+        },
+        {
+          "file": "backend/src/main/kotlin/com/chessprobe/service/StockfishService.kt",
+          "symbol": "toEngineFen",
+          "note": "only the canonical form reaches the engine"
+        }
+      ],
+      "topic": "engine"
+    }
+  ],
+  "topics": [
+    {
+      "id": "import",
+      "name": "Importing games",
+      "domain": "Data pipelines",
+      "explored": "yes",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/service/GameImportService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/MonthImportCoordinator.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/DerivedProcessingCoordinator.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/ChessComClient.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/ChessComExceptions.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/GameParserService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/PgnHeaderTagReader.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/GameOutcomeNormalizer.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/UserPositionStatsBatchService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/ImportJobStatusService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/ImportFailureClassifier.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/PuzzleSchedulingEventDispatcher.kt",
+        "backend/src/main/kotlin/com/chessprobe/controller/GameImportController.kt"
+      ],
+      "note": "Central paths read; PGN header reader, outcome normaliser and status service not read."
+    },
+    {
+      "id": "jobs",
+      "name": "Analysis jobs and engine use",
+      "domain": "Background work",
+      "explored": "partly",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisQueue.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/AccountAnalysisService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/GameAnalysisService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/GameReviewReader.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/GuestAnalysisTokens.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/EngineAnalysisOrchestrator.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/similarity/SimilarityConcurrencyManager.kt"
+      ],
+      "note": "Queue and account analysis read; game analysis and review reader not."
+    },
+    {
+      "id": "engine",
+      "name": "Engine process and evaluation",
+      "domain": "Engine",
+      "explored": "partly",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/service/StockfishService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/StockfishExecutableResolver.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/EngineAnalysisService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/EvaluationLossPolicy.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/FullPvAnalysisResult.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/MoveEvaluationService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/WeaknessEvaluationLoss.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/continuation",
+        "backend/src/main/kotlin/com/chessprobe/domain/continuation"
+      ],
+      "note": "Process handling, persistence and loss read; move evaluation and continuation providers not."
+    },
+    {
+      "id": "similarity",
+      "name": "Similar-position search and caches",
+      "domain": "Search and caching",
+      "explored": "yes",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/service/similarity",
+        "backend/src/main/kotlin/com/chessprobe/similarity/DynamicInvertedIndex.kt",
+        "backend/src/main/kotlin/com/chessprobe/similarity/PositionInvertedIndex.kt",
+        "backend/src/main/kotlin/com/chessprobe/similarity/DynamicTacticalScorer.kt",
+        "backend/src/main/kotlin/com/chessprobe/similarity/PositionDocument.kt",
+        "backend/src/main/kotlin/com/chessprobe/similarity/PositionSimilarityScorer.kt",
+        "backend/src/main/kotlin/com/chessprobe/similarity/PositionSimilarityCandidateGenerator.kt",
+        "backend/src/main/kotlin/com/chessprobe/similarity/PositionTokenExtractor.kt",
+        "backend/src/main/kotlin/com/chessprobe/similarity/RelationalPawnTokenExtractor.kt",
+        "backend/src/main/kotlin/com/chessprobe/controller/PositionSimilarityController.kt"
+      ],
+      "note": "Caches, resolver, service and indexes read; token extractors not."
+    },
+    {
+      "id": "continuation",
+      "name": "Stored continuations",
+      "domain": "Background work",
+      "explored": "yes",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/service/clustering/DynamicContinuationCoordinator.kt",
+        "backend/src/main/kotlin/com/chessprobe/repository/clustering"
+      ],
+      "note": "Coordinator and claim queries read; cluster repositories by header."
+    },
+    {
+      "id": "clustering",
+      "name": "Weakness clustering and discovery",
+      "domain": "Data analysis",
+      "explored": "yes",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/service/clustering/PositionClusteringService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/clustering/CommunityWeaknessService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/weakness",
+        "backend/src/main/kotlin/com/chessprobe/similarity/clustering"
+      ],
+      "note": "Snapshot pipeline, discovery job, graph and scorer read; community and cluster query services not."
+    },
+    {
+      "id": "weakness",
+      "name": "Weakness ranking, puzzles and progress",
+      "domain": "Learning",
+      "explored": "partly",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/service/WeaknessCalculationService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/WeaknessPriorityPolicy.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/ObjectiveWeaknessAnalyzer.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/PracticalEvidenceService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/AdaptivePuzzleSchedulingPolicy.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/ProgressService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/ProgressSummaryRules.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/PracticedPositionProgressService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/PuzzleSubmissionService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/TrainingAttemptService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/PositionOccurrenceService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/OccurrenceFilter.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/LongDecisionService.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/DecisionTimingPolicy.kt",
+        "backend/src/main/kotlin/com/chessprobe/service/GameService.kt"
+      ],
+      "note": "Priority, submission, scheduling, progress timeline read; weakness aggregation and analyzer mostly not."
+    },
+    {
+      "id": "data",
+      "name": "Schema, entities and queries",
+      "domain": "Storage",
+      "explored": "partly",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/domain",
+        "backend/src/main/kotlin/com/chessprobe/repository",
+        "backend/src/main/resources"
+      ],
+      "note": "Migration constraints and main claim queries read."
+    },
+    {
+      "id": "accounts",
+      "name": "Accounts, sessions and access",
+      "domain": "Security",
+      "explored": "partly",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/service/auth",
+        "backend/src/main/kotlin/com/chessprobe/service/AccountOwnershipService.kt",
+        "backend/src/main/kotlin/com/chessprobe/web",
+        "backend/src/main/kotlin/com/chessprobe/config"
+      ],
+      "note": "Session, credentials, CSRF, rate limit and account creation read."
+    },
+    {
+      "id": "web-api",
+      "name": "HTTP controllers and DTOs",
+      "domain": "Web",
+      "explored": "no",
+      "paths": [
+        "backend/src/main/kotlin/com/chessprobe/controller",
+        "backend/src/main/kotlin/com/chessprobe/dto",
+        "backend/src/main/kotlin/com/chessprobe/ChessProbeApplication.kt"
+      ],
+      "note": "Only API shapes; not read."
+    },
+    {
+      "id": "fe-state",
+      "name": "Client data hooks and browser state",
+      "domain": "Frontend state",
+      "explored": "yes",
+      "paths": [
+        "frontend/src/hooks",
+        "frontend/src/services",
+        "frontend/src/utils",
+        "frontend/src/types"
+      ],
+      "note": "Session, stores, paged list, attempts, analysis, similar search, timers, queue read; exploration hook read partly."
+    },
+    {
+      "id": "fe-views",
+      "name": "Screens and components",
+      "domain": "Frontend",
+      "explored": "no",
+      "paths": [
+        "frontend/src/components",
+        "frontend/src/app",
+        "frontend/src/demo"
+      ],
+      "note": "Large views (practice, feedback, import, board) not read."
+    },
+    {
+      "id": "test-tooling",
+      "name": "Exploration harness, journeys and test doubles",
+      "domain": "Testing",
+      "explored": "no",
+      "paths": [
+        "frontend/exploration",
+        "frontend/journeys",
+        "scripts/test-double"
+      ],
+      "note": "Not read."
+    },
+    {
+      "id": "ci-packaging",
+      "name": "CI, mutation, docs generation, licensing, container, site",
+      "domain": "Tooling",
+      "explored": "partly",
+      "paths": [
+        "scripts",
+        "licenses",
+        "website",
+        "frontend/demo",
+        "backend/build.gradle.kts",
+        "backend/settings.gradle.kts",
+        "frontend/eslint.config.mjs",
+        "frontend/next.config.ts",
+        "frontend/playwright.config.ts",
+        "frontend/postcss.config.mjs",
+        "frontend/stryker.config.mjs",
+        "frontend/vitest.setup.ts"
+      ],
+      "note": "CI gate and drift report read by head; Dockerfile head. No desktop or Electron packaging at the analysed commit (later pull requests work on a desktop branch)."
     }
   ]
 }

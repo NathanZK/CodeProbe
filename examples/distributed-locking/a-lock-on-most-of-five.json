@@ -1,0 +1,2998 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Sonnet",
+ "id": "a-lock-on-most-of-five",
+ "title": "A Lock on Most of Five",
+ "difficulty": "medium",
+ "concepts": [
+  "quorum-lock",
+  "owner-release"
+ ],
+ "learning_objectives": [
+  "Take a time-limited lock on several servers, some of which do not answer",
+  "Clean up when you cannot know what happened"
+ ],
+ "statement": "A lock must not be lost when one server dies, so it is kept on several independent servers (`support.Server`). Each stores a key with a lifetime: `set_if_absent(key, value, ttl)`, `delete_if_equal(key, value)` and `delete(key)`, all `async`. A call takes a while. A server that does not answer raises `ConnectionError`, and then you do not know whether it did what you asked. The current time is `now()` (`from codeprobe import now`).\n\nImplement `Client(servers, ttl, drift, name)`. `name` is unique among the clients. What you store as the value is up to you, as long as no other client could store the same.\n\n`await acquire(key)` tries to take the lock, with a lifetime of `ttl` seconds on each server.\n\n- The lock is yours only if **more than half of all servers** store your key.\n- The servers count the lifetime from when your request reaches them. Their clocks and yours do not run exactly alike. So you return `t + ttl - drift`, where `t` is the time at which `acquire` was called: the time **until which you can rely on the lock**.\n- A lock with no time left is no lock: if that moment is not after the time at which you would return, you did not get it.\n- If you did not get the lock, return `None`, and when you return, **no server that works or merely lost its answer** still holds a key of this attempt.\n\n`await release(key)` gives the lock up on every server that can be reached. It never removes another client's key, and neither method lets a `ConnectionError` escape.\n\nIn which order you talk to the servers, and how many at a time, is up to you. The cases avoid situations in which this changes the result.",
+ "constraints": [
+  "3 <= number of servers <= 5",
+  "0 <= drift < ttl; a server's delay is at most 100 seconds",
+  "A client never acquires a key that it still holds",
+  "A server can fail and work again between two of your calls, but its state does not change during one, so every `acquire` starts afresh",
+  "At most 30 calls of `acquire` and `release` per case"
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Client"
+ },
+ "support_code": "import asyncio\n\nfrom codeprobe import now\n\n\nclass Server:\n    \"\"\"One of several independent servers that each store keys with a lifetime. Every call takes a while.\"\"\"\n\n    def __init__(self, name):\n        self.name, self.keys, self.delay, self.mode = name, {}, 0, \"ok\"\n\n    def set_delay(self, seconds):\n        self.delay = seconds\n\n    def break_down(self, mode):\n        \"\"\"\"ok\": works. \"down\": requests get lost. \"mute\": requests are carried out, the answers get lost.\"\"\"\n        self.mode = mode\n\n    def holder(self, key):\n        \"\"\"The value stored under the key now, or None.\"\"\"\n        value, expires = self.keys.get(key, (None, 0))\n        return value if now() < expires else None\n\n    def taken(self, key):\n        \"\"\"Whether the key is stored now, whatever its value.\"\"\"\n        return self.holder(key) is not None\n\n    def holders(self, key, *others):\n        \"\"\"How many of this server and the others hold the key.\"\"\"\n        return sum(server.holder(key) is not None for server in (self, *others))\n\n    def accept(self, client):\n        \"\"\"Test helper: registers another client.\"\"\"\n\n    async def set_if_absent(self, key, value, ttl):\n        \"\"\"Store the value for ttl seconds unless the key holds one. Returns whether it did.\"\"\"\n        return await self._request(lambda: self._store(key, value, ttl))\n\n    async def delete_if_equal(self, key, value):\n        \"\"\"Delete the key if it holds this value. Returns whether it did.\"\"\"\n        return await self._request(lambda: self.holder(key) == value and self.keys.pop(key, None) is not None)\n\n    async def delete(self, key):\n        \"\"\"Delete the key, whatever it holds.\"\"\"\n        return await self._request(lambda: self.keys.pop(key, None) is not None)\n\n    def _store(self, key, value, ttl):\n        if self.holder(key) is not None:\n            return False\n        self.keys[key] = (value, now() + ttl)\n        return True\n\n    async def _request(self, effect):\n        await asyncio.sleep(self.delay)\n        if self.mode == \"down\":\n            raise ConnectionError(self.name + \" does not answer\")\n        result = effect()\n        if self.mode == \"mute\":\n            raise ConnectionError(self.name + \" does not answer\")\n        return result\n\n\nclass Another:\n    \"\"\"A second client of your class on the same servers.\"\"\"\n\n    def __init__(self, servers, ttl, drift, name):\n        from solution import Client\n        self.client = Client(servers, ttl, drift, name)\n\n    async def acquire(self, key):\n        return await self.client.acquire(key)\n\n    async def release(self, key):\n        return await self.client.release(key)\n",
+ "starter_code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers: list, ttl: float, drift: float, name: str):\n        ...\n\n    async def acquire(self, key: str):\n        \"\"\"Return the time until which the lock can be relied on, or None.\"\"\"\n        ...\n\n    async def release(self, key: str) -> None:\n        ...\n",
+ "hints": [
+  "What do you know about a server that did not answer?",
+  "Three servers said yes. How long ago did you ask the first one, and how much of the lifetime is left?",
+  "A failed attempt has to be undone everywhere you asked, and undoing must only touch what carries your name."
+ ],
+ "requirements": [
+  {
+   "id": "majority",
+   "text": "The lock is granted only if more than half of all servers, not of those that answered, stored the key.",
+   "basis": "source"
+  },
+  {
+   "id": "until",
+   "text": "The answer is the time of the call plus ttl minus drift, and None if that moment is not after the time of returning.",
+   "basis": "inferred"
+  },
+  {
+   "id": "cleanup",
+   "text": "After a failed attempt no server that can be reached holds its key, also one whose answer was lost.",
+   "basis": "source"
+  },
+  {
+   "id": "own",
+   "text": "Releasing never removes a key that holds another client's value.",
+   "basis": "source"
+  },
+  {
+   "id": "release",
+   "text": "release frees the key on every server that can be reached.",
+   "basis": "source"
+  },
+  {
+   "id": "errors",
+   "text": "A server that does not answer makes neither acquire nor release fail.",
+   "basis": "introduced"
+  }
+ ],
+ "topics": [
+  {
+   "id": "quorums",
+   "because": [
+    "majority",
+    "cleanup"
+   ]
+  },
+  {
+   "id": "leases",
+   "because": [
+    "until",
+    "own"
+   ]
+  },
+  {
+   "id": "partial-failure",
+   "because": [
+    "cleanup",
+    "errors",
+    "release"
+   ]
+  }
+ ],
+ "similar": [
+  {
+   "id": "the-worker-that-woke-up-late",
+   "kind": "adjacent",
+   "why": "Both are about a lock that runs out by itself. Taking such a lock is one half; what the protected data still has to do is the other."
+  }
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "all servers work",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "holders",
+      "args": [
+       "job",
+       {
+        "$ref": "b"
+       },
+       {
+        "$ref": "c"
+       },
+       {
+        "$ref": "d"
+       },
+       {
+        "$ref": "e"
+       }
+      ],
+      "expect_any": [
+       3,
+       4,
+       5
+      ],
+      "on": "a"
+     }
+    ],
+    "explanation": "The lock was asked for at time 0 and lasts 10 seconds; 1 second is kept for the difference between clocks, so it can be relied on until 9. At least three of the five servers hold the key."
+   },
+   {
+    "name": "two servers of five are down",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     }
+    ],
+    "explanation": "Three of five servers stored the key, which is more than half."
+   },
+   {
+    "name": "somebody else holds most servers",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "b"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "c"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": "bob",
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "explanation": "Only two servers could store the key. It is removed from those two again, and bob keeps his."
+   }
+  ],
+  "hidden": [
+   {
+    "name": "three of five servers are down",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "c"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "covers": [
+     "majority",
+     "cleanup"
+    ],
+    "feedback": "A lock was granted, or keys stayed behind."
+   },
+   {
+    "name": "two of three answering servers are not a majority of five",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "c"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": "bob",
+      "on": "a"
+     }
+    ],
+    "covers": [
+     "majority",
+     "cleanup"
+    ]
+   },
+   {
+    "name": "three servers, one of them down",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "c"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     }
+    ],
+    "covers": [
+     "majority"
+    ],
+    "edge": true
+   },
+   {
+    "name": "half is not enough",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "b"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     }
+    ],
+    "covers": [
+     "majority",
+     "cleanup"
+    ],
+    "edge": true
+   },
+   {
+    "name": "the end is counted from the moment of asking",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "advance": 20
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       1
+      ],
+      "on": "a"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       1
+      ],
+      "on": "b"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 29
+     }
+    ],
+    "covers": [
+     "until"
+    ]
+   },
+   {
+    "name": "answers that take so long that nothing is left",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "set_delay",
+      "args": [
+       12
+      ],
+      "on": "a"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       12
+      ],
+      "on": "b"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       12
+      ],
+      "on": "c"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       12
+      ],
+      "on": "d"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       12
+      ],
+      "on": "e"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "covers": [
+     "until",
+     "cleanup"
+    ],
+    "feedback": "A lock that had already run out was granted, or its keys stayed behind."
+   },
+   {
+    "name": "answers that arrive just when nothing is left",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "set_delay",
+      "args": [
+       9
+      ],
+      "on": "a"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       9
+      ],
+      "on": "b"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       9
+      ],
+      "on": "c"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       9
+      ],
+      "on": "d"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       9
+      ],
+      "on": "e"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "covers": [
+     "until"
+    ],
+    "feedback": "A lock with no time left was granted.",
+    "edge": true
+   },
+   {
+    "name": "the last answer needed arrives at the very moment the lock ends",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "set_delay",
+      "args": [
+       9
+      ],
+      "on": "a"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     }
+    ],
+    "covers": [
+     "until",
+     "cleanup"
+    ],
+    "feedback": "A lock with no time left was granted.",
+    "edge": true
+   },
+   {
+    "name": "a server that stored the key but whose answer was lost",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "b"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "c"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "d"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "covers": [
+     "cleanup",
+     "errors"
+    ],
+    "feedback": "A key of the failed attempt stayed on a server."
+   },
+   {
+    "name": "answers lost on a majority",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "c"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "covers": [
+     "cleanup",
+     "majority"
+    ]
+   },
+   {
+    "name": "release frees every server",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "covers": [
+     "release"
+    ]
+   },
+   {
+    "name": "release also reaches a server whose answer was lost",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "e"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "ok"
+      ],
+      "on": "e"
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "covers": [
+     "release"
+    ]
+   },
+   {
+    "name": "release with servers down does not fail",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "d"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "e"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "taken",
+      "args": [
+       "job"
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     }
+    ],
+    "covers": [
+     "release",
+     "errors"
+    ]
+   },
+   {
+    "name": "release leaves the keys of others alone",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "b"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": "bob",
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": "bob",
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "covers": [
+     "own",
+     "release"
+    ]
+   },
+   {
+    "name": "releasing late does not take the lock from the next holder",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "advance": 11
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "b"
+     },
+     {
+      "call": "set_if_absent",
+      "args": [
+       "job",
+       "bob",
+       100
+      ],
+      "expect": true,
+      "on": "c"
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": "bob",
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": "bob",
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": "bob",
+      "on": "c"
+     }
+    ],
+    "covers": [
+     "own"
+    ],
+    "feedback": "Releasing an old lock removed somebody else's."
+   },
+   {
+    "name": "two keys are two locks",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "d"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "e"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "mail"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "taken",
+      "args": [
+       "mail"
+      ],
+      "expect": true,
+      "on": "a"
+     },
+     {
+      "call": "taken",
+      "args": [
+       "job"
+      ],
+      "expect": false,
+      "on": "a"
+     }
+    ],
+    "covers": [
+     "release"
+    ]
+   },
+   {
+    "name": "all servers lose their answers",
+    "covers": [
+     "cleanup",
+     "errors"
+    ],
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "c"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "d"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "mute"
+      ],
+      "on": "e"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "feedback": "Keys of a failed attempt stayed behind.",
+    "edge": true
+   },
+   {
+    "name": "release after the time you could rely on still frees the keys",
+    "covers": [
+     "release"
+    ],
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "advance": 9.5
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "a"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "b"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "c"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "d"
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "expect": null,
+      "on": "e"
+     }
+    ],
+    "feedback": "Keys that still existed were not released.",
+    "edge": true
+   },
+   {
+    "name": "a server that was down is asked again",
+    "covers": [
+     "majority",
+     "errors"
+    ],
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-d"
+       ],
+       "$as": "d"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-e"
+       ],
+       "$as": "e"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "c"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": null
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "ok"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "ok"
+      ],
+      "on": "b"
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "ok"
+      ],
+      "on": "c"
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     }
+    ],
+    "feedback": "A server that works again was not used."
+   },
+   {
+    "name": "no drift at all",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     0,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 10
+     }
+    ],
+    "covers": [
+     "until"
+    ],
+    "feedback": "A drift of 0 means that the clocks agree exactly."
+   },
+   {
+    "name": "a drift that is not whole",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     0.5,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9.5
+     }
+    ],
+    "covers": [
+     "until"
+    ],
+    "feedback": "The time need not be whole."
+   },
+   {
+    "name": "release again when the server is back",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "down"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ]
+     },
+     {
+      "call": "break_down",
+      "args": [
+       "ok"
+      ],
+      "on": "a"
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ]
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "on": "a",
+      "expect": null
+     }
+    ],
+    "covers": [
+     "release"
+    ],
+    "feedback": "The server was away at the first release. The second one has to reach it."
+   },
+   {
+    "name": "a refused client leaves the holder alone",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Another",
+        "args": [
+         [
+          {
+           "$ref": "a"
+          },
+          {
+           "$ref": "b"
+          },
+          {
+           "$ref": "c"
+          }
+         ],
+         10,
+         1,
+         "bob"
+        ],
+        "$as": "bob"
+       }
+      ],
+      "on": "a",
+      "expect": null
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "on": "bob",
+      "expect": null
+     },
+     {
+      "call": "holders",
+      "args": [
+       "job",
+       {
+        "$ref": "b"
+       },
+       {
+        "$ref": "c"
+       }
+      ],
+      "on": "a",
+      "expect": 3
+     }
+    ],
+    "covers": [
+     "own",
+     "cleanup"
+    ],
+    "feedback": "A second client failed to get the lock and removed the first client's key while cleaning up."
+   },
+   {
+    "name": "a second client releases its own key only",
+    "init": [
+     [
+      {
+       "$new": "Server",
+       "args": [
+        "server-a"
+       ],
+       "$as": "a"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-b"
+       ],
+       "$as": "b"
+      },
+      {
+       "$new": "Server",
+       "args": [
+        "server-c"
+       ],
+       "$as": "c"
+      }
+     ],
+     10,
+     1,
+     "ann"
+    ],
+    "steps": [
+     {
+      "call": "accept",
+      "args": [
+       {
+        "$new": "Another",
+        "args": [
+         [
+          {
+           "$ref": "a"
+          },
+          {
+           "$ref": "b"
+          },
+          {
+           "$ref": "c"
+          }
+         ],
+         10,
+         1,
+         "bob"
+        ],
+        "$as": "bob"
+       }
+      ],
+      "on": "a",
+      "expect": null
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "expect": 9
+     },
+     {
+      "call": "acquire",
+      "args": [
+       "job"
+      ],
+      "on": "bob",
+      "expect": null
+     },
+     {
+      "call": "release",
+      "args": [
+       "job"
+      ]
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "on": "a",
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "on": "b",
+      "expect": null
+     },
+     {
+      "call": "holder",
+      "args": [
+       "job"
+      ],
+      "on": "c",
+      "expect": null
+     }
+    ],
+    "covers": [
+     "own",
+     "release"
+    ],
+    "feedback": "After a second client had tried, the first could no longer remove its own key."
+   }
+  ]
+ },
+ "reference_solution": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n",
+ "wrong_solutions": [
+  {
+   "why": "Is content with more than half of the servers that answered.",
+   "breaks": [
+    "majority"
+   ],
+   "code": "from codeprobe import now\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers, self.ttl, self.drift, self.name = servers, ttl, drift, name\n    async def acquire(self, key):\n        start, answers = now(), []\n        for server in self.servers:\n            try:\n                answers.append(await server.set_if_absent(key, self.name, self.ttl))\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if sum(answers) > len(answers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Grants the lock whenever a majority said yes, however long that took.",
+   "breaks": [
+    "until"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2:\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Counts the lifetime from the moment the answers are in.",
+   "breaks": [
+    "until"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = now() + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "After a failure removes the key only from the servers that said yes.",
+   "breaks": [
+    "cleanup"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = []\n        for server in self.servers:\n            try:\n                if await server.set_if_absent(key, self.name, self.ttl):\n                    stored.append(server)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if len(stored) > len(self.servers) // 2 and until > now():\n            return until\n        for server in stored:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Releases by deleting the key, whoever holds it.",
+   "breaks": [
+    "own"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete(key)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Lets the error of a server that does not answer escape.",
+   "breaks": [
+    "errors"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            stored += await server.set_if_absent(key, self.name, self.ttl)\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Releases only until the first server fails.",
+   "breaks": [
+    "release"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        try:\n            for server in self.servers:\n                await server.delete_if_equal(key, self.name)\n        except ConnectionError:\n            pass\n"
+  },
+  {
+   "why": "Releases only if the time it could rely on has not passed.",
+   "breaks": [
+    "release"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            self.__dict__.setdefault('held', {})[key] = until\n            return until\n        await self._drop(key)\n        return None\n\n    async def release(self, key):\n        if self.__dict__.get('held', {}).pop(key, 0) > now():\n            await self._drop(key)\n\n    async def _drop(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Cleans up only if some server said yes.",
+   "breaks": [
+    "cleanup"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        if stored:\n            await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Replaces a drift of 0 by a default.",
+   "breaks": [
+    "until"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift or ttl * 0.01\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Rounds the time down.",
+   "breaks": [
+    "until"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = int(start + self.ttl - self.drift)\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Forgets its value after the first release.",
+   "breaks": [
+    "release"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n        self.held = set()\n\n    async def acquire(self, key):\n        start = now()\n        self.held.add(key)\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.name, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        if key not in self.held: return\n        self.held.discard(key)\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Releases only on servers it remembers as holding the key.",
+   "breaks": [
+    "release"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        yes = []\n        for server in self.servers:\n            try:\n                if await server.set_if_absent(key, self.name, self.ttl):\n                    stored += 1\n                    yes.append(server)\n            except ConnectionError:\n                yes.append(server)\n        self.__dict__.setdefault('held', {})[key] = yes\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.__dict__.get('held', {}).pop(key, []):\n            try:\n                await server.delete_if_equal(key, self.name)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Stores the same value as every other client.",
+   "breaks": [
+    "own"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, \"lock:\" + key, self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, \"lock:\" + key)\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Stores the same value as every other client.",
+   "breaks": [
+    "own"
+   ],
+   "code": "from codeprobe import now\n\n\nclass Client:\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n        self.token = {}\n\n    async def acquire(self, key):\n        start = now()\n        self.token.pop(key, None)\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.token.setdefault(key, str(start)), self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.token.get(key))\n            except ConnectionError:\n                pass\n"
+  },
+  {
+   "why": "Keeps the last value in a place that all clients share.",
+   "breaks": [
+    "own"
+   ],
+   "code": "from codeprobe import now\n\n\nimport itertools\nclass Client:\n    tokens = {}\n    seq = itertools.count()\n    def __init__(self, servers, ttl, drift, name):\n        self.servers = servers\n        self.ttl = ttl\n        self.drift = drift\n        self.name = name\n\n    async def acquire(self, key):\n        start = now()\n        self.tokens[key] = f\"{self.name}-{next(self.seq)}\"\n        stored = 0\n        for server in self.servers:\n            try:\n                stored += await server.set_if_absent(key, self.tokens[key], self.ttl)\n            except ConnectionError:\n                pass\n        until = start + self.ttl - self.drift\n        if stored > len(self.servers) // 2 and until > now():\n            return until\n        await self.release(key)\n        return None\n\n    async def release(self, key):\n        for server in self.servers:\n            try:\n                await server.delete_if_equal(key, self.tokens.get(key))\n            except ConnectionError:\n                pass\n"
+  }
+ ],
+ "takeaway": "Over several servers a lock is a claim for a remaining stretch of time, not a yes. Count against all members, subtract what asking cost, and after a failure undo everywhere you asked, because a lost answer does not mean that nothing happened.",
+ "explanation": "**The tempting way** asks the servers, counts the yes answers and, if that fails, deletes the key from those that said yes. Two sequences break it. A server stores the key and its answer is lost: it is not on the list, so the key stays, and nobody else can use that server until it expires. And if asking takes nine seconds of a ten-second lifetime, three yes answers describe a lock that is about to end, or has ended if the clocks differ by a second.\n\n**Why the solution works.** Two majorities of the same servers share at least one, and that one refuses the second client while the first key lives. The returned time starts from before the first request, so it is never later than any server's expiry. Failure is undone on *all* servers, and only where the value is one's own, which is safe to try even where nothing was stored.\n\n**Another design** asks all servers at once. It spends less of the lifetime; the reasoning is the same.\n\n**Still missing for production:** this rests on bounded pauses, delays and clock error. A client that stops after its last look at the time will carry on with an expired lock, so data that must stay correct needs its own check. A server that restarts and forgets its keys can give the lock twice.",
+ "lesson": {
+  "pattern": {
+   "text": "**Majority lock with a validity window**, published as Redlock: set the key on N independent stores, require a majority within the lifetime, release everywhere on failure.",
+   "sources": [
+    "redis-doc"
+   ]
+  },
+  "insight": {
+   "text": "A timeout is not a no. Whatever you cannot rule out, you must either count as absent for the grant or clean up as if it were there.",
+   "sources": [
+    "redis-doc"
+   ]
+  },
+  "invariant": {
+   "text": "While the returned moment lies ahead, more than half of the servers hold the holder's key, so no other client can store its key on a majority. This assumes that clocks run at nearly the same rate."
+  },
+  "limits": {
+   "text": "Kleppmann finds it too heavy for a lock that only saves duplicate work, and not safe enough where correctness depends on the lock: it relies on timing assumptions and gives no increasing number for the resource to check. Redis's author answers that the assumptions are reasonable, that the clock is read again after acquiring, and that a random value allows check-and-set. Redis's own page now advises fencing.",
+   "sources": [
+    "klepp",
+    "antirez",
+    "redis-doc"
+   ]
+  },
+  "context": [
+   {
+    "claim": "Redis documents the algorithm with N=5, a validity time of the lifetime minus the elapsed time and a drift allowance, and release on every instance after a failed attempt.",
+    "basis": "documented",
+    "sources": [
+     "redis-doc"
+    ]
+   },
+   {
+    "claim": "Kleppmann argues that a process pause or a clock jump can let two clients hold such a lock.",
+    "basis": "documented",
+    "sources": [
+     "klepp"
+    ]
+   },
+   {
+    "claim": "The author of Redis replied that a pause after the last check defeats every lock that releases itself, not only this one.",
+    "basis": "documented",
+    "sources": [
+     "antirez"
+    ]
+   },
+   {
+    "claim": "A single server with a replica is not enough, because replication is asynchronous and a failover can lose the key.",
+    "basis": "documented",
+    "sources": [
+     "redis-doc"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "redis-doc",
+   "kind": "documentation",
+   "title": "Distributed Locks with Redis",
+   "author": "Redis",
+   "locator": "single-instance and Redlock sections",
+   "url": "https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/",
+   "why": "The full algorithm, retries with random delay, extending a lock and the effect of server restarts."
+  },
+  {
+   "id": "klepp",
+   "kind": "article",
+   "title": "How to do distributed locking",
+   "author": "Martin Kleppmann",
+   "locator": "8 February 2016",
+   "url": "https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html",
+   "why": "The case against relying on it where correctness matters."
+  },
+  {
+   "id": "antirez",
+   "kind": "article",
+   "title": "Is Redlock safe?",
+   "author": "Salvatore Sanfilippo (Redis author)",
+   "locator": "February 2016",
+   "url": "https://antirez.com/news/101",
+   "why": "The reply, point by point."
+  }
+ ],
+ "provenance": {
+  "repo": "Distributed locking",
+  "sources": [
+   {
+    "ref": "redis-doc"
+   },
+   {
+    "ref": "klepp"
+   },
+   {
+    "ref": "antirez"
+   }
+  ],
+  "abstraction": "Kept: majority acquisition with a validity time, cleanup everywhere, compare-and-delete release. Simplified away: retries, extension, restarts and persistence of servers.",
+  "introduced": [
+   "Asking sequentially or all at once",
+   "The returned moment counted from the call",
+   "The server interface and its failure modes"
+  ]
+ },
+ "no_harder": "Extending the lock and servers that restart add rules around the same majority. Handing out increasing numbers from independent servers is a problem of agreement, not a step on from this one."
+}

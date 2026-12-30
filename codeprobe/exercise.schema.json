@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CodeProbe exercise, interchange format versions 1 and 2",
+  "title": "CodeProbe exercise, interchange format versions 1 to 3",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "id", "title", "difficulty", "concepts", "learning_objectives", "statement", "constraints", "entry", "starter_code", "hints", "tests", "reference_solution", "explanation", "wrong_solutions", "provenance"],
   "properties": {
-    "schema_version": {"enum": [1, 2], "description": "Write 2. Version 1 has no requirements and is accepted for older files."},
+    "schema_version": {"enum": [1, 2, 3], "description": "Write 3. Older files are accepted: version 1 has no requirements, version 2 no topics, lesson or references."},
     "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 80, "description": "Stable slug; also the file name."},
     "title": {"type": "string", "minLength": 3, "maxLength": 100},
     "difficulty": {"enum": ["easy", "medium", "hard"]},
@@ -20,10 +20,78 @@
       "description": "Every rule a solution must obey, one per entry, as an observable behaviour. Hidden cases name the ones they cover, wrong solutions the ones they break. Shown when a case that covers it fails, and with the solution.",
       "items": {
         "type": "object", "additionalProperties": false, "required": ["id", "text"],
-        "properties": {"id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"}, "text": {"type": "string", "minLength": 15}}
+        "properties": {"id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"}, "text": {"type": "string", "minLength": 15},
+                       "basis": {"enum": ["source", "inferred", "introduced"], "description": "source: the source states or does it. inferred: it follows from the source. introduced: you added it so that the problem can be judged."}}
       }
     },
-    "concepts": {"type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true, "items": {"type": "string"}, "description": "Concept ids from the repository's concept map. First one is the main concept."},
+    "concepts": {"type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true, "items": {"type": "string"}, "description": "Concept ids from the source's concept map. First one is the main concept."},
+    "topics": {
+      "type": "array", "minItems": 1, "maxItems": 4,
+      "description": "Names from the shared vocabulary that `topics` prints, the main one first. The learner browses by them. Only what a solver has to reason about: `because` names the requirements that break otherwise.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "because"],
+        "properties": {"id": {"type": "string"}, "because": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}, "description": "Requirement ids. In an exercise without requirements: names of hidden cases."}}
+      }
+    },
+    "similar": {
+      "type": "array", "maxItems": 4,
+      "description": "Other exercises whose reasoning is related, not their setting. Store a pair once, in either exercise: the app shows it at both. Harder versions do not belong here.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "kind", "why"],
+        "properties": {
+          "id": {"type": "string"},
+          "kind": {"enum": ["same_idea", "less_explicit", "adjacent", "contrast", "combines"], "description": "same_idea: the same reasoning in another setting. less_explicit: the other one needs the same technique, but says less about it. adjacent: a neighbouring idea. contrast: they look alike, and the approach to one fails on the other. combines: the other one needs this idea together with another."},
+          "why": {"type": "string", "minLength": 40, "maxLength": 250, "description": "Shown before solving, at both exercises. Reads from either side (\"Both ...\") and never names the approach."}
+        }
+      }
+    },
+    "lesson": {
+      "type": "object", "additionalProperties": false, "required": ["pattern", "insight", "invariant", "limits", "context"],
+      "description": "Shown with the solution, also to somebody who did not solve it. Only what explanation and takeaway do not say already.",
+      "properties": {
+        "pattern": {"$ref": "#/$defs/part", "description": "The concept by the name under which it can be looked up, and what it is."},
+        "insight": {"$ref": "#/$defs/part", "description": "The one thought that makes this problem solvable."},
+        "invariant": {"$ref": "#/$defs/part", "description": "What is always true in a correct solution, and why the result follows from it."},
+        "limits": {"$ref": "#/$defs/part", "description": "Where the technique applies, where it does not, and what to use there."},
+        "context": {
+          "type": "array", "minItems": 1, "maxItems": 5,
+          "description": "Why this exists where it was found: one claim each, with how well it is known. If the source does not say why, say that with unknown.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["claim", "basis"],
+            "properties": {
+              "claim": {"type": "string", "minLength": 20, "maxLength": 500},
+              "basis": {"enum": ["documented", "inferred", "plausible", "unknown"], "description": "documented: a cited source says so. inferred: the cited evidence strongly suggests it. plausible: a guess. unknown: looked for and not found."},
+              "sources": {"$ref": "#/$defs/cited"}
+            }
+          }
+        }
+      }
+    },
+    "references": {
+      "type": "array", "maxItems": 12,
+      "description": "What the learner can open to read more. Parts of the lesson and provenance.sources cite them by id; one that nothing cites is refused.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "kind", "title", "why"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+          "kind": {"enum": ["file", "commit", "pull_request", "issue", "book", "article", "paper", "documentation"]},
+          "title": {"type": "string", "minLength": 3, "maxLength": 200},
+          "author": {"type": "string"},
+          "locator": {"type": "string", "description": "Chapter, section or page."},
+          "url": {"type": "string", "pattern": "^https://[^\\s<>\"]+$", "description": "The original, as close to the place as possible."},
+          "file": {"type": "string", "description": "For kind file: path in the repository at provenance.commit."},
+          "symbol": {"type": "string", "minLength": 2, "description": "For kind file: must occur literally in it."},
+          "commit": {"type": "string", "pattern": "^[0-9a-f]{7,40}$", "description": "For kind commit: its hash in the repository."},
+          "access": {"type": "string", "minLength": 10, "description": "Set when the learner may be unable to open it, and how to get it: paid, private, print only."},
+          "why": {"type": "string", "minLength": 20, "maxLength": 300, "description": "What one finds there that is not said here."}
+        },
+        "allOf": [
+          {"if": {"properties": {"kind": {"const": "file"}}}, "then": {"required": ["file", "symbol"]}},
+          {"if": {"properties": {"kind": {"const": "commit"}}}, "then": {"required": ["commit"]}},
+          {"if": {"properties": {"kind": {"enum": ["pull_request", "issue", "book", "article", "paper", "documentation"]}}}, "then": {"description": "needs `url`, or `access` that says how to get it", "anyOf": [{"required": ["url"]}, {"required": ["access"]}]}}
+        ]
+      }
+    },
     "learning_objectives": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 10}},
     "statement": {"type": "string", "minLength": 200, "description": "Markdown. Self-contained: no knowledge of the source repository needed."},
     "constraints": {"type": "array", "minItems": 1, "items": {"type": "string"}},
@@ -50,6 +118,23 @@
       }
     },
     "reference_solution": {"type": "string", "minLength": 10},
+    "corrections": {
+      "type": "array",
+      "minItems": 1,
+      "description": "What was wrong in a text that opens with the solution. Written by `correct`, not by the author.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field", "was", "now", "why", "on"],
+        "properties": {
+          "field": {"enum": ["explanation", "takeaway", "abstraction"]},
+          "was": {"type": "string", "minLength": 3},
+          "now": {"type": "string"},
+          "why": {"type": "string", "minLength": 15, "maxLength": 400, "description": "How one can see that it was wrong. Shown to the learner."},
+          "on": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}
+        }
+      }
+    },
     "explanation": {"type": "string", "minLength": 100, "description": "Markdown shown with the reference solution: what the tempting solution gets wrong, shown with a small sequence; why this one works; the alternatives and their price; what is still missing for production. The repository belongs into provenance.abstraction."},
     "wrong_solutions": {
       "type": "array",
@@ -70,23 +155,38 @@
     "provenance": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["repo", "commit", "sources", "abstraction"],
+      "required": ["repo", "sources", "abstraction"],
       "properties": {
-        "repo": {"type": "string", "description": "Name of the connected repository."},
-        "commit": {"type": "string", "pattern": "^[0-9a-f]{7,40}$"},
+        "repo": {"type": "string", "description": "Name of the connected repository, or of the saved book, article or topic."},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{7,40}$", "description": "Needed when a source names a file."},
         "sources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source"}},
-        "abstraction": {"type": "string", "minLength": 40, "description": "Which mechanism was kept, and what infrastructure was simplified away."}
+        "abstraction": {"type": "string", "minLength": 40, "description": "Which mechanism was kept, and what was simplified away."},
+        "introduced": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string", "minLength": 10}, "description": "What is not in the source: limits, names, simplifications and rules that you added to make a problem that can be judged."}
       }
     }
   },
-  "if": {"properties": {"schema_version": {"const": 2}}},
-  "then": {"required": ["requirements", "takeaway"], "dependentRequired": {"variant_of": ["adds"], "harder": ["variant_of", "adds"]}},
+  "allOf": [
+    {"if": {"properties": {"schema_version": {"minimum": 2}}},
+     "then": {"required": ["requirements", "takeaway"], "dependentRequired": {"variant_of": ["adds"], "harder": ["variant_of", "adds"]}}},
+    {"if": {"properties": {"schema_version": {"minimum": 3}}},
+     "then": {"required": ["topics", "lesson", "references"],
+              "properties": {"requirements": {"items": {"required": ["basis"]}}, "provenance": {"required": ["introduced"]}}}}
+  ],
   "$defs": {
+    "cited": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}, "description": "Ids of references."},
+    "part": {
+      "type": "object", "additionalProperties": false, "required": ["text"],
+      "properties": {"text": {"type": "string", "minLength": 60, "maxLength": 700, "description": "Markdown."}, "sources": {"$ref": "#/$defs/cited", "description": "References that say what `text` says, all of it."},
+                     "own": {"type": "string", "minLength": 20, "maxLength": 500, "description": "Markdown. What you add that no cited source says. Shown apart from it."}},
+      "dependentRequired": {"own": ["sources"]}
+    },
     "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["file", "symbol"],
+      "description": "needs either `file` and `symbol`, or `ref`",
+      "oneOf": [{"required": ["file", "symbol"], "not": {"required": ["ref"]}}, {"required": ["ref"], "not": {"anyOf": [{"required": ["file"]}, {"required": ["symbol"]}]}}],
       "properties": {
+        "ref": {"type": "string", "description": "Instead of file and symbol: id of a reference, for a book, an article or a topic."},
         "file": {"type": "string", "description": "Path relative to the repository root, at the given commit."},
         "symbol": {"type": "string", "minLength": 2, "description": "Function, class or identifier; must occur literally in the file."},
         "note": {"type": "string"}

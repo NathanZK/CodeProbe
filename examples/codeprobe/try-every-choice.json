@@ -699,5 +699,71 @@
    }
   ],
   "abstraction": "Keeps the search in `run_case`: run again from the start with a planned prefix, then move to the next one. The real choices are which waiting task continues. The random sampling that follows an incomplete search is left out."
- }
+ },
+ "topics": [
+  {
+   "id": "exhaustive-search",
+   "because": [
+    "all",
+    "once",
+    "order"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Stateless search (stateless model checking): explore a tree of decisions by re-running the program with a planned prefix, since its state cannot be saved and restored."
+  },
+  "insight": {
+   "text": "The list of decisions of one run is a complete address of a leaf. The next leaf to visit can be computed from it alone, like the next number on an odometer."
+  },
+  "invariant": {
+   "text": "Runs happen in lexicographic order of their decisions. Everything before the current run has been tried, so when no decision can be raised, the whole tree has been."
+  },
+  "limits": {
+   "text": "The program must be deterministic apart from the choices: clocks, randomness or leftover state make a replayed prefix lead elsewhere. Trees grow exponentially, so real tools prune orders that cannot differ (partial-order reduction) or bound preemptions."
+  },
+  "context": [
+   {
+    "claim": "The source replays a case with a prefix of choices to try different orders of concurrent calls, up to a budget.",
+    "basis": "documented",
+    "sources": [
+     "run",
+     "design"
+    ]
+   },
+   {
+    "claim": "After an incomplete search it also samples random schedules, because depth-first search only varied the late decisions.",
+    "basis": "documented",
+    "sources": [
+     "run"
+    ]
+   },
+   {
+    "claim": "The budget of 200 is stated but not justified.",
+    "basis": "unknown",
+    "sources": [
+     "run"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "run",
+   "kind": "file",
+   "file": "codeprobe/sandbox.py",
+   "symbol": "def run_case",
+   "title": "The schedule explorer",
+   "why": "The same loop, plus the random sampling."
+  },
+  {
+   "id": "design",
+   "kind": "file",
+   "file": "docs/design.md",
+   "symbol": "scheduler we control",
+   "title": "Design note on concurrency",
+   "why": "How interleavings are produced and how many are tried."
+  }
+ ]
 }

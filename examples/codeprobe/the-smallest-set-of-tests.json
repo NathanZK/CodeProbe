@@ -781,5 +781,67 @@
    }
   ],
   "abstraction": "CodeProbe records for each planted wrong solution which cases reject it. The question which cases are really needed follows from that; the repository does not answer it."
- }
+ },
+ "topics": [
+  {
+   "id": "dynamic-programming",
+   "because": [
+    "fast"
+   ]
+  },
+  {
+   "id": "exhaustive-search",
+   "because": [
+    "fewest",
+    "tie"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Minimum set cover, solved exactly by dynamic programming over bitmasks: the state is the set of faults already noticed, and each test is used or not, once."
+  },
+  "insight": {
+   "text": "Forget which tests were picked when deciding what can follow. Only the faults they notice matter for the future, so picks with the same faults compete and one survives."
+  },
+  "invariant": {
+   "text": "After handling tests from the end down to `index`, `best[s]` is the smallest, then first, choice among those tests that notices exactly `s`. A new test either joins an old choice or not, which covers all choices."
+  },
+  "limits": {
+   "text": "Time and memory grow with 2 to the number of faults: fine for 14, not for 60. Then use greedy, or an integer-programming solver. If only \"nothing can be dropped\" is needed, removing tests one at a time is far cheaper and may stay larger."
+  },
+  "context": [
+   {
+    "claim": "When an exercise is published, the source runs each planted wrong solution and records which cases reject it.",
+    "basis": "documented",
+    "sources": [
+     "val"
+    ]
+   },
+   {
+    "claim": "It demands only that each is rejected by some hidden case; choosing a smallest set of cases is not attempted.",
+    "basis": "documented",
+    "sources": [
+     "val"
+    ]
+   },
+   {
+    "claim": "Nothing suggests that the repository ever needed fewer cases; the question is made for practice.",
+    "basis": "unknown",
+    "sources": [
+     "val"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "val",
+   "kind": "file",
+   "file": "codeprobe/exercises.py",
+   "symbol": "caught",
+   "title": "Validation of wrong solutions",
+   "why": "The table of which case catches what, from which this question starts."
+  }
+ ]
 }

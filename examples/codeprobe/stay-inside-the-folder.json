@@ -309,5 +309,91 @@
    }
   ],
   "abstraction": "Keeps the order of the two steps: resolve, then compare by parts. Links and content types are left out. In the repository `Handler.static` does this with `Path.resolve` and `is_relative_to`; percent-encoding is an addition."
- }
+ },
+ "topics": [
+  {
+   "id": "path-and-url-safety",
+   "because": [
+    "inside",
+    "decode"
+   ]
+  },
+  {
+   "id": "canonicalization",
+   "because": [
+    "final",
+    "clean",
+    "decode"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Path traversal defence by canonicalise-then-check: decode, normalise to a list of names, and compare that list's beginning with the allowed folder's.",
+   "sources": [
+    "cwe"
+   ]
+  },
+  "insight": {
+   "text": "Do not look for dangerous inputs. Compute where the request would lead and ask only whether that place is allowed; every trick becomes just another route to the same test."
+  },
+  "invariant": {
+   "text": "The list always holds the names of one absolute location, free of `.`, `..` and empty parts, so the final prefix comparison is between two paths in the same form."
+  },
+  "limits": {
+   "text": "This reasons about text, which is right only when no name on the way is a link.",
+   "sources": [
+    "cwe"
+   ],
+   "own": "It also assumes that the file system does not fold case or Unicode forms, and that you decode exactly as the server that opens the file does, including multi-byte UTF-8."
+  },
+  "context": [
+   {
+    "claim": "The source resolves the requested file and serves it only if the result is inside the static folder.",
+    "basis": "documented",
+    "sources": [
+     "server"
+    ]
+   },
+   {
+    "claim": "The tests expect plain and percent-encoded `..` requests to be refused.",
+    "basis": "documented",
+    "sources": [
+     "test"
+    ]
+   },
+   {
+    "claim": "The history starts with this check in place and gives no reason or incident for it.",
+    "basis": "unknown",
+    "sources": [
+     "server"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "server",
+   "kind": "file",
+   "file": "codeprobe/server.py",
+   "symbol": "is_relative_to",
+   "title": "The static file handler",
+   "why": "Resolve first, compare second, on a real disk."
+  },
+  {
+   "id": "test",
+   "kind": "file",
+   "file": "tests/test_app.py",
+   "symbol": "/static/%2e%2e/server.py",
+   "title": "Tests of refused paths",
+   "why": "The requests the project tries against itself."
+  },
+  {
+   "id": "cwe",
+   "kind": "documentation",
+   "url": "https://cwe.mitre.org/data/definitions/22.html",
+   "title": "CWE-22: Path Traversal",
+   "why": "Variants of the attack, decoding twice and canonicalisation."
+  }
+ ]
 }

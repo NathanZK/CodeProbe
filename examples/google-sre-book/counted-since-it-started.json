@@ -1,0 +1,2431 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Sonnet",
+ "id": "counted-since-it-started",
+ "title": "Counted Since It Started",
+ "difficulty": "easy",
+ "concepts": [
+  "counter-rates"
+ ],
+ "learning_objectives": [
+  "Turn running totals from many processes into one figure for a stretch of time",
+  "Notice when a running total started again"
+ ],
+ "statement": "Each server of a service counts the requests it has handled and, among them, the errors, **since it started**. A monitoring program reads (\"scrapes\") these two totals now and then. The dashboard shall show how many errors and requests there were recently across all servers. After the last deployment it showed a negative number.\n\nImplement `Cluster(window)`:\n\n- `scrape(server, time, requests, errors)` records the two totals that `server` reported at `time`.\n- `increase(now)` returns `[errors, requests]`: how much was counted, on all servers together, within the window from `now - window` to `now`, both ends included.\n\nWhat you can know comes from two scrapes of the same server that follow each other: what was counted between them. It belongs to the window if **both** scrapes are inside the window.\n\nA server can **restart** at any time. Both its totals then begin again at 0, and it goes on reporting under the same name. What it counted after its last scrape and before the restart is lost; everything it reports after the restart counts.",
+ "constraints": [
+  "`window` is a positive integer, times are integers from 0",
+  "The times of all calls, `scrape` and `increase` together, never decrease; at most one scrape per server and time",
+  "After a restart, at the next scrape at least one of the two totals is smaller than at the scrape before the restart",
+  "At most 1000 calls per case"
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Cluster"
+ },
+ "starter_code": "class Cluster:\n    def __init__(self, window: int):\n        ...\n\n    def scrape(self, server: str, time: int, requests: int, errors: int) -> None:\n        \"\"\"Record the totals a server reported.\"\"\"\n        ...\n\n    def increase(self, now: int) -> list:\n        \"\"\"Return [errors, requests] counted in the window that ends at now.\"\"\"\n        ...\n",
+ "hints": [
+  "What does one total tell you about the last few minutes? What do two of them tell you?",
+  "Try the calculation on paper with two servers, one of which restarts between its scrapes.",
+  "Work out every server by itself, step from one scrape to the next, and add at the very end. For each step, ask whether the server can have run without a break."
+ ],
+ "requirements": [
+  {
+   "id": "per-server",
+   "text": "The result is the sum of what each server counted between its consecutive scrapes; a server with fewer than two scrapes in the window adds nothing.",
+   "basis": "inferred"
+  },
+  {
+   "id": "restart",
+   "text": "If either total is smaller than at the scrape before, the server has restarted, and both new totals are what it counted since.",
+   "basis": "inferred"
+  },
+  {
+   "id": "window",
+   "text": "Only pairs of consecutive scrapes that both lie in [now - window, now] count.",
+   "basis": "introduced"
+  }
+ ],
+ "topics": [
+  {
+   "id": "monitoring",
+   "because": [
+    "per-server",
+    "restart"
+   ]
+  },
+  {
+   "id": "expiry",
+   "because": [
+    "window"
+   ]
+  }
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "two servers are added up",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       100,
+       2
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "b",
+       0,
+       40,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       160,
+       5
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "b",
+       10,
+       50,
+       1
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       4,
+       70
+      ]
+     }
+    ],
+    "explanation": "Server a counted 60 requests and 3 errors between its two scrapes, server b 10 and 1."
+   },
+   {
+    "name": "one scrape tells nothing yet",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       5,
+       900,
+       30
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       5
+      ],
+      "expect": [
+       0,
+       0
+      ]
+     }
+    ],
+    "explanation": "The 900 requests were counted at some time since the server started, perhaps long before the window."
+   }
+  ],
+  "hidden": [
+   {
+    "name": "nothing was scraped",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "increase",
+      "args": [
+       100
+      ],
+      "expect": [
+       0,
+       0
+      ]
+     }
+    ],
+    "covers": [
+     "per-server"
+    ],
+    "edge": true
+   },
+   {
+    "name": "one server restarts while another runs on",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       1000,
+       10
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "b",
+       0,
+       5000,
+       50
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       1600,
+       16
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "b",
+       10,
+       600,
+       3
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       9,
+       1200
+      ]
+     }
+    ],
+    "covers": [
+     "per-server",
+     "restart"
+    ],
+    "feedback": "The figures are wrong after one server restarted."
+   },
+   {
+    "name": "after a restart the new request count is already higher than the old one",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       10,
+       8
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       30,
+       2
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       2,
+       30
+      ]
+     }
+    ],
+    "covers": [
+     "restart"
+    ],
+    "feedback": "A restarted server was counted as if it had run on."
+   },
+   {
+    "name": "after a restart the new error count is already higher than the old one",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       50,
+       1
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       20,
+       4
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       4,
+       20
+      ]
+     }
+    ],
+    "covers": [
+     "restart"
+    ],
+    "feedback": "A restarted server was counted as if it had run on."
+   },
+   {
+    "name": "a counter that stands still is no restart",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       7,
+       3
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       7,
+       3
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       20,
+       9,
+       3
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       20
+      ],
+      "expect": [
+       0,
+       2
+      ]
+     }
+    ],
+    "covers": [
+     "restart"
+    ]
+   },
+   {
+    "name": "a restart between two ordinary scrapes",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       100,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       200,
+       1
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       20,
+       30,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       30,
+       90,
+       2
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       30
+      ],
+      "expect": [
+       3,
+       190
+      ]
+     }
+    ],
+    "covers": [
+     "per-server",
+     "restart"
+    ],
+    "feedback": "Something counted before or after the restart is missing or counted twice."
+   },
+   {
+    "name": "a scrape exactly one window old still counts",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       5,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       40,
+       25,
+       1
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       70,
+       30,
+       1
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       70
+      ],
+      "expect": [
+       1,
+       25
+      ]
+     }
+    ],
+    "covers": [
+     "window"
+    ]
+   },
+   {
+    "name": "a scrape just older than the window does not",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       5,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       40,
+       25,
+       1
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       70,
+       30,
+       1
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       71
+      ],
+      "expect": [
+       0,
+       5
+      ]
+     }
+    ],
+    "covers": [
+     "window"
+    ],
+    "feedback": "Requests from before the window were counted."
+   },
+   {
+    "name": "asked again later, the old figures leave the window",
+    "init": [
+     30
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       8,
+       1
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       1,
+       8
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       80
+      ],
+      "expect": [
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       90,
+       20,
+       1
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       100,
+       26,
+       2
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       100
+      ],
+      "expect": [
+       1,
+       6
+      ]
+     }
+    ],
+    "covers": [
+     "window"
+    ]
+   },
+   {
+    "name": "asking does not change the answer",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       1,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       11,
+       2
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       2,
+       10
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       2,
+       10
+      ]
+     }
+    ],
+    "covers": [
+     "window"
+    ]
+   },
+   {
+    "name": "a new server joins and another one stops reporting",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       100,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       150,
+       1
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "new",
+       20,
+       400,
+       40
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "new",
+       30,
+       410,
+       41
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       30
+      ],
+      "expect": [
+       2,
+       60
+      ]
+     }
+    ],
+    "covers": [
+     "per-server"
+    ]
+   },
+   {
+    "name": "a missed scrape loses nothing",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "b",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       10,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       20,
+       20,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "b",
+       20,
+       100,
+       7
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       20
+      ],
+      "expect": [
+       7,
+       120
+      ]
+     }
+    ],
+    "covers": [
+     "per-server"
+    ]
+   },
+   {
+    "name": "a scrape arrives after a question at the same time",
+    "init": [
+     60
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       5,
+       1
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       10
+      ],
+      "expect": [
+       1,
+       5
+      ]
+     }
+    ],
+    "covers": [
+     "per-server"
+    ],
+    "feedback": "A scrape arrived after the question was asked for the same time."
+   },
+   {
+    "name": "an old pair behind a newer one",
+    "init": [
+     30
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "b",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       40,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       45,
+       1,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "b",
+       50,
+       100,
+       7
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       50
+      ],
+      "expect": [
+       0,
+       1
+      ]
+     }
+    ],
+    "covers": [
+     "window"
+    ],
+    "feedback": "An old pair counted because it was recorded after a newer one of another server."
+   },
+   {
+    "name": "many scrapes in one window",
+    "init": [
+     1000
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       1,
+       1,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       2,
+       2,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       3,
+       3,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       4,
+       4,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       5,
+       5,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       6,
+       6,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       7,
+       7,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       8,
+       8,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       9,
+       9,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       10,
+       10,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       11,
+       11,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       12,
+       12,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       13,
+       13,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       14,
+       14,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       15,
+       15,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       16,
+       16,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       17,
+       17,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       18,
+       18,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       19,
+       19,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       20,
+       20,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       21,
+       21,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       22,
+       22,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       23,
+       23,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       24,
+       24,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       25,
+       25,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       26,
+       26,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       27,
+       27,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       28,
+       28,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       29,
+       29,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       30,
+       30,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       31,
+       31,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       32,
+       32,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       33,
+       33,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       34,
+       34,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       35,
+       35,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       36,
+       36,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       37,
+       37,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       38,
+       38,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       39,
+       39,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       40,
+       40,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       41,
+       41,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       42,
+       42,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       43,
+       43,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       44,
+       44,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       45,
+       45,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       46,
+       46,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       47,
+       47,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       48,
+       48,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       49,
+       49,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       50,
+       50,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       51,
+       51,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       52,
+       52,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       53,
+       53,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       54,
+       54,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       55,
+       55,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       56,
+       56,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       57,
+       57,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       58,
+       58,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       59,
+       59,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       60,
+       60,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       61,
+       61,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       62,
+       62,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       63,
+       63,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       64,
+       64,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       65,
+       65,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       66,
+       66,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       67,
+       67,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       68,
+       68,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       69,
+       69,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       70,
+       70,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       71,
+       71,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       72,
+       72,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       73,
+       73,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       74,
+       74,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       75,
+       75,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       76,
+       76,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       77,
+       77,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       78,
+       78,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       79,
+       79,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       80,
+       80,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       81,
+       81,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       82,
+       82,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       83,
+       83,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       84,
+       84,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       85,
+       85,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       86,
+       86,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       87,
+       87,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       88,
+       88,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       89,
+       89,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       90,
+       90,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       91,
+       91,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       92,
+       92,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       93,
+       93,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       94,
+       94,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       95,
+       95,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       96,
+       96,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       97,
+       97,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       98,
+       98,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       99,
+       99,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       100,
+       100,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       101,
+       101,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       102,
+       102,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       103,
+       103,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       104,
+       104,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       105,
+       105,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       106,
+       106,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       107,
+       107,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       108,
+       108,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       109,
+       109,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       110,
+       110,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       111,
+       111,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       112,
+       112,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       113,
+       113,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       114,
+       114,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       115,
+       115,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       116,
+       116,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       117,
+       117,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       118,
+       118,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       119,
+       119,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       120,
+       120,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       121,
+       121,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       122,
+       122,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       123,
+       123,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       124,
+       124,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       125,
+       125,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       126,
+       126,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       127,
+       127,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       128,
+       128,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       129,
+       129,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       130,
+       130,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       131,
+       131,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       132,
+       132,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       133,
+       133,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       134,
+       134,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       135,
+       135,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       136,
+       136,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       137,
+       137,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       138,
+       138,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       139,
+       139,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       140,
+       140,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       141,
+       141,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       142,
+       142,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       143,
+       143,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       144,
+       144,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       145,
+       145,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       146,
+       146,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       147,
+       147,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       148,
+       148,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       149,
+       149,
+       0
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       150,
+       150,
+       0
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       150
+      ],
+      "expect": [
+       0,
+       150
+      ]
+     }
+    ],
+    "covers": [
+     "per-server"
+    ],
+    "feedback": "All scrapes in the window count, however many there are."
+   },
+   {
+    "name": "a restart pair that begins before the window",
+    "init": [
+     30
+    ],
+    "steps": [
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       0,
+       100,
+       5
+      ]
+     },
+     {
+      "call": "scrape",
+      "args": [
+       "a",
+       50,
+       10,
+       1
+      ]
+     },
+     {
+      "call": "increase",
+      "args": [
+       50
+      ],
+      "expect": [
+       0,
+       0
+      ]
+     }
+    ],
+    "covers": [
+     "restart",
+     "window"
+    ],
+    "feedback": "A restart counts only if both scrapes are in the window."
+   }
+  ]
+ },
+ "reference_solution": "class Cluster:\n    def __init__(self, window):\n        self.window = window\n        self.seen = {}  # server -> [(time, requests, errors)]\n\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n\n    def increase(self, now):\n        total_errors = total_requests = 0\n        for samples in self.seen.values():\n            recent = [x for x in samples if now - self.window <= x[0] <= now]\n            for (_, r0, e0), (_, r1, e1) in zip(recent, recent[1:]):\n                if r1 < r0 or e1 < e0:\n                    r0 = e0 = 0\n                total_requests += r1 - r0\n                total_errors += e1 - e0\n        return [total_errors, total_requests]\n",
+ "wrong_solutions": [
+  {
+   "why": "Adds the current counters of all servers and subtracts the sum of the earlier ones.",
+   "breaks": [
+    "per-server",
+    "restart"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window, self.seen = window, {}\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n    def increase(self, now):\n        first = [0, 0]\n        last = [0, 0]\n        for samples in self.seen.values():\n            recent = [x for x in samples if now - self.window <= x[0] <= now]\n            if len(recent) < 2:\n                continue\n            first[0] += recent[0][2]; first[1] += recent[0][1]\n            last[0] += recent[-1][2]; last[1] += recent[-1][1]\n        return [last[0] - first[0], last[1] - first[1]]\n"
+  },
+  {
+   "why": "Takes the newest minus the oldest scrape of each server, and the newest value if that is negative.",
+   "breaks": [
+    "restart"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window, self.seen = window, {}\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n    def increase(self, now):\n        errors = requests = 0\n        for samples in self.seen.values():\n            recent = [x for x in samples if now - self.window <= x[0] <= now]\n            if len(recent) < 2:\n                continue\n            r = recent[-1][1] - recent[0][1]\n            e = recent[-1][2] - recent[0][2]\n            if r < 0 or e < 0:\n                r, e = recent[-1][1], recent[-1][2]\n            requests += r\n            errors += e\n        return [errors, requests]\n"
+  },
+  {
+   "why": "Checks each of the two counters for a restart on its own.",
+   "breaks": [
+    "restart"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window = window\n        self.seen = {}  # server -> [(time, requests, errors)]\n\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n\n    def increase(self, now):\n        total_errors = total_requests = 0\n        for samples in self.seen.values():\n            recent = [x for x in samples if now - self.window <= x[0] <= now]\n            for (_, r0, e0), (_, r1, e1) in zip(recent, recent[1:]):\n                if r1 < r0:\n                    r0 = 0\n                if e1 < e0:\n                    e0 = 0\n                total_requests += r1 - r0\n                total_errors += e1 - e0\n        return [total_errors, total_requests]\n"
+  },
+  {
+   "why": "Recognises a restart by the request counter only.",
+   "breaks": [
+    "restart"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window = window\n        self.seen = {}  # server -> [(time, requests, errors)]\n\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n\n    def increase(self, now):\n        total_errors = total_requests = 0\n        for samples in self.seen.values():\n            recent = [x for x in samples if now - self.window <= x[0] <= now]\n            for (_, r0, e0), (_, r1, e1) in zip(recent, recent[1:]):\n                if r1 < r0:\n                    r0 = e0 = 0\n                total_requests += r1 - r0\n                total_errors += e1 - e0\n        return [total_errors, total_requests]\n"
+  },
+  {
+   "why": "Skips the step in which a server restarted, because its difference means nothing.",
+   "breaks": [
+    "restart"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window = window\n        self.seen = {}  # server -> [(time, requests, errors)]\n\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n\n    def increase(self, now):\n        total_errors = total_requests = 0\n        for samples in self.seen.values():\n            recent = [x for x in samples if now - self.window <= x[0] <= now]\n            for (_, r0, e0), (_, r1, e1) in zip(recent, recent[1:]):\n                if r1 < r0 or e1 < e0:\n                    continue\n                total_requests += r1 - r0\n                total_errors += e1 - e0\n        return [total_errors, total_requests]\n"
+  },
+  {
+   "why": "Keeps only the latest difference baseline, so the step that begins before the window is counted.",
+   "breaks": [
+    "window"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window = window\n        self.seen = {}  # server -> [(time, requests, errors)]\n\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n\n    def increase(self, now):\n        total_errors = total_requests = 0\n        for samples in self.seen.values():\n            older = [x for x in samples if x[0] < now - self.window]\n            recent = older[-1:] + [x for x in samples if now - self.window <= x[0] <= now]\n            for (_, r0, e0), (_, r1, e1) in zip(recent, recent[1:]):\n                if r1 < r0 or e1 < e0:\n                    r0 = e0 = 0\n                total_requests += r1 - r0\n                total_errors += e1 - e0\n        return [total_errors, total_requests]\n"
+  },
+  {
+   "why": "Remembers the answer for a time.",
+   "breaks": [
+    "per-server"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window = window\n        self.memo = {}\n        self.seen = {}  # server -> [(time, requests, errors)]\n\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n\n    def increase(self, now):\n        if now not in self.memo:\n            self.memo[now] = self._inc(now)\n        return self.memo[now]\n\n    def _inc(self, now):\n        total_errors = total_requests = 0\n        for samples in self.seen.values():\n            recent = [x for x in samples if now - self.window <= x[0] <= now]\n            for (_, r0, e0), (_, r1, e1) in zip(recent, recent[1:]):\n                if r1 < r0 or e1 < e0:\n                    r0 = e0 = 0\n                total_requests += r1 - r0\n                total_errors += e1 - e0\n        return [total_errors, total_requests]\n"
+  },
+  {
+   "why": "Drops old pairs only from the front of one common list.",
+   "breaks": [
+    "window"
+   ],
+   "code": "from collections import deque\nclass Cluster:\n    def __init__(self, window):\n        self.window, self.last, self.q = window, {}, deque()\n    def scrape(self, s, t, r, e):\n        if s in self.last:\n            t0, r0, e0 = self.last[s]\n            if r < r0 or e < e0: r0 = e0 = 0\n            self.q.append((t0, e - e0, r - r0))\n        self.last[s] = (t, r, e)\n    def increase(self, now):\n        while self.q and self.q[0][0] < now - self.window: self.q.popleft()\n        return [sum(x[1] for x in self.q), sum(x[2] for x in self.q)]\n"
+  },
+  {
+   "why": "Keeps the last 100 scrapes only.",
+   "breaks": [
+    "per-server"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window = window\n        self.seen = {}  # server -> [(time, requests, errors)]\n\n    def scrape(self, server, time, requests, errors):\n        samples = self.seen.setdefault(server, [])\n        samples.append((time, requests, errors))\n        del samples[:-100]\n\n    def increase(self, now):\n        total_errors = total_requests = 0\n        for samples in self.seen.values():\n            recent = [x for x in samples if now - self.window <= x[0] <= now]\n            for (_, r0, e0), (_, r1, e1) in zip(recent, recent[1:]):\n                if r1 < r0 or e1 < e0:\n                    r0 = e0 = 0\n                total_requests += r1 - r0\n                total_errors += e1 - e0\n        return [total_errors, total_requests]\n"
+  },
+  {
+   "why": "Counts the first scrape after a restart without looking at the one before.",
+   "breaks": [
+    "restart"
+   ],
+   "code": "class Cluster:\n    def __init__(self, window):\n        self.window = window\n        self.seen = {}  # server -> [(time, requests, errors)]\n\n    def scrape(self, server, time, requests, errors):\n        self.seen.setdefault(server, []).append((time, requests, errors))\n\n    def increase(self, now):\n        total_errors = total_requests = 0\n        for samples in self.seen.values():\n            for (t0, r0, e0), (t1, r1, e1) in zip(samples, samples[1:]):\n                restarted = r1 < r0 or e1 < e0\n                if t1 < now - self.window or (not restarted and t0 < now - self.window):\n                    continue\n                if r1 < r0 or e1 < e0:\n                    r0 = e0 = 0\n                total_requests += r1 - r0\n                total_errors += e1 - e0\n        return [total_errors, total_requests]\n"
+  }
+ ],
+ "takeaway": "A total that only grows means something only as a difference, and only within one life of the process that keeps it. Take the differences where the number is produced, then add; whenever you see totals being summed first and subtracted later, ask what one restart does.",
+ "explanation": "**The tempting way** is to add the totals of all servers and compare the sum with the sum a few minutes ago. Server `a` goes from 1000 to 1600 requests, server `b` restarts and goes from 5000 to 600. The sums go from 6000 to 2200: the dashboard shows -3800 requests, although 1200 arrived.\n\n**Why the solution works.** It never compares numbers from different servers or different lives of one server. Each step between two scrapes either lies within one life, and then the difference is exact, or shows that a total fell, and then the new totals are what was counted since the restart. The restart wipes both totals at once, so a fall of either one says that *both* have started again; checking them one by one mixes an old life with a new one.\n\n**Another design** computes each step when the scrape arrives and keeps only the steps. It needs less memory per question and more care about which steps have left the window.\n\n**Still missing for production:** a server that restarts and passes both old totals before the next scrape looks like one that ran on. Reporting the start time of the process with every scrape closes that gap.",
+ "lesson": {
+  "pattern": {
+   "text": "**Rate over monotonic counters.** Processes export totals that only grow; the reader takes differences. Because a total keeps what happened between two readings, a missed reading blurs the timing but loses nothing, which a sampled current value cannot offer.",
+   "sources": [
+    "sre-ch10"
+   ]
+  },
+  "insight": {
+   "text": "A restart is not an error in the data to be skipped. It is a second starting point, at zero, and the new total is itself a difference."
+  },
+  "invariant": {
+   "text": "Every number added to the result is a count of events that did happen on one server between two readings, so the result can be too small (what a dying server never reported) but never negative and never too large."
+  },
+  "limits": {
+   "text": "Works for anything that only accumulates. It does not work for values that go up and down, such as queue length or memory: there a fall is real. It cannot see a restart that both totals have outgrown, and it says nothing about when within a step the events happened."
+  },
+  "context": [
+   {
+    "claim": "Google's monitoring sums the rates of the individual tasks instead of taking the rate of a summed counter, to defend the result against restarts and missed collections.",
+    "basis": "documented",
+    "sources": [
+     "sre-ch10"
+    ]
+   },
+   {
+    "claim": "The chapter says that the rate function handles the corner cases of counter resets, without describing how.",
+    "basis": "documented",
+    "sources": [
+     "sre-ch10"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "sre-ch10",
+   "kind": "book",
+   "title": "Site Reliability Engineering: Practical Alerting from Time-Series Data",
+   "author": "Google (O'Reilly, 2017); Jamie Wilkinson",
+   "locator": "chapter 10",
+   "url": "https://sre.google/sre-book/practical-alerting/#rule-evaluation",
+   "why": "The chapter's monitoring rules for an error ratio across a cluster, and its footnote on why the order of summing matters."
+  }
+ ],
+ "provenance": {
+  "repo": "Google SRE book",
+  "sources": [
+   {
+    "ref": "sre-ch10"
+   }
+  ],
+  "abstraction": "Kept: cluster-wide figures from per-task counters that reset on restart. Simplified away: the rule language, labels, time series and division into per-second rates.",
+  "introduced": [
+   "The window rule over pairs of scrapes and its inclusive ends",
+   "Recognising a restart by either total falling, and the promise that one of them does",
+   "Integer pair instead of a ratio"
+  ]
+ },
+ "no_harder": "A restart that both totals have outgrown cannot be seen from the totals at all. Adding the process start time to each scrape would settle it with one comparison, so it would only be more of the same."
+}

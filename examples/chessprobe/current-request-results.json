@@ -509,5 +509,81 @@
       }
     ],
     "abstraction": "Keeps request ownership that prevents late asynchronous results from overwriting current state. Removes React rendering, network calls and chess continuation details.\n\nEach start needs a fresh identity, even when the filter key repeats. Completion changes the displayed value only while it owns the active token, then relinquishes that ownership. Cancellation also removes ownership and clears the displayed value. In ChessProbe, `usePuzzleContinuation` uses request identity in its reducer to reject results after a request is superseded or cleared; this exercise keeps that rule and omits React and network behavior."
-  }
+  },
+  "topics": [
+    {
+      "id": "message-ordering",
+      "because": [
+        "superseded",
+        "fresh-tokens"
+      ]
+    }
+  ],
+  "lesson": {
+    "pattern": {
+      "text": "Ignoring stale responses: when several requests are under way, a reply is applied only if it belongs to the request made last.",
+      "sources": [
+        "react"
+      ],
+      "own": "The page uses a flag for each request. Here each request gets a number that is never reused, and a reply counts only if its number is still the active one; look for generation or sequence token."
+    },
+    "insight": {
+      "text": "Do not compare what was asked, compare which asking it was. Two searches for the same key are different requests, and the older one may still arrive after the newer one."
+    },
+    "invariant": {
+      "text": "`active_token` is either nothing or the number of the latest start that has not finished or been cancelled. `value` is written only by a finish that matches it. So an older request can never replace what a newer one delivered."
+    },
+    "limits": {
+      "text": "This discards late replies but does not stop the work behind them; cancel the request as well if it is expensive. It also assumes the reply carries its token back. A protocol that answers without any identity needs another way."
+    },
+    "context": [
+      {
+        "claim": "A ChessProbe fix made the continuation hook apply a result only while its request is still the active one, and drop replies in flight when the state is cleared.",
+        "basis": "documented",
+        "sources": [
+          "fix",
+          "hook"
+        ]
+      },
+      {
+        "claim": "It was one of several frontend requests reported to loop, overlap or apply outdated results.",
+        "basis": "documented",
+        "sources": [
+          "issue864"
+        ]
+      }
+    ]
+  },
+  "references": [
+    {
+      "id": "hook",
+      "kind": "file",
+      "file": "frontend/src/hooks/usePuzzleContinuation.ts",
+      "symbol": "usePuzzleContinuation",
+      "title": "The continuation hook",
+      "why": "The same check in a reducer, where the request object itself is the token."
+    },
+    {
+      "id": "fix",
+      "kind": "commit",
+      "commit": "d5253d9",
+      "title": "Stop runaway and stale async requests",
+      "why": "The diff that added the check, with similar fixes beside it."
+    },
+    {
+      "id": "issue864",
+      "kind": "issue",
+      "title": "Runaway and stale frontend requests",
+      "url": "https://github.com/NathanZK/ChessProbe/issues/864",
+      "why": "How such defects showed themselves in this app."
+    },
+    {
+      "id": "react",
+      "kind": "documentation",
+      "title": "React: You Might Not Need an Effect",
+      "locator": "Fetching data",
+      "url": "https://react.dev/learn/you-might-not-need-an-effect#fetching-data",
+      "why": "The same race when typing into a search box, and how to ignore stale responses."
+    }
+  ]
 }

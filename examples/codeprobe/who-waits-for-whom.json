@@ -16797,7 +16797,7 @@
   ]
  },
  "reference_solution": "from support import Deadlock\n\n\nclass Locks:\n    def __init__(self):\n        self.holder = {}\n        self.queues = {}\n        self.waits_for = {}\n\n    def acquire(self, task: str, file: str) -> str:\n        \"\"\"Return \"held\" or \"waiting\", or raise Deadlock.\"\"\"\n        if task in self.waits_for:\n            raise ValueError(f\"{task} is waiting\")\n        if self.holder.setdefault(file, task) == task:\n            return \"held\"\n        other = self.holder[file]\n        while other in self.waits_for:\n            other = self.holder[self.waits_for[other]]\n        if other == task:\n            raise Deadlock\n        self.queues.setdefault(file, []).append(task)\n        self.waits_for[task] = file\n        return \"waiting\"\n\n    def release(self, task: str, file: str) -> \"str | None\":\n        \"\"\"Give the file back. Return the task that has it now.\"\"\"\n        if task in self.waits_for or self.holder.get(file) != task:\n            raise ValueError(f\"{task} cannot release {file}\")\n        if not self.queues.get(file):\n            del self.holder[file]\n            return None\n        following = self.queues[file].pop(0)\n        del self.waits_for[following]\n        self.holder[file] = following\n        return following\n",
- "takeaway": "A deadlock is a circle of \"waits for\". If everyone waits for at most one thing, and each thing has one owner, you find the circle by following a single line. Check before you wait, and refuse the one who would close the circle. Databases do exactly this; that is why your transaction may get a deadlock error and must be repeated.",
+ "takeaway": "A deadlock is a circle of \"waits for\". If everyone waits for at most one thing, and each thing has one owner, you find the circle by following a single line. Check before you wait, and refuse the one who would close the circle. Databases look for the same circle; that is why your transaction may get a deadlock error and must be repeated.",
  "explanation": "Comparing two tasks finds only the smallest circle. With a, b, c and d, each waits for the next one, and no pair waits for each other.\n\nThe picture has two kinds of arrows: a task waits for a file, and a file belongs to a task. A waiting task has exactly one arrow out, and so has a file. So there is only one way to follow:\n\n1. d asks for file 1. Its holder is a.\n2. a waits for 2, held by b. b waits for 3, held by c. c waits for 4, held by d.\n3. We are back at d, so the request is refused.\n\nIf the way ends at a task that is not waiting, that task can go on, and everybody behind it can too.\n\nThe walk itself can never run in circles, because no circle was ever allowed to form.\n\nIt is important to look up the current holder each time. When a file goes to the next task, all those still waiting now wait for the new one.\n\n**Another way** is to avoid circles: everyone takes files in the same order. That needs no detection, but each task must know all its files in advance.",
  "wrong_solutions": [
   {
@@ -16855,5 +16855,102 @@
    }
   ],
   "abstraction": "CodeProbe recognises a deadlock when nothing can continue any more. This exercise asks for the step before: to see from who waits for whom that a request would lead there. Files and tasks stand for locks and coroutines."
- }
+ },
+ "topics": [
+  {
+   "id": "deadlock",
+   "because": [
+    "circle",
+    "no-false-alarm"
+   ]
+  },
+  {
+   "id": "graph-traversal",
+   "because": [
+    "circle"
+   ]
+  },
+  {
+   "id": "locking",
+   "because": [
+    "wait",
+    "state"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Deadlock detection: transactions that wait for each other in a circle never go on by themselves, so the system looks for the circle and ends one of them.",
+   "sources": [
+    "pg"
+   ],
+   "own": "The usual model is a wait-for graph, searched for a cycle. When each node has at most one outgoing edge, the graph is followed like a linked list and no general search is needed."
+  },
+  "insight": {
+   "text": "Ask before adding the edge. The request closes a circle only if following holders from the wanted file already leads back to the one asking."
+  },
+  "invariant": {
+   "text": "The graph is free of circles before every call. A new wait is refused if it would make one, and handing a file to the first in line only removes waits or points them at a task that waits for nothing."
+  },
+  "limits": {
+   "text": "A task has one outgoing edge only because it cannot ask while waiting. With several pending requests or shared locks, search the whole graph. Across machines no one sees every edge, so timeouts are common there."
+  },
+  "context": [
+   {
+    "claim": "The source reports a deadlock when no task can continue and no timer remains.",
+    "basis": "documented",
+    "sources": [
+     "run"
+    ]
+   },
+   {
+    "claim": "A test makes sure that two locks taken in opposite order are reported as a deadlock.",
+    "basis": "documented",
+    "sources": [
+     "test"
+    ]
+   },
+   {
+    "claim": "Refusing the request before anyone blocks is this exercise's step; nothing in the repository does it.",
+    "basis": "documented",
+    "sources": [
+     "run"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "run",
+   "kind": "file",
+   "file": "codeprobe/sandbox.py",
+   "symbol": "def run_race",
+   "title": "Running a race",
+   "why": "How the app notices that nothing can continue."
+  },
+  {
+   "id": "test",
+   "kind": "file",
+   "file": "tests/test_sandbox.py",
+   "symbol": "test_lock_order_deadlock_is_found",
+   "title": "The deadlock test",
+   "why": "The classic two-lock case."
+  },
+  {
+   "id": "pg",
+   "kind": "documentation",
+   "url": "https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS",
+   "title": "PostgreSQL: Deadlocks",
+   "why": "Detection by aborting a transaction, and lock ordering as prevention."
+  }
+ ],
+ "corrections": [
+  {
+   "field": "takeaway",
+   "was": "Databases do exactly this;",
+   "now": "Databases look for the same circle;",
+   "why": "Many databases let the request wait first and look for a circle only after a delay.",
+   "on": "2026-12-30"
+  }
+ ]
 }

@@ -13,15 +13,14 @@ engineer with them is not shown.** No person has used this version. All readers,
 | Passing was a dead end, and explanations described code the learner cannot open | all reviewers | a takeaway, a solution to compare with, a next exercise, others with the same idea. Repository details moved to *Source* |
 | The failing case was below the passed ones and did not say which rule was broken | product review | it comes first, with the rule in words. A failing example shows its explanation |
 | Without an agent, nothing said where to start | product review | a suggestion with a reason. The first is always easy, without overlapping calls |
-| Related exercises had unrelated names in three repositories | curriculum review | 16 ideas in plain words, across repositories |
+| Related exercises had unrelated names in three repositories | curriculum review | 16 ideas in plain words, across repositories; replaced since by [topics](topics.md) |
 | One failure marked every tagged concept as weak | learner review | only the main concept is judged |
 | Everything was written from scratch | curriculum review | two debugging exercises; four other new ones, two of them easier ways in |
 | Labels were off | solvers, educator | about a third changed. With the new ones: 30 easy, 49 medium, 12 hard |
 
 **Why ChessProbe gave only seven exercises:** one practice session makes one exercise, and nobody had asked for a library.
 
-The library used here has exercises from four repositories. Those from CodeProbe itself, and the first ones from ChessProbe and simple-mq, are in [examples/](../examples).
-The others come from a private repository or were added later; they are kept locally and are not part of this repository.
+The exercises from CodeProbe itself, and the first ones from ChessProbe and simple-mq, are in [examples/](../examples). The library used here holds more, which are kept locally.
 
 ## Evidence
 
@@ -95,7 +94,7 @@ Found and fixed: words broken in tables on a phone, a decisive line of code cut 
 
 ## Facts, assumptions, open questions
 
-**Assumed, not measured:** two solved exercises are enough for the next level; reviews after 3, 6 and 12 days; the minutes behind easy, medium and hard; that people browse by idea.
+**Assumed, not measured:** two solved exercises are enough for the next level; reviews after 3, 6 and 12 days; the minutes behind easy, medium and hard; that people browse by topic.
 
 **Known gaps**
 

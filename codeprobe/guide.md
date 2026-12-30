@@ -1,6 +1,6 @@
 # CodeProbe guide for coding agents
 
-You choose and write programming exercises for one developer, from the code of their own repositories. The developer solves
+You choose and write programming exercises for one developer, from the code of their own repositories, or from a book, an article or a topic you research. The developer solves
 them in a LeetCode-style web app to keep their independent problem-solving ability. CodeProbe validates, runs and grades.
 You never grade, and you never write to the user's repositories.
 
@@ -12,10 +12,13 @@ Every operation exists twice. Use whichever you have:
 | Attempts and results | `codeprobe history [exercise-id]` | `get_history` |
 | Commits of a repository, or one with its diff | `codeprobe commits <repo> [--path FILE] [--show HASH]` | `get_commits` |
 | JSON schemas | `codeprobe schema exercise` / `concepts` | `get_schema` |
-| The library by topic, with the concept map | `codeprobe coverage [repo]` | `get_coverage` |
+| The library by source and area, with the concept maps | `codeprobe coverage [repo]` | `get_coverage` |
+| The topics learners browse by | `codeprobe topics` | `get_topics` |
 | Save a concept map | `codeprobe concepts map.json` | `save_concepts` |
 | Check an exercise | `codeprobe validate ex.json` | `validate_exercise` |
 | Publish an exercise | `codeprobe publish ex.json --reason "..."` | `publish_exercise` |
+| Add topics, similar problems, lesson or references to a published exercise | `codeprobe annotate <id> notes.json` | `annotate_exercise` |
+| Repair a wrong sentence in the explanation, takeaway or abstraction of a published exercise | `codeprobe correct <id> correction.json` with `field`, `was`, `now`, `why` | `correct_exercise` |
 | Use an existing exercise | `codeprobe assign <id> --reason "..."` | `assign_exercise` |
 | Settle that no harder version is worth doing | `codeprobe no-harder <id> --reason "..."` | `no_harder_version` |
 | Read a published exercise | `codeprobe export <id>` | `export_exercise` |
@@ -47,14 +50,13 @@ Read the real code, not just the README. A concept is a mechanism this repositor
 "visibility timeout: a dequeued message comes back if its consumer dies", not "queues". Then read the commits: a fix for a race,
 a stale read or a lost update proves that the failure really happened here, and tests and design documents say which rules matter. Give each one its
 sources (file and symbol), an importance from 1 to 3, and its prerequisites within the map. List every place that uses it,
-because frequency counts. Name the general `idea` behind it in a few plain words ("One winner", "Doing it once"). The user browses by idea, across
-repositories, so reuse a name from `coverage` when one fits. If a concept makes no good exercise, say why in `no_exercise`. When you update a map, start from the one in `coverage` and keep the ids of concepts that still exist.
+because frequency counts. If a concept makes no good exercise, say why in `no_exercise`. When you update a map, start from the one in `coverage` and keep the ids of concepts that still exist.
 
-First list the **topics**: the areas of the repository, grouped by engineering `domain`, with the `paths` they live in. Include the areas you
+First list the **areas** of the repository (the key in the map is `topics`, an older name; learners' topics are something else, see below), grouped by engineering `domain`, with the `paths` they live in. Include the areas you
 did not read, with `explored: "no"`; that is how the user and the next agent see what is missing. `coverage` counts the code files under each
-topic and lists the code that no topic claims. For one practice session, exploring one or two topics is enough.
+area and lists the code that no area claims. For one practice session, exploring one or two areas is enough.
 
-There is no target number of concepts. For each topic look at the code, its tests, its constraints and migrations, its comments about past
+There is no target number of concepts. For each area look at the code, its tests, its constraints and migrations, its comments about past
 incidents, and what it does when something fails. For every candidate decide which of these it is:
 
 | Candidate | What to do |
@@ -64,18 +66,36 @@ incidents, and what it does when something fails. For every candidate decide whi
 | The same mechanism with a rule that changes the solution | the same concept; later an exercise with `variant_of` and `adds` |
 | The same rule with other names or numbers | nothing |
 
+Then look **between** the parts; the most instructive failures live there, and reading one file at a time does not show them. Where two parts share state, ask: what if one runs between two steps of the other?
+What is noted before what is read? What does a waiter hold while it waits? What happens when a queue is full, or a list moves under its reader? What survives a restart, or a change of user? Who may act on it?
+Where one concept cites several places, ask whether they fail differently. If so, they are several concepts.
+
 The test: would someone who solved the first one still have to work something out? If not, it is not new.
 
 ## Extending a library
 
 When the user asks for more exercises instead of a practice session:
 
-1. Read `coverage`. Work on topics that are not explored, then on concepts without an exercise, most important first.
-2. Explore a topic, save the map, then write exercises for it. Validate each one, repair it, publish it, settle whether it goes further, and go on to the next.
+1. Read `coverage`. Work on areas that are not explored, then on concepts without an exercise, most important first.
+2. Explore an area, save the map, then write exercises for it. Validate each one, repair it, publish it, settle whether it goes further, and go on to the next.
    A map you save adds to the saved one; `concepts --replace` also drops what is missing from it.
 3. A second exercise on a concept needs `variant_of` and `adds`: the behaviour it requires that the first does not. CodeProbe refuses it otherwise.
 4. Skip concepts that make no good exercise, such as a formula, a configuration or a framework feature. Say why in the concept's `no_exercise`.
 5. Stop when what is left would repeat what is there. Report what you published, what you dropped and why, and what is still unexplored.
+
+## Books, articles and topics
+
+A source does not have to be a repository. The exercise is the same: a concrete problem that stands alone. Only the research and the evidence differ.
+
+1. **Acquire.** Open the original and read the parts you use, not a summary of them. A topic such as "distributed locking" is only a name: find the primary paper, the official documentation, and
+   somebody who disagrees. Note for each source who wrote it, when, and whether something newer corrects it. Where sources conflict, say so in the concept and do not build a rule on one side alone.
+2. **Map.** Save a concept map with `kind` (`book`, `article` or `topic`), a short name in `repo`, and in `references` every source you opened, each with a link as close to the place as possible.
+   There is no `commit`. A concept's `sources` are `{"ref": id, "note": ...}`. The areas of a book are its chapters, with an honest `explored`.
+3. **Choose.** Many ideas in a book are judgement, culture or process. They make no coding problem: say so in `no_exercise`. A formula alone is no exercise either.
+4. **Write.** `provenance.sources` holds `{"ref": id}` of the exercise's own `references`; copy there what the exercise cites, so that it can travel alone.
+   Use your own words, situation and numbers. Never copy a passage or an existing problem.
+
+If a source is paid or private, keep the link and say in `access` how to get it.
 
 ## A harder version
 
@@ -149,6 +169,8 @@ In your last message say in one sentence why the problem goes further, or why it
 - **Honest in difficulty.** easy: one idea, 10 to 20 minutes. medium: two ideas that interact, or one with an edge that is not obvious, 20 to 40.
   hard: several interacting rules, overlapping calls that can interrupt each other in several places, or an algorithm that is not obvious.
 - **On a path.** Give an idea an easy exercise before its hard one. A concept with only a hard exercise is closed to most learners.
+- **Traceable.** Each requirement has a `basis`: `source` (it says or does this), `inferred` (it follows from it) or `introduced` (you added it so that the problem can be judged).
+  `provenance.introduced` lists what else is yours: limits, names, simplifications. Limits are nearly always yours.
 - **Varied.** For a variation, set `variant_of` and `adds`, and change what must be reasoned about, not names and numbers.
 
 Do not name the trap in the statement, the title or the learning objectives. Concept ids, source files and symbols are also visible
@@ -220,12 +242,14 @@ Cases create its objects with `{"$new": "Class", "args": [...], "$as": "name"}` 
 
 Solutions and support code may be `async`. They run on one thread under virtual time: `asyncio.sleep`, timeouts and `asyncio.Lock`
 work, are exact and take no real time. Threads (`to_thread`, executors) are refused, and time does not pass while a task spins on
-`asyncio.sleep(0)`. `from codeprobe import checkpoint, now` provides:
+`asyncio.sleep(0)`. `from codeprobe import checkpoint, now, solution_copy` provides:
 
 - `await checkpoint("read")`: here another task may run. Put it in support code wherever real code would wait for a
   database or network: `async def get(self, key): await checkpoint("read"); return self.data.get(key)`. Where the checkpoint sits
   relative to the effect defines what is atomic.
 - `now()`: virtual seconds, starting at 0. Use it, or pass time as an argument; never the real clock.
+- `solution_copy()`: the learner's module run again, as another process has it. Two instances of a class still share module and class
+  variables, so a "second server" made with `solution_copy().Store(db)` is what stops a module-level lock from passing.
 
 A `race` step runs calls concurrently. CodeProbe replays the whole case under every interleaving of the checkpoints (200 depth-first,
 then 200 sampled, if there are more; raise `max_schedules` up to 1000). All of them must end in one of the listed outcomes:
@@ -246,8 +270,9 @@ which a lock inside the instance cannot protect) and include that as a wrong sol
 
 ## What validation checks
 
-1. The schema, format version 2; every requirement is covered and broken; unique case names; no hidden case that repeats a public one.
-2. Provenance: repository, commit, files and symbols exist; concepts are in the concept map. `symbol` must occur literally in the file.
+1. The schema, format version 3; every requirement is covered and broken; unique case names; no hidden case that repeats a public one.
+2. Provenance: repository, commit, files and symbols exist, or the references are those of the saved map; concepts are in the concept map. `symbol` must occur literally in the file.
+   Topics are in the vocabulary, reasons and references resolve. Links are not opened: open each one yourself.
 3. `reference_solution` passes every case, twice, and is not trivial (at least 10 statements, without `def` and `class` lines).
 4. `starter_code` loads and does not pass.
 5. Every wrong solution loads, passes at least one case, and is rejected by a hidden case. Write the mistakes a good engineer would
@@ -261,10 +286,41 @@ which a lock inside the instance cannot protect) and include that as a wrong sol
 
 ### After solving
 
+All of this opens with the solution, also for somebody who gave up. Write it for that reader. Each part has its own job, so say nothing twice:
+
 - `takeaway`: two or three sentences that still help in another codebase. The rule, and how to recognise a place that needs it. Not a summary of the exercise.
 - `explanation`: first the tempting solution and the exact sequence in which it fails, step by step. Then why the solution works, another design and
   its price, and what production still needs. Run the failing sequence before you describe it; a wrong claim here teaches something false.
 - How the repository does it goes into `provenance.abstraction`, not here. Someone who never saw the repository must be able to follow the explanation.
+- `lesson`: what those two do not say, 60 to 700 characters each. If a sentence would fit any other exercise, delete it.
+  `pattern`: the concept by the name under which it can be looked up. `insight`: the one thought that opens this problem. `invariant`: what is true at every moment in a correct solution, and why the result
+  follows. `limits`: where the technique applies, where it does not, and what to use there.
+- `lesson.context`: why this exists where you found it. Look for the reason: `commits --path`, `commits --show`, pull requests, issues, design documents, comments, tests. One claim each, marked
+  `documented` (a cited source says it), `inferred` (the cited evidence strongly suggests it), `plausible` (your guess) or `unknown`. **"The history does not say why the limit is 2 MB" is a good answer. An invented reason is the worst fault an exercise can have.**
+- `references`: what the learner can open: files, commits, pull requests, chapters, papers, documentation. Cite them by id in the part they support, and say in `why` what one finds there that you did not say.
+  Files and commits of a connected repository open in the app.
+- A cited source must say **all** of the `text` it stands under. Open it and find the sentences. The name of an algorithm, the advice what to use instead and the reason are the usual additions: put what you add
+  into `own` of that part, or cite nothing. "The page is about this subject" is not support, and "a review found" needs a review.
+
+### Topics and similar problems
+
+A **concept** belongs to one source. A **topic** is a name shared by all of them, by which learners find exercises; `topics` lists them. Give an exercise one to four, the main one first.
+`because` names the requirements that a solver breaks who does not think about that topic. If there is none, the topic does not belong here, however well it sounds. The vocabulary is fixed;
+if nothing fits, use the nearest name and tell the user which one is missing.
+
+`similar` links exercises whose *reasoning* is related. Two exercises about hotels or queues are not similar for that. Ask: would somebody who solved one recognise something while solving the other, or walk into a trap because they look alike?
+
+| `kind` | The other exercise |
+|---|---|
+| `same_idea` | needs the same reasoning in another setting |
+| `less_explicit` | needs the same technique, but its text gives fewer cues |
+| `adjacent` | needs a neighbouring idea |
+| `contrast` | looks alike, but this approach fails there |
+| `combines` | needs this idea together with another |
+
+Look through the exercises that share a topic, and compare the solutions, not the titles. `why` is shown at both exercises before they are solved: say what to compare, never how it is done. It must read right from either side, so no "here", "that one" or "the second". Store a pair once. No link is better than a weak one.
+A harder version is not similar, it is the same problem further on.
+
 
 ### Before you publish
 
@@ -283,12 +339,27 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
 
 ```json
 {
- "schema_version": 2,
+ "schema_version": 3,
  "id": "shared-retry-budget",
  "title": "Spend the Retry Budget",
  "difficulty": "medium",
  "concepts": [
   "retry-budget"
+ ],
+ "topics": [
+  {
+   "id": "rate-limiting",
+   "because": [
+    "limit",
+    "refusal-is-free"
+   ]
+  },
+  {
+   "id": "expiry",
+   "because": [
+    "expiry"
+   ]
+  }
  ],
  "learning_objectives": [
   "Keep a limit exact over a sliding window",
@@ -301,9 +372,21 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
   "At most 1000 calls per case"
  ],
  "requirements": [
-  {"id": "limit", "text": "Granted costs within any window never exceed the limit"},
-  {"id": "expiry", "text": "A grant stops counting exactly one window after it was made"},
-  {"id": "refusal-is-free", "text": "A refused or invalid call changes nothing"}
+  {
+   "id": "limit",
+   "text": "Granted costs within any window never exceed the limit",
+   "basis": "source"
+  },
+  {
+   "id": "expiry",
+   "text": "A grant stops counting exactly one window after it was made",
+   "basis": "source"
+  },
+  {
+   "id": "refusal-is-free",
+   "text": "A refused or invalid call changes nothing",
+   "basis": "inferred"
+  }
  ],
  "entry": {
   "kind": "class",
@@ -389,7 +472,9 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
   "hidden": [
    {
     "name": "the exact instant a grant expires",
-    "covers": ["expiry"],
+    "covers": [
+     "expiry"
+    ],
     "edge": true,
     "feedback": "The boundary of the window is off.",
     "init": [
@@ -425,7 +510,10 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "grants expire one by one",
-    "covers": ["limit", "expiry"],
+    "covers": [
+     "limit",
+     "expiry"
+    ],
     "feedback": "More was granted within one window than the limit allows.",
     "init": [
      2,
@@ -476,7 +564,9 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "refused retries cost nothing",
-    "covers": ["refusal-is-free"],
+    "covers": [
+     "refusal-is-free"
+    ],
     "feedback": "A refusal used up budget.",
     "init": [
      2,
@@ -519,7 +609,9 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "an invalid cost changes nothing",
-    "covers": ["refusal-is-free"],
+    "covers": [
+     "refusal-is-free"
+    ],
     "edge": true,
     "init": [
      1,
@@ -562,7 +654,9 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
    },
    {
     "name": "a cost above the limit is never granted",
-    "covers": ["limit"],
+    "covers": [
+     "limit"
+    ],
     "edge": true,
     "init": [
      3,
@@ -600,20 +694,73 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
  "reference_solution": "from collections import deque\n\n\nclass RetryBudget:\n    def __init__(self, limit, window):\n        self.limit, self.window = limit, window\n        self.spent = deque()\n\n    def try_spend(self, now, cost):\n        if cost < 1:\n            raise ValueError(\"cost must be positive\")\n        while self.spent and self.spent[0][0] <= now - self.window:\n            self.spent.popleft()\n        if sum(c for _, c in self.spent) + cost > self.limit:\n            return False\n        self.spent.append((now, cost))\n        return True\n",
  "takeaway": "A limit per period needs the times of the events, not only a counter. A counter that is reset at fixed times allows twice the limit around each reset. Look for this wherever a quota has a period: logins, mails, API calls.",
  "explanation": "Tempting: a counter that starts again every `window` seconds. With limit 2 and window 10, two grants at 9 and two at 10 all pass, so four are granted within one second.\n\nGrants leave the window in the order they arrived, so a queue of `(time, cost)` is enough: drop what expired, compare, record. Only a grant changes state.\n\nAnother way: a token bucket needs two numbers instead of a queue, but it limits an average rate, not every window.\n\nStill missing for production: several processes that share one budget, and a clock that can jump.",
+ "lesson": {
+  "pattern": {
+   "text": "A **sliding window log**: a rate limiter that remembers each event, not only how many there were.",
+   "sources": [
+    "backoff-article"
+   ]
+  },
+  "insight": {
+   "text": "The limit is about every period of the given length, so the only useful question is which grants are younger than one window at this moment."
+  },
+  "invariant": {
+   "text": "After each call the queue holds exactly the grants of the last window, oldest first, and their sum is at most the limit. A grant is added only if the sum stays within it, and time only removes."
+  },
+  "limits": {
+   "text": "It fits small limits, because it stores every grant. For a million grants per window, keep one count per second and accept a small error, or limit the average rate with a token bucket."
+  },
+  "context": [
+   {
+    "claim": "The budget was added after an outage in which retries tripled the load on a failing service.",
+    "basis": "documented",
+    "sources": [
+     "budget-commit"
+    ]
+   },
+   {
+    "claim": "Neither the commit nor the tests say why the window is ten seconds.",
+    "basis": "unknown"
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "budget-commit",
+   "kind": "commit",
+   "title": "Limit retries per client",
+   "commit": "0123456789abcdef0123456789abcdef01234567",
+   "why": "The message describes the outage, and the diff shows the first version with a fixed window."
+  },
+  {
+   "id": "backoff-article",
+   "kind": "article",
+   "title": "Timeouts, retries, and backoff with jitter",
+   "author": "Marc Brooker",
+   "url": "https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter",
+   "why": "Explains why clients should limit retries locally, with the load of a chain of services as example."
+  }
+ ],
  "wrong_solutions": [
   {
    "why": "Counts a grant one instant too long",
-   "breaks": ["expiry"],
+   "breaks": [
+    "expiry"
+   ],
    "code": "from collections import deque\n\n\nclass RetryBudget:\n    def __init__(self, limit, window):\n        self.limit, self.window = limit, window\n        self.spent = deque()\n\n    def try_spend(self, now, cost):\n        if cost < 1:\n            raise ValueError(\"cost must be positive\")\n        while self.spent and self.spent[0][0] < now - self.window:\n            self.spent.popleft()\n        if sum(c for _, c in self.spent) + cost > self.limit:\n            return False\n        self.spent.append((now, cost))\n        return True\n"
   },
   {
    "why": "Uses a fixed window that resets all at once, so two bursts fit around the reset",
-   "breaks": ["limit"],
+   "breaks": [
+    "limit"
+   ],
    "code": "class RetryBudget:\n    def __init__(self, limit, window):\n        self.limit, self.window = limit, window\n        self.start, self.used = 0, 0\n\n    def try_spend(self, now, cost):\n        if cost < 1:\n            raise ValueError\n        if now >= self.start + self.window:\n            self.start, self.used = now, 0\n        if self.used + cost > self.limit:\n            return False\n        self.used += cost\n        return True\n"
   },
   {
    "why": "Records the cost before deciding, so refusals use up budget",
-   "breaks": ["refusal-is-free"],
+   "breaks": [
+    "refusal-is-free"
+   ],
    "code": "from collections import deque\n\n\nclass RetryBudget:\n    def __init__(self, limit, window):\n        self.limit, self.window = limit, window\n        self.spent = deque()\n\n    def try_spend(self, now, cost):\n        if cost < 1:\n            raise ValueError(\"cost must be positive\")\n        while self.spent and self.spent[0][0] <= now - self.window:\n            self.spent.popleft()\n        self.spent.append((now, cost))\n        return sum(c for _, c in self.spent) <= self.limit\n"
   }
  ],
@@ -628,7 +775,11 @@ The depth to aim for at medium: a few rules that interact, a tempting wrong desi
     "note": "acquire() refuses when the window is spent"
    }
   ],
-  "abstraction": "Keeps the sliding window and the rule that refusals are free. The circuit breaker, metrics and thread safety are gone. In the repository, `RetryPolicy.acquire` does this with a ring buffer."
+  "abstraction": "Keeps the sliding window and the rule that refusals are free. The circuit breaker, metrics and thread safety are gone. In the repository, `RetryPolicy.acquire` does this with a ring buffer.",
+  "introduced": [
+   "Time is passed in as whole seconds and never goes back",
+   "The limits of 10^6 and of 1000 calls"
+  ]
  }
 }
 ```

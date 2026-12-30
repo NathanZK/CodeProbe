@@ -12665,5 +12665,90 @@
    }
   ],
   "abstraction": "Keeps the rules for importing exercises: only add, report each file, and a variation needs its original. Validation is reduced to \"not empty\". Recipes stand for exercises."
- }
+ },
+ "topics": [
+  {
+   "id": "topological-sort",
+   "because": [
+    "order",
+    "circle"
+   ]
+  }
+ ],
+ "lesson": {
+  "pattern": {
+   "text": "Topological ordering of dependencies: an entry comes after everything it requires, and a circle has no such order.",
+   "sources": [
+    "graphlib"
+   ],
+   "own": "Here it is done by repeated passes: take everything whose requirement is met, until a pass takes nothing. Kahn's algorithm is the linear-time form of the same idea."
+  },
+  "insight": {
+   "text": "You need not find the chains or the circles. It is enough to ask, of each recipe, whether what it rests on is in the library now; order emerges from asking again."
+  },
+  "invariant": {
+   "text": "A recipe enters the library only after its original is there, so the library never holds a variation without one. When a pass adds nothing, no waiting recipe can ever become ready, since only an addition could change that."
+  },
+  "limits": {
+   "text": "Repeated passes cost the number of recipes times the longest chain. A library sorter such as Python's `graphlib` rejects the whole input on a cycle when asked for a full order, but an import should still accept everything outside the cycle.",
+   "sources": [
+    "graphlib"
+   ]
+  },
+  "context": [
+   {
+    "claim": "A published exercise never changes under its id; the code gives the reason: history refers to the published text.",
+    "basis": "documented",
+    "sources": [
+     "publish"
+    ]
+   },
+   {
+    "claim": "`import_inbox` publishes files one by one; accepted files leave the inbox and each rejected one gets its own report.",
+    "basis": "documented",
+    "sources": [
+     "inbox"
+    ]
+   },
+   {
+    "claim": "Sorting originals before variations was not there at this commit; a later commit added it in `add_all`.",
+    "basis": "documented",
+    "sources": [
+     "later"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "publish",
+   "kind": "file",
+   "file": "codeprobe/exercises.py",
+   "symbol": "publish",
+   "title": "Publishing one exercise",
+   "why": "The refusal to replace an id, with its comment."
+  },
+  {
+   "id": "inbox",
+   "kind": "file",
+   "file": "codeprobe/exercises.py",
+   "symbol": "import_inbox",
+   "title": "The inbox import",
+   "why": "One report per file."
+  },
+  {
+   "id": "later",
+   "kind": "commit",
+   "commit": "9d8e9d3",
+   "title": "Name, explain and test the rules of exercises",
+   "why": "Adds `add_all`, which orders originals before their variations."
+  },
+  {
+   "id": "graphlib",
+   "kind": "documentation",
+   "url": "https://docs.python.org/3/library/graphlib.html",
+   "title": "Python graphlib",
+   "why": "The standard topological sorter and how it reports cycles."
+  }
+ ]
 }

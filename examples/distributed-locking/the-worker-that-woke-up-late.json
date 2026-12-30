@@ -1,0 +1,1170 @@
+{
+ "schema_version": 3,
+ "generated_by": "Claude Sonnet",
+ "id": "the-worker-that-woke-up-late",
+ "title": "The Worker That Woke Up Late",
+ "difficulty": "easy",
+ "concepts": [
+  "resource-fencing",
+  "lock-purpose"
+ ],
+ "learning_objectives": [
+  "Protect data from a worker that no longer has the right to change it but does not know",
+  "Derive a rule from guarantees about what may never happen"
+ ],
+ "statement": "Workers change shared records. Before a worker starts, it takes a lock and gets a **ticket**, a number; every new holder of the lock gets a higher one. A lock runs out after a while, so that a dead worker cannot block the others. But a worker that only *stalled*, for a long garbage collection or a slow network, wakes up and carries on as if nothing had happened.\n\nYou write the storage. It does not know the lock and has no clock; all it sees are the calls and their tickets.\n\nImplement `Records()`:\n\n- `read(ticket, name)` returns the record's current value (`None` if it was never written). Anybody may read.\n- `write(ticket, changes)` saves a dictionary of new values, one or several records. It returns `True` if they are saved, and `False` if the call is refused; then nothing changes.\n\nA worker computes what it writes from what it last read (or wrote itself). For every record, the storage must guarantee:\n\n1. **The newest is never refused.** A write is accepted if, for every record in it, no higher ticket than the writer's has read that record.\n2. **Nothing is lost.** A write that returned `True` is never thrown away by a later write of a worker that had not seen it.",
+ "constraints": [
+  "Tickets are positive integers; they need not be consecutive",
+  "A worker writes only records that it has read with the same ticket",
+  "`changes` is not empty; values are strings or integers",
+  "The guarantees hold record by record",
+  "At most 500 calls per case"
+ ],
+ "entry": {
+  "kind": "class",
+  "name": "Records"
+ },
+ "starter_code": "class Records:\n    def __init__(self):\n        ...\n\n    def read(self, ticket: int, name: str):\n        \"\"\"Return the current value of a record.\"\"\"\n        ...\n\n    def write(self, ticket: int, changes: dict) -> bool:\n        \"\"\"Save all of the changes, or none.\"\"\"\n        ...\n",
+ "hints": [
+  "Worker 1 reads, stalls, worker 2 reads the same record. Worker 1 wakes up and writes before worker 2 does. What happens if you accept it?",
+  "Worker 2 must not be refused. What does that say about worker 1's write?",
+  "The storage learns that a newer worker exists at the first moment it hears from that worker, not when the worker saves."
+ ],
+ "requirements": [
+  {
+   "id": "newest",
+   "text": "The worker with the highest ticket that has read a record is not refused when it writes it.",
+   "basis": "inferred"
+  },
+  {
+   "id": "nothing-lost",
+   "text": "A lower ticket than one that has read the record can no longer write it, even if the newer worker has written nothing yet.",
+   "basis": "inferred"
+  },
+  {
+   "id": "reads",
+   "text": "read returns the current value to every ticket.",
+   "basis": "introduced"
+  },
+  {
+   "id": "separate",
+   "text": "What happens to one record does not affect what may be written to another.",
+   "basis": "introduced"
+  },
+  {
+   "id": "whole",
+   "text": "A write that touches several records is saved completely or not at all.",
+   "basis": "introduced"
+  }
+ ],
+ "topics": [
+  {
+   "id": "leases",
+   "because": [
+    "newest",
+    "nothing-lost"
+   ]
+  },
+  {
+   "id": "optimistic-concurrency",
+   "because": [
+    "nothing-lost",
+    "newest"
+   ]
+  },
+  {
+   "id": "atomicity",
+   "because": [
+    "whole"
+   ]
+  }
+ ],
+ "similar": [
+  {
+   "id": "work-table-with-leases",
+   "kind": "adjacent",
+   "why": "Both have a worker that stalls and comes back after somebody else took over. Compare who has to notice this, and at which moment."
+  }
+ ],
+ "tests": {
+  "public": [
+   {
+    "name": "one worker after the other",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "stock"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "stock": 5
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "stock"
+      ],
+      "expect": 5
+     },
+     {
+      "call": "write",
+      "args": [
+       2,
+       {
+        "stock": 4
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "stock"
+      ],
+      "expect": 4
+     }
+    ],
+    "explanation": "Each worker is the newest one the record has heard from, so it is never refused."
+   },
+   {
+    "name": "a worker that was overtaken after saving its work",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "log"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "log": "a"
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "log"
+      ],
+      "expect": "a"
+     },
+     {
+      "call": "write",
+      "args": [
+       2,
+       {
+        "log": "ab"
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "log": "ax"
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "log"
+      ],
+      "expect": "ab"
+     }
+    ],
+    "explanation": "Worker 1 did not see what worker 2 wrote. Saving its own version would throw that away."
+   }
+  ],
+  "hidden": [
+   {
+    "name": "a record nobody has written",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "x"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       7,
+       "y"
+      ],
+      "expect": null
+     }
+    ],
+    "covers": [
+     "reads"
+    ],
+    "edge": true
+   },
+   {
+    "name": "the older worker saves while the newer one is still working",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "log"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "log"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "log": "a"
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "write",
+      "args": [
+       2,
+       {
+        "log": "b"
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "log"
+      ],
+      "expect": "b"
+     }
+    ],
+    "covers": [
+     "newest",
+     "nothing-lost"
+    ],
+    "feedback": "Work of one of the two workers disappeared, or the newer worker was refused."
+   },
+   {
+    "name": "an old worker that reads again is still the old one",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       2,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "n": 10
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "write",
+      "args": [
+       2,
+       {
+        "n": 20
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "n"
+      ],
+      "expect": 20
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "n": 30
+       }
+      ],
+      "expect": false
+     }
+    ],
+    "covers": [
+     "newest",
+     "nothing-lost",
+     "reads"
+    ]
+   },
+   {
+    "name": "a newer reader that came after keeps the older one out",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       5,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       5,
+       {
+        "n": 1
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "n"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "write",
+      "args": [
+       3,
+       {
+        "n": 2
+       }
+      ],
+      "expect": false
+     }
+    ],
+    "covers": [
+     "newest",
+     "nothing-lost"
+    ]
+   },
+   {
+    "name": "the newest worker writes several times",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       4,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       4,
+       {
+        "n": 1
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "write",
+      "args": [
+       4,
+       {
+        "n": 2
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       4,
+       "n"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "write",
+      "args": [
+       4,
+       {
+        "n": 3
+       }
+      ],
+      "expect": true
+     }
+    ],
+    "covers": [
+     "newest"
+    ],
+    "edge": true
+   },
+   {
+    "name": "tickets far apart",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       10,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       900,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       10,
+       {
+        "n": 1
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "write",
+      "args": [
+       900,
+       {
+        "n": 2
+       }
+      ],
+      "expect": true
+     }
+    ],
+    "covers": [
+     "newest",
+     "nothing-lost"
+    ]
+   },
+   {
+    "name": "being overtaken on one record does not matter for another",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "b"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "b": 7
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "a": 7
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "b"
+      ],
+      "expect": 7
+     }
+    ],
+    "covers": [
+     "separate"
+    ],
+    "feedback": "A worker was refused although nobody newer had touched the record."
+   },
+   {
+    "name": "a change to two records is saved whole or not at all",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "b"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "b"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "a": -10,
+        "b": 10
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "b"
+      ],
+      "expect": null
+     }
+    ],
+    "covers": [
+     "whole"
+    ],
+    "feedback": "Only part of a refused change was saved."
+   },
+   {
+    "name": "the refused record comes first or last",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "b"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "b": 1,
+        "a": 1
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "b"
+      ],
+      "expect": null
+     }
+    ],
+    "covers": [
+     "whole"
+    ]
+   },
+   {
+    "name": "after a refusal the newest worker carries on",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "n": 1
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       2,
+       {
+        "n": 2
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "n"
+      ],
+      "expect": 2
+     }
+    ],
+    "covers": [
+     "nothing-lost",
+     "newest"
+    ]
+   },
+   {
+    "name": "a change to two records by the newest worker",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "b"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "a": 1,
+        "b": 2
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "a"
+      ],
+      "expect": 1
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "b"
+      ],
+      "expect": 2
+     }
+    ],
+    "covers": [
+     "whole",
+     "newest"
+    ]
+   },
+   {
+    "name": "a refusal on one record does not end the worker's turn on another",
+    "covers": [
+     "separate"
+    ],
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "b"
+      ],
+      "expect": null
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "a"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "a": 7
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "b": 7
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "b"
+      ],
+      "expect": 7
+     }
+    ],
+    "feedback": "A worker was refused although nobody newer had touched the record."
+   },
+   {
+    "name": "zero is a value",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "n"
+      ],
+      "expect": null
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "n": 5
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "n": 0
+       }
+      ],
+      "expect": true
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "n"
+      ],
+      "expect": 0
+     }
+    ],
+    "covers": [
+     "reads"
+    ],
+    "feedback": "Zero, an empty text and an empty list are values."
+   },
+   {
+    "name": "the third record is the overtaken one",
+    "init": [],
+    "steps": [
+     {
+      "call": "read",
+      "args": [
+       1,
+       "a"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "b"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       1,
+       "c"
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       2,
+       "c"
+      ]
+     },
+     {
+      "call": "write",
+      "args": [
+       1,
+       {
+        "a": 1,
+        "b": 1,
+        "c": 1
+       }
+      ],
+      "expect": false
+     },
+     {
+      "call": "read",
+      "args": [
+       3,
+       "a"
+      ],
+      "expect": null
+     }
+    ],
+    "covers": [
+     "nothing-lost",
+     "whole"
+    ],
+    "feedback": "One of the records in this write had been read by a higher ticket."
+   }
+  ]
+ },
+ "reference_solution": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.newest = {}  # name -> highest ticket that has read it\n\n    def read(self, ticket, name):\n        self.newest[name] = max(ticket, self.newest.get(name, ticket))\n        return self.values.get(name)\n\n    def write(self, ticket, changes):\n        for name in changes:\n            if ticket < self.newest[name]:\n                return False\n        for name, value in changes.items():\n            self.values[name] = value\n        return True\n",
+ "wrong_solutions": [
+  {
+   "why": "Refuses a ticket lower than the highest one that has written.",
+   "breaks": [
+    "nothing-lost"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values, self.newest = {}, {}\n    def read(self, ticket, name):\n        return self.values.get(name)\n    def write(self, ticket, changes):\n        for name in changes:\n            if ticket < self.newest.get(name, 0):\n                return False\n        for name, value in changes.items():\n            self.newest[name] = ticket\n            self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Accepts a write if the record has not been written since this worker read it.",
+   "breaks": [
+    "newest"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values, self.version, self.seen = {}, {}, {}\n    def read(self, ticket, name):\n        self.seen[ticket, name] = self.version.get(name, 0)\n        return self.values.get(name)\n    def write(self, ticket, changes):\n        for name in changes:\n            if self.seen.get((ticket, name)) != self.version.get(name, 0):\n                return False\n        for name, value in changes.items():\n            self.version[name] = self.version.get(name, 0) + 1\n            self.seen[ticket, name] = self.version[name]\n            self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Remembers who read last instead of who is newest.",
+   "breaks": [
+    "newest"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.newest = {}  # name -> highest ticket that has read it\n\n    def read(self, ticket, name):\n        self.newest[name] = ticket\n        return self.values.get(name)\n\n    def write(self, ticket, changes):\n        for name in changes:\n            if ticket != self.newest[name]:\n                return False\n        for name, value in changes.items():\n            self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Keeps one highest ticket for all records together.",
+   "breaks": [
+    "separate"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.highest = 0\n\n    def read(self, ticket, name):\n        self.highest = max(self.highest, ticket)\n        return self.values.get(name)\n\n    def write(self, ticket, changes):\n        for name in changes:\n            if ticket < self.highest:\n                return False\n        for name, value in changes.items():\n            self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Checks and saves one record after the other.",
+   "breaks": [
+    "whole"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.newest = {}  # name -> highest ticket that has read it\n\n    def read(self, ticket, name):\n        self.newest[name] = max(ticket, self.newest.get(name, ticket))\n        return self.values.get(name)\n\n    def write(self, ticket, changes):\n        for name, value in changes.items():\n            if ticket < self.newest[name]:\n                return False\n            self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Refuses old tickets already when they read.",
+   "breaks": [
+    "reads"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.newest = {}  # name -> highest ticket that has read it\n\n    def read(self, ticket, name):\n        self.newest[name] = max(ticket, self.newest.get(name, ticket))\n        if ticket < self.newest[name]:\n            return None\n        return self.values.get(name)\n\n    def write(self, ticket, changes):\n        for name in changes:\n            if ticket < self.newest[name]:\n                return False\n        for name, value in changes.items():\n            self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Bans a ticket from all further writes once one of its writes was refused.",
+   "breaks": [
+    "separate"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.newest = {}  # name -> highest ticket that has read it\n\n    def read(self, ticket, name):\n        self.newest[name] = max(ticket, self.newest.get(name, ticket))\n        return self.values.get(name)\n\n    def write(self, ticket, changes):\n        if ticket in getattr(self,'dead',()):\n            return False\n        for name in changes:\n            if ticket < self.newest[name]:\n                self.dead = getattr(self,'dead',set()) | {ticket}\n                return False\n        for name, value in changes.items():\n            self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Takes an empty value for no value.",
+   "breaks": [
+    "reads"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.newest = {}  # name -> highest ticket that has read it\n\n    def read(self, ticket, name):\n        self.newest[name] = max(ticket, self.newest.get(name, ticket))\n        return self.values.get(name) or None\n\n    def write(self, ticket, changes):\n        for name in changes:\n            if ticket < self.newest[name]:\n                return False\n        for name, value in changes.items():\n            self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Takes an empty value for no value.",
+   "breaks": [
+    "reads"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.newest = {}  # name -> highest ticket that has read it\n\n    def read(self, ticket, name):\n        self.newest[name] = max(ticket, self.newest.get(name, ticket))\n        return self.values.get(name)\n\n    def write(self, ticket, changes):\n        for name in changes:\n            if ticket < self.newest[name]:\n                return False\n        for name, value in changes.items():\n            if value or name not in self.values:\n                self.values[name] = value\n        return True\n"
+  },
+  {
+   "why": "Looks only at some of the records of a write.",
+   "breaks": [
+    "nothing-lost"
+   ],
+   "code": "class Records:\n    def __init__(self):\n        self.values = {}\n        self.newest = {}  # name -> highest ticket that has read it\n\n    def read(self, ticket, name):\n        self.newest[name] = max(ticket, self.newest.get(name, ticket))\n        return self.values.get(name)\n\n    def write(self, ticket, changes):\n        for name in list(changes)[:2]:\n            if ticket < self.newest[name]:\n                return False\n        for name, value in changes.items():\n            self.values[name] = value\n        return True\n"
+  }
+ ],
+ "takeaway": "A lock that expires cannot stop its old holder; only the thing being changed can. Give each holder a higher number and let the resource turn away lower ones from the first moment it meets a higher one, which is when the new holder reads, not when it saves.",
+ "explanation": "**Marking on write** is what Kleppmann's article shows: the storage remembers the highest ticket that wrote and refuses lower ones. That stops a stalled worker that wakes up after its successor has saved. It is not enough once workers compute what they write from what they read. Worker 1 reads an empty list and stalls; its lock runs out. Worker 2 reads the empty list. Worker 1 wakes up and writes `[\"a\"]`: accepted, since nobody newer has written. Worker 2 writes `[\"b\"]`, computed from the empty list. Both were told their work is saved, and `\"a\"` is gone.\n\n**Why the solution works.** It moves the mark on **read**. From the moment worker 2 has read, worker 1 is out of date for that record, so its late write is refused. Refusing is the only choice: accepting it would later force either refusing worker 2, which holds the lock, or losing worker 1's write. All records of a change are checked before any is saved.\n\n**Another design** compares versions: accept if nothing was written since you read. It loses nothing either, but it lets the stalled worker win and turns away the one that holds the lock.\n\n**Still missing for production:** the check and the save must be one atomic step in the storage, the tickets must keep growing across restarts of the lock service, and effects outside the storage, such as a sent message, cannot be refused this way.",
+ "lesson": {
+  "pattern": {
+   "text": "**Fencing token** (Chubby calls it a sequencer). The lock service numbers its grants and the protected resource refuses numbers older than one it has seen.",
+   "sources": [
+    "klepp",
+    "chubby"
+   ]
+  },
+  "insight": {
+   "text": "Checking in the worker whether the lock is still yours cannot work: the stall can come right after the check. The check belongs where the change happens.",
+   "sources": [
+    "klepp"
+   ]
+  },
+  "invariant": {
+   "text": "For each record, once ticket t has read it, no write with a smaller ticket succeeds. So every successful write is based on everything successfully written before it."
+  },
+  "limits": {
+   "text": "Needs a resource that can compare and store atomically. Sources differ on the number: Kleppmann requires increasing tokens; Redis's author answers that a unique random value, written into the resource when work starts and compared at the write, also works, so the numbers need not increase.",
+   "sources": [
+    "klepp",
+    "antirez"
+   ]
+  },
+  "context": [
+   {
+    "claim": "Kleppmann describes the paused client whose lease expires and whose late write corrupts data, names HBase as a system that once had this bug, and proposes that the storage reject lower tokens.",
+    "basis": "documented",
+    "sources": [
+     "klepp"
+    ]
+   },
+   {
+    "claim": "Jepsen measured lost updates under etcd locks when processes paused, and notes that etcd's revision number can serve as a fencing token but does not make several writes atomic.",
+    "basis": "documented",
+    "sources": [
+     "jepsen"
+    ]
+   },
+   {
+    "claim": "etcd's own documentation says its lock calls are not mutual exclusion by themselves: the change must be conditional on a revision or lease.",
+    "basis": "documented",
+    "sources": [
+     "etcd-why"
+    ]
+   },
+   {
+    "claim": "The Chubby paper passes a sequencer to the server that receives the request, and offers a delay before re-granting a lock for servers that cannot check.",
+    "basis": "documented",
+    "sources": [
+     "chubby"
+    ]
+   }
+  ]
+ },
+ "references": [
+  {
+   "id": "klepp",
+   "kind": "article",
+   "title": "How to do distributed locking",
+   "author": "Martin Kleppmann",
+   "locator": "8 February 2016",
+   "url": "https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html",
+   "why": "The failing sequence drawn out, and why checking the expiry in the client does not help."
+  },
+  {
+   "id": "antirez",
+   "kind": "article",
+   "title": "Is Redlock safe?",
+   "author": "Salvatore Sanfilippo (Redis author)",
+   "locator": "February 2016",
+   "url": "https://antirez.com/news/101",
+   "why": "The answer to it: which of its claims the author of Redis disputes."
+  },
+  {
+   "id": "jepsen",
+   "kind": "article",
+   "title": "Jepsen: etcd 3.4.3",
+   "author": "Kyle Kingsbury / Jepsen",
+   "locator": "30 January 2020, sections 2.4 and 3.2",
+   "url": "https://jepsen.io/analyses/etcd-3.4.3",
+   "why": "Measurements of what a real lock service lets through."
+  },
+  {
+   "id": "etcd-why",
+   "kind": "documentation",
+   "title": "etcd versus other key-value stores",
+   "author": "etcd",
+   "locator": "v3.5, Notes on the usage of lock and lease",
+   "url": "https://etcd.io/docs/v3.5/learning/why/#notes-on-the-usage-of-lock-and-lease",
+   "why": "The vendor's own wording of what its lock does not promise."
+  },
+  {
+   "id": "chubby",
+   "kind": "paper",
+   "title": "The Chubby lock service for loosely-coupled distributed systems",
+   "author": "Mike Burrows (Google), OSDI 2006",
+   "locator": "section 2.4 Locks and sequencers",
+   "url": "https://research.google.com/archive/chubby-osdi06.pdf",
+   "why": "The same idea ten years earlier, with a fallback for resources that cannot check."
+  }
+ ],
+ "provenance": {
+  "repo": "Distributed locking",
+  "sources": [
+   {
+    "ref": "klepp"
+   },
+   {
+    "ref": "antirez"
+   },
+   {
+    "ref": "jepsen"
+   },
+   {
+    "ref": "etcd-why"
+   },
+   {
+    "ref": "chubby"
+   }
+  ],
+  "abstraction": "Kept: tickets from an expiring lock, checked by the resource, over read-modify-write. Simplified away: the lock service, time, the network, durability.",
+  "introduced": [
+   "Storage with several records and all-or-nothing writes",
+   "Reads allowed to everybody",
+   "The two guarantees as worded here"
+  ]
+ },
+ "no_harder": "Effects outside the storage, such as sending a message, cannot be refused by it, so the guarantees themselves would have to change. A storage that restarts only needs to keep one more number."
+}

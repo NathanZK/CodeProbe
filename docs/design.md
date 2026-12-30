@@ -20,8 +20,8 @@ One Python package, one runtime dependency (`jsonschema`), SQLite, JSON files. T
 | `shim.py` | runs inside the sandbox |
 | `exercises.py` | schema, provenance, validation, publishing, inbox |
 | `mutation.py` | small changes to a reference solution that the cases must reject |
-| `learning.py` | evidence, ranking, brief, coverage by topic |
-| `store.py` | repositories, exercises, attempts, sessions |
+| `learning.py`, `topics.json` | evidence, ranking, brief, coverage, topics, similar problems |
+| `store.py` | sources, exercises, attempts, sessions |
 | `server.py`, `static/` | web app |
 | `cli.py`, `mcp.py` | the two faces of the agent contract |
 | `agent.py` | starts a configured command; knows no agent |
@@ -54,8 +54,16 @@ runs outside, so Codex works with `--sandbox read-only`. It is about 100 lines o
 **The app enforces what matters; the guide explains the rest.** A guide alone did not stop a weaker agent from publishing a one-line exercise
 or assigning a solved one. Both are now refused by code.
 
-**The learner browses by idea.** Topics say where code lives, which helps an agent that looks for gaps. "One winner" turns up in checkout, background jobs and move analysis;
-a learner wants those together. So each concept names its idea in plain words, freely, and the same words are reused across repositories.
+**The learner browses by topic.** Areas say where something lives in a source, which helps an agent that looks for gaps. The same problem turns up in web requests, background jobs and move analysis;
+a learner wants those together, under a name that can be looked up. The names come from one list. How it was made, and why similar problems are chosen and not calculated, is in [topics.md](topics.md).
+
+**A book is a source like a repository.** It has a row in the same table and a concept map; its exercises cite references instead of files. There is no importer: the agent reads, and CodeProbe
+checks what can be checked without the network. See [sources.md](sources.md).
+
+**What is said about a problem can change; the problem cannot.** Topics, similar problems, lesson and references can be added to a published exercise with `annotate`. Statement, cases and solution stay as they were solved,
+so old attempts keep their meaning. That is also how the exercises of formats 1 and 2 got theirs; they stay valid.
+`correct` repairs a wrong sentence in the explanation, the takeaway or the abstraction. These open with the solution, so nobody solved against them. The old wording and the reason are kept in the exercise and shown,
+because somebody may have learned the wrong sentence. A wrong statement, case or solution cannot be repaired this way: that is a new exercise, or an explicit `--replace`.
 
 **A next exercise without an agent.** `next_up` ranks published exercises with the same evidence the agent gets: failed first, then due for review, then solved with help, then new.
 New ones start easy; medium comes after two easy ones, hard after two medium ones, solved with or without help. An exercise solved with help comes back after a day, not at once: a pass right after reading the solution shows memory. The thresholds are a guess. The agent stays the better chooser, because it can write what is missing.
@@ -76,10 +84,10 @@ and the reason is kept in the exercise. No table or column was added.
 
 **A race returns what it returned.** Results of overlapping calls are copied when each call ends. Before, an object that changed later could turn a wrong answer into a right one.
 
-**Topics are labels on the concept map, not a curriculum.** A topic has a domain, folders, a note and whether it was explored. Coverage is computed
+**Areas are labels on the concept map, not a curriculum.** An area has a domain, folders, a note and whether it was explored. Its key in saved maps is `topics`, the older name. Coverage is computed
 from that and the repository each time, so nothing has to be kept in step. The order of practice still follows from evidence and prerequisites.
 
-**Tests are traced to rules.** In exercise format 2 every rule has a name, hidden cases say which rules they cover, and wrong solutions which they break.
+**Tests are traced to rules.** Since exercise format 2 every rule has a name, hidden cases say which rules they cover, and wrong solutions which they break.
 Validation refuses a rule without a case and a mistake that the cases of its rule accept. A minimum number of cases alone says little.
 
 **Importing only adds.** Publishing several files never changes an exercise that is already there, and files are created in one step that fails if the name exists. Your history refers to
